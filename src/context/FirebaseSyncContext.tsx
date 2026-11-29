@@ -15,13 +15,11 @@ import {
   deleteDoc,
   getDoc,
   getDocFromServer,
-  runTransaction,
 } from 'firebase/firestore';
 import { auth, db, googleProvider } from '../lib/firebase';
 import { SavedProjectData, CompanyProfile } from '../types';
 import {
   getSafeProjectKey,
-  getLegacySafeProjectKey,
   getSafeProfileKey,
   getLegacySafeProfileKey,
   resolveProjectProgressKeys,
@@ -582,25 +580,20 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
     if (!userId || !isLicensed) return;
     setSyncStatus('syncing');
     setLastSyncError(null);
-    const safeKey = getSafeProjectKey(projectAddress);
-    const legacyKey = getLegacySafeProjectKey(projectAddress).slice(0, 128);
+    const normalizedAddress = projectAddress.trim().toLocaleLowerCase('tr-TR');
     try {
-      const keys = new Set([safeKey, legacyKey].filter(key => /^[a-zA-Z0-9_-]{1,128}$/.test(key)));
-      await runTransaction(db, async transaction => {
-        const documents = await Promise.all(Array.from(keys, key =>
-          transaction.get(doc(db, 'users', userId, 'projects', key))
-        ));
-        for (const document of documents) {
-          if (document.exists() && document.data().projectAddress === projectAddress) {
-            transaction.delete(document.ref);
-          }
-        }
+      const projectCollection = collection(db, 'users', userId, 'projects');
+      const snapshot = await getDocs(projectCollection);
+      const matchingDocuments = snapshot.docs.filter(document => {
+        const storedAddress = String(document.data().projectAddress || '').trim().toLocaleLowerCase('tr-TR');
+        return storedAddress === normalizedAddress;
       });
+      await Promise.all(matchingDocuments.map(document => deleteDoc(document.ref)));
       setSyncStatus('synced');
     } catch (error) {
       setSyncStatus('error');
       setLastSyncError(error instanceof Error ? error.message : String(error));
-      handleFirestoreError(error, OperationType.DELETE, `users/${userId}/projects/${safeKey}`);
+      handleFirestoreError(error, OperationType.DELETE, `users/${userId}/projects`);
     }
   };
 
