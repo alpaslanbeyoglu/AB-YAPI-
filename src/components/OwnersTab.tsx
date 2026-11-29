@@ -125,7 +125,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       params.shopCreditAmountPerFlat === supportPatch.shopCreditAmountPerFlat
     ) return;
     onChangeParams({ ...params, ...supportPatch });
-    onCalculate?.();
   }, [
     companySupport.homeGrant,
     companySupport.homeCredit,
@@ -136,7 +135,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     params.shopGrantAmountPerFlat,
     params.shopCreditAmountPerFlat,
     onChangeParams,
-    onCalculate,
   ]);
 
   // Official Report Modal State
