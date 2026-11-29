@@ -584,6 +584,7 @@ export default function App() {
   const lastLocalSignatureRef = useRef<string>('');
 
   const archiveDeletedKey = 'ab_yapi_archive_deleted';
+  const transientDeletedArchiveAddressesRef = useRef(new Set<string>());
   const normalizeArchiveAddress = (address: string) => address.trim().toLocaleLowerCase('tr-TR');
   const readArchiveDeletionMarkers = (): Record<string, string> => {
     try {
@@ -594,7 +595,9 @@ export default function App() {
   };
   const clearArchiveDeletionMarker = (address: string) => {
     const markers = readArchiveDeletionMarkers();
-    delete markers[normalizeArchiveAddress(address)];
+    const normalizedAddress = normalizeArchiveAddress(address);
+    delete markers[normalizedAddress];
+    transientDeletedArchiveAddressesRef.current.delete(normalizedAddress);
     try { localStorage.setItem(archiveDeletedKey, JSON.stringify(markers)); } catch (e) {}
   };
 
@@ -614,9 +617,10 @@ export default function App() {
 
         // Keep explicit local deletions from being re-imported by a stale cloud snapshot.
         const deletionMarkers = readArchiveDeletionMarkers();
-        const availableCloudProjects = (cloudProjects || []).filter(project =>
-          !deletionMarkers[normalizeArchiveAddress(project.projectAddress)]
-        );
+        const availableCloudProjects = (cloudProjects || []).filter(project => {
+          const addressKey = normalizeArchiveAddress(project.projectAddress);
+          return !deletionMarkers[addressKey] && !transientDeletedArchiveAddressesRef.current.has(addressKey);
+        });
         const { merged, toUpload } = mergeProjectLists(latestHistoryRef.current, availableCloudProjects);
         latestHistoryRef.current = merged;
         setHistoryList(merged);
@@ -1121,31 +1125,49 @@ const handleQuickSave = () => {
     const retainedKeys = new Set(updated.flatMap(getProgressKeys));
     const progressSuffixes = ['stages', 'logs', 'subcontractors', 'notif_history', 'contract_date', 'target_date', 'offer_accepted'];
 
+    let historyStorageError: unknown = null;
     try {
       localStorage.setItem('ab_yapi_history', JSON.stringify(updated));
-      const deletionMarkers = readArchiveDeletionMarkers();
-      const deletedAt = new Date().toISOString();
-      for (const project of targets) {
-        deletionMarkers[normalizeArchiveAddress(project.projectAddress)] = deletedAt;
-      }
-      localStorage.setItem(archiveDeletedKey, JSON.stringify(deletionMarkers));
-      for (const project of targets) {
-        for (const key of getProgressKeys(project)) {
-          if (retainedKeys.has(key)) continue;
-          for (const suffix of progressSuffixes) {
-            localStorage.removeItem(`ab_yapi_progress_${key}_${suffix}`);
-          }
-          localStorage.removeItem(`ab_yapi_offer_3d_${key}`);
-        }
-      }
     } catch (error) {
-      console.warn('Yerel arşiv silme hatası:', error);
-      showNotification('error', 'Yerel arşiv temizlenemedi.');
-      return;
+      historyStorageError = error;
     }
 
     latestHistoryRef.current = updated;
     setHistoryList(updated);
+
+    let deletionMarkerSaveFailed = false;
+    try {
+      const deletionMarkers = readArchiveDeletionMarkers();
+      const deletedAt = new Date().toISOString();
+      for (const project of targets) {
+        const addressKey = normalizeArchiveAddress(project.projectAddress);
+        transientDeletedArchiveAddressesRef.current.add(addressKey);
+        deletionMarkers[addressKey] = deletedAt;
+      }
+      localStorage.setItem(archiveDeletedKey, JSON.stringify(deletionMarkers));
+    } catch (error) {
+      deletionMarkerSaveFailed = true;
+      console.warn('Arşiv silme işareti yerel depolamaya yazılamadı:', error);
+    }
+
+    let progressCleanupFailed = false;
+    for (const project of targets) {
+      for (const key of getProgressKeys(project)) {
+        if (retainedKeys.has(key)) continue;
+        for (const suffix of progressSuffixes) {
+          try {
+            localStorage.removeItem(`ab_yapi_progress_${key}_${suffix}`);
+          } catch {
+            progressCleanupFailed = true;
+          }
+        }
+        try {
+          localStorage.removeItem(`ab_yapi_offer_3d_${key}`);
+        } catch {
+          progressCleanupFailed = true;
+        }
+      }
+    }
     const activeProjectKey = getSafeProjectKey(params.projectAddress);
     if (targets.some(project => getSafeProjectKey(project.projectAddress) === activeProjectKey)) {
       if (updated.length > 0) {
@@ -1158,7 +1180,13 @@ const handleQuickSave = () => {
       }
     }
 
-    showNotification('success', `${targets.length} proje yerel arşivden silindi.`);
+    if (historyStorageError) {
+      showNotification('error', 'Projeler bu oturumda arşivden kaldırıldı ancak Safari yerel arşive yazamadı. Sayfa yenilenince kayıtlar geri gelebilir; Safari site verisi depolamasını kontrol edin.');
+    } else if (deletionMarkerSaveFailed || progressCleanupFailed) {
+      showNotification('error', 'Projeler arşivden silindi; Safari bazı eşitleme veya şantiye kayıtlarını temizleyemedi.');
+    } else {
+      showNotification('success', `${targets.length} proje yerel arşivden silindi.`);
+    }
     if (user && isLicensed) {
       Promise.allSettled(targets.map(project => deleteProjectFromCloud(project.projectAddress))).then(outcomes => {
         const failedCount = outcomes.filter(outcome => outcome.status === 'rejected').length;
