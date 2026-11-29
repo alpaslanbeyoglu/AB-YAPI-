@@ -1002,6 +1002,25 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             </div>
           </div>
         </div>
+
+        <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+          <div className="min-w-0">
+            <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Bu projede kullanılan baz fiyatlar</div>
+            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-700">
+              <span>Beton <strong className="font-mono">{(params.priceConcrete ?? 3850).toLocaleString('tr-TR')} ₺/m³</strong></span>
+              <span>Demir <strong className="font-mono">{(params.priceSteel ?? 36200).toLocaleString('tr-TR')} ₺/ton</strong></span>
+              <span>Kur <strong className="font-mono">{effectiveUsdRate.toLocaleString('tr-TR')} ₺/$</strong></span>
+            </div>
+            <p className="mt-1 text-[10px] text-slate-500">Bu değerler bu projenin maliyet hesabında kullanılır; kaynak fiyat listesi ve diğer kalemler düzenleme panelindedir.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsCostSettingsOpen(true)}
+            className="shrink-0 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-50"
+          >
+            Baz fiyatları düzenle
+          </button>
+        </div>
       </div>
 
       {/* 2. EXPANDABLE BIRIM FIYAT & RAYIÇ DUZENLEME PANELİ */}

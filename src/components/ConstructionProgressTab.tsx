@@ -105,6 +105,21 @@ interface ConstructionProgressTabProps {
   onSaveCurrentProject?: () => void;
 }
 
+const getUtcDayNumber = (value?: string) => {
+  if (!value) return undefined;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return undefined;
+  return Math.floor(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) / 86400000);
+};
+
+const formatDateForDisplay = (value?: string) => {
+  if (!value) return '—';
+  const day = getUtcDayNumber(value);
+  if (day === undefined) return value;
+  const date = new Date(day * 86400000);
+  return date.toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
+};
+
 // 12 Standard Turkish Urban Transformation & Construction Stages
 const DEFAULT_STAGE_DEFINITIONS: Array<Omit<ConstructionStage, 'startDatePlanned' | 'endDatePlanned' | 'startDateActual' | 'endDateActual'>> = [
   {
@@ -907,11 +922,13 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
       let newStatus = stage.status;
       if (clamped === 100) newStatus = 'completed';
       else if (clamped > 0 && newStatus === 'not_started') newStatus = 'in_progress';
+      const today = new Date().toISOString().slice(0, 10);
       return {
         ...stage,
         progressPercent: clamped,
         status: newStatus,
-        endDateActual: clamped === 100 ? new Date().toISOString().slice(0, 10) : undefined,
+        startDateActual: clamped > 0 ? (stage.startDateActual || today) : undefined,
+        endDateActual: clamped === 100 ? today : undefined,
       };
     }));
   };
@@ -924,10 +941,13 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
       if (status === 'completed') newPercent = 100;
       else if (status === 'not_started') newPercent = 0;
       else if (status === 'in_progress' && newPercent === 0) newPercent = 25;
+      const today = new Date().toISOString().slice(0, 10);
       return {
         ...stage,
         status,
         progressPercent: newPercent,
+        startDateActual: status === 'not_started' ? undefined : (stage.startDateActual || today),
+        endDateActual: status === 'completed' ? (stage.endDateActual || today) : undefined,
       };
     }));
   };
@@ -2469,6 +2489,15 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
               const isCompleted = stage.status === 'completed';
               const isInProgress = stage.status === 'in_progress';
               const isDelayed = stage.status === 'delayed';
+              const plannedEndDay = getUtcDayNumber(stage.endDatePlanned);
+              const actualEndDay = getUtcDayNumber(stage.endDateActual);
+              const todayDay = getUtcDayNumber(new Date().toISOString().slice(0, 10));
+              const scheduleDifference = actualEndDay !== undefined && plannedEndDay !== undefined
+                ? actualEndDay - plannedEndDay
+                : undefined;
+              const overdueDays = !isCompleted && plannedEndDay !== undefined && todayDay !== undefined && todayDay > plannedEndDay
+                ? todayDay - plannedEndDay
+                : 0;
 
               let statusBadgeClass = 'bg-slate-100 text-slate-700 border-slate-200';
               let statusLabel = 'Planlandı';
@@ -2599,11 +2628,25 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
 
                   {/* Stage Footer: Dates, Notify Button & Status changer */}
                   <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-                    <div className="flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                      <span>
-                        {stage.startDatePlanned} &rarr; {stage.endDatePlanned}
-                      </span>
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <div className="flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span>Plan: {formatDateForDisplay(stage.startDatePlanned)} → {formatDateForDisplay(stage.endDatePlanned)}</span>
+                      </div>
+                      {(stage.startDateActual || stage.endDateActual) && (
+                        <div className="flex items-center gap-1.5 pl-5 text-slate-600">
+                          <Clock className="w-3 h-3 text-indigo-500 shrink-0" />
+                          <span>Gerçekleşen: {formatDateForDisplay(stage.startDateActual)} → {stage.endDateActual ? formatDateForDisplay(stage.endDateActual) : 'Devam ediyor'}</span>
+                        </div>
+                      )}
+                      {scheduleDifference !== undefined && (
+                        <span className={`pl-5 text-[10px] font-bold ${scheduleDifference > 0 ? 'text-rose-600' : scheduleDifference < 0 ? 'text-emerald-700' : 'text-slate-500'}`}>
+                          {scheduleDifference > 0 ? `Planın ${scheduleDifference} gün gerisinde tamamlandı` : scheduleDifference < 0 ? `Planın ${Math.abs(scheduleDifference)} gün önünde tamamlandı` : 'Planlanan tarihte tamamlandı'}
+                        </span>
+                      )}
+                      {scheduleDifference === undefined && overdueDays > 0 && (
+                        <span className="pl-5 text-[10px] font-bold text-rose-600">Plan bitişini {overdueDays} gündür geçti</span>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1.5">
