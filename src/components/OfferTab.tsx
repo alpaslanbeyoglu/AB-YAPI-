@@ -67,7 +67,7 @@ import { sanitizeCustomerMessageText } from '../utils/textSanitizer';
 import { getAcOptionById } from '../utils/acOptions';
 import { generateOfferHtmlFromPayload } from '../utils/offerReportExport';
 import { getCompletedProjectsText } from '../utils/completedProjectsData';
-import { exportElementToPdf, exportHtmlToPdf, printHtmlContent } from '../utils/pdfExport';
+import { exportHtmlToPdf, printHtmlContent } from '../utils/pdfExport';
 import {
   buildCustomerOfferPayload,
   buildInitializedOfferMeta,
@@ -948,10 +948,6 @@ export const OfferTab: React.FC<OfferTabProps> = ({
     const safeAddr = (params.projectAddress || 'Proje').replace(/[^a-zA-Z0-9çÇğĞıİöÖşŞüÜ]/g, '_').slice(0, 25);
     const safeName = compName.replace(/[^a-zA-Z0-9çÇğĞıİöÖşŞüÜ]/g, '_');
     const fileName = `${safeName}_Teklif_${proposalNumber}_v${offerVersion}_${safeAddr}.pdf`;
-    if (offerDocRef.current && activeView === 'preview') {
-      await exportElementToPdf(offerDocRef.current, fileName);
-      return;
-    }
     const html = generateOfferHtmlFromPayload(customerPayload);
     await exportHtmlToPdf(html, fileName);
   };
@@ -3492,13 +3488,13 @@ export const OfferTab: React.FC<OfferTabProps> = ({
               <div className="bg-white border border-slate-150 p-4 rounded-xl">
                 <strong className="text-purple-900 font-extrabold text-xs block mb-1">🛡️ Deprem Güvenliği Odaklılık</strong>
                 <span className="text-[11px] text-slate-500 leading-normal block">
-                  Tüm taşıyıcı sistemlerimizi güncel deprem yönetmeliklerinin de ötesinde, en yüksek sınıf hazır beton ve sismik çelik donatı standartlarıyla tasarlıyoruz.
+                  Taşıyıcı sistem ve malzeme sınıfları, onaylı statik proje, zemin verileri ve yürürlükteki mevzuata göre belirlenir.
                 </span>
               </div>
               <div className="bg-white border border-slate-150 p-4 rounded-xl">
                 <strong className="text-purple-900 font-extrabold text-xs block mb-1">🌱 Sürdürülebilirlik & Enerji Verimliliği</strong>
                 <span className="text-[11px] text-slate-500 leading-normal block">
-                  Yerden ısıtma, yüksek yalıtımlı cephe sistemleri ve akıllı su tasarrufu çözümleriyle çevre dostu, işletme maliyeti düşük binalar üretiyoruz.
+                  Yalıtım, mekanik sistemler ve konfor özellikleri, teklif kapsamında açıkça belirtilen tercihlere göre uygulanır.
                 </span>
               </div>
             </div>
@@ -3567,7 +3563,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   <div>
                     <strong className="text-slate-800 text-[10.5px] block font-bold">Yüksek Mühendislik & Kalite Güvencesi</strong>
                     <span className="text-[9.5px] text-slate-500 leading-tight block">
-                      Projelerimiz, İMO üyesi yetkin statikerler ve uzman mimarlar gözetiminde 1. sınıf standartlarda inşa edilir.
+                      Projeler, yetkin ekipler tarafından hazırlanır ve yürürlükteki mevzuata uygun şekilde yürütülür.
                     </span>
                   </div>
                 </div>
@@ -3692,7 +3688,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
               </div>
               <h4 className="text-sm font-bold text-slate-900 mb-2">Maksimum Güvenlik</h4>
               <p className="text-[11px] text-slate-600 leading-relaxed">
-                En güncel deprem yönetmeliklerine uygun, ileri mühendislik teknikleri ve C35/40 sınıfı beton kalitesiyle sarsılmaz bir temel atıyoruz.
+                Taşıyıcı sistem ve beton sınıfı, onaylı statik proje, zemin verileri ve yürürlükteki mevzuata göre belirlenir.
               </p>
             </div>
 
@@ -3973,7 +3969,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
               <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shrink-0 border border-slate-100 text-indigo-600">🏗️</div>
               <div>
                 <h5 className="font-bold text-slate-900 mb-1">Deprem Güvenliği ve Altyapı</h5>
-                <p className="text-[10px] text-slate-600">C35/40 sınıfı yüksek mukavemetli beton ve radye temel sistemi ile depreme karşı tam koruma. Çift kat membranlı temel yalıtımı ile ömür boyu rutubetsiz bir yapı.</p>
+                <p className="text-[10px] text-slate-600">Taşıyıcı sistem, beton sınıfı ve temel yalıtımı; onaylı projeler, zemin verileri ve teknik şartnameye göre uygulanır.</p>
               </div>
             </div>
 
@@ -4603,7 +4599,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                     </div>
 
                     <p className="text-xs text-slate-600 leading-relaxed">
-                      Yasal deprem ve yangın yönetmeliklerine %100 uyumlu, C35/40 beton, radye temel, panel radyatörlü merkezi/bireysel ısıtma ve standart kaliteli ince işçilik içeren ekonomik yapım paketi.
+                      Yürürlükteki deprem ve yangın mevzuatına, onaylı projeye ve teklif kapsamında belirtilen standart imalatlara uygun ekonomik yapım paketi.
                     </p>
 
                     <div className="p-3.5 bg-slate-50 rounded-xl space-y-2 border border-slate-100 text-xs">
