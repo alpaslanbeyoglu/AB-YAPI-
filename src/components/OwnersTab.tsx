@@ -1,4 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { useCompanyProfile } from '../context/CompanyProfileContext';
+import { DEFAULT_URBAN_SUPPORT_REFERENCE } from '../utils/companyPrices';
 import {
   Users,
   Percent,
@@ -89,6 +91,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   onNavigateToCost,
   onNavigateToOffer,
 }) => {
+  const { profile } = useCompanyProfile();
+  const companySupport = profile.urbanTransformationSupport ?? DEFAULT_URBAN_SUPPORT_REFERENCE;
   const isGray = theme === 'gray';
   const cardBg = isGray ? 'bg-slate-100 border-slate-300' : 'bg-white border-slate-200';
   const innerCardBg = isGray ? 'bg-white border-slate-300' : 'bg-slate-50/80 border-slate-200/80';
@@ -104,6 +108,36 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   // Multi-select state for bulk actions on specific flats
   const [selectedFlatIds, setSelectedFlatIds] = useState<Set<number>>(new Set());
   const [customBulkAmount, setCustomBulkAmount] = useState<number>(0);
+
+  // Stage 7 uses the company home page as the single source for grant and loan amounts.
+  // Bring older projects forward when their support panel is opened, then keep them in sync.
+  useEffect(() => {
+    const supportPatch = {
+      grantAmountPerFlat: companySupport.homeGrant,
+      creditAmountPerFlat: companySupport.homeCredit,
+      shopGrantAmountPerFlat: companySupport.shopGrant,
+      shopCreditAmountPerFlat: companySupport.shopCredit,
+    };
+    if (
+      params.grantAmountPerFlat === supportPatch.grantAmountPerFlat &&
+      params.creditAmountPerFlat === supportPatch.creditAmountPerFlat &&
+      params.shopGrantAmountPerFlat === supportPatch.shopGrantAmountPerFlat &&
+      params.shopCreditAmountPerFlat === supportPatch.shopCreditAmountPerFlat
+    ) return;
+    onChangeParams({ ...params, ...supportPatch });
+    onCalculate?.();
+  }, [
+    companySupport.homeGrant,
+    companySupport.homeCredit,
+    companySupport.shopGrant,
+    companySupport.shopCredit,
+    params.grantAmountPerFlat,
+    params.creditAmountPerFlat,
+    params.shopGrantAmountPerFlat,
+    params.shopCreditAmountPerFlat,
+    onChangeParams,
+    onCalculate,
+  ]);
 
   // Official Report Modal State
   const [isReportModalOpen, setIsReportModalOpen] = useState<boolean>(false);
@@ -3372,6 +3406,9 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                     <p className="text-[11px] text-slate-500">
                       Konut ve dükkanlar için hibe ve kredi tutarları ayrı ayrı belirlenir. Daire borcundan önce peşinat, ardından hibe, kalan bakiyeye kredi mahsup edilir.
                     </p>
+                    <p className="text-[10px] font-semibold text-indigo-700">
+                      Hibe ve kredi tutarları Firma Ana Sayfası → Kentsel Dönüşüm Destekleri bölümünden otomatik alınır; buradaki proje hesabı da güncel tutarlarla eşitlenir.
+                    </p>
                   </div>
 
                   {/* Financial Security Reminder */}
@@ -3541,13 +3578,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                           type="number"
                           step="50000"
                           min="0"
-                          value={params.grantAmountPerFlat !== undefined ? params.grantAmountPerFlat : 700000}
-                          onChange={(e) => {
-                            const val = Math.max(0, parseFloat(e.target.value) || 0);
-                            updateParam('grantAmountPerFlat', val);
-                            if (onCalculate) onCalculate();
-                          }}
-                          className="w-full text-xs px-1.5 py-0.5 rounded border border-slate-200 font-mono font-bold text-right text-emerald-800 bg-white"
+                          value={companySupport.homeGrant}
+                          readOnly
+                          title="Firma Ana Sayfası > Kentsel Dönüşüm Destekleri"
+                          className="w-full text-xs px-1.5 py-0.5 rounded border border-slate-200 font-mono font-bold text-right text-emerald-800 bg-emerald-50"
                         />
                         <span className="text-[9px] text-slate-400 font-mono">TL</span>
                       </div>
@@ -3559,13 +3593,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                           type="number"
                           step="50000"
                           min="0"
-                          value={params.creditAmountPerFlat !== undefined ? params.creditAmountPerFlat : 700000}
-                          onChange={(e) => {
-                            const val = Math.max(0, parseFloat(e.target.value) || 0);
-                            updateParam('creditAmountPerFlat', val);
-                            if (onCalculate) onCalculate();
-                          }}
-                          className="w-full text-xs px-1.5 py-0.5 rounded border border-slate-200 font-mono font-bold text-right text-sky-800 bg-white"
+                          value={companySupport.homeCredit}
+                          readOnly
+                          title="Firma Ana Sayfası > Kentsel Dönüşüm Destekleri"
+                          className="w-full text-xs px-1.5 py-0.5 rounded border border-slate-200 font-mono font-bold text-right text-sky-800 bg-sky-50"
                         />
                         <span className="text-[9px] text-slate-400 font-mono">TL</span>
                       </div>
@@ -3624,13 +3655,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                           type="number"
                           step="50000"
                           min="0"
-                          value={params.shopGrantAmountPerFlat !== undefined ? params.shopGrantAmountPerFlat : 350000}
-                          onChange={(e) => {
-                            const val = Math.max(0, parseFloat(e.target.value) || 0);
-                            updateParam('shopGrantAmountPerFlat', val);
-                            if (onCalculate) onCalculate();
-                          }}
-                          className="w-full text-xs px-1.5 py-0.5 rounded border border-slate-200 font-mono font-bold text-right text-emerald-800 bg-white"
+                          value={companySupport.shopGrant}
+                          readOnly
+                          title="Firma Ana Sayfası > Kentsel Dönüşüm Destekleri"
+                          className="w-full text-xs px-1.5 py-0.5 rounded border border-slate-200 font-mono font-bold text-right text-emerald-800 bg-emerald-50"
                         />
                         <span className="text-[9px] text-slate-400 font-mono">TL</span>
                       </div>
@@ -3642,13 +3670,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                           type="number"
                           step="50000"
                           min="0"
-                          value={params.shopCreditAmountPerFlat !== undefined ? params.shopCreditAmountPerFlat : 350000}
-                          onChange={(e) => {
-                            const val = Math.max(0, parseFloat(e.target.value) || 0);
-                            updateParam('shopCreditAmountPerFlat', val);
-                            if (onCalculate) onCalculate();
-                          }}
-                          className="w-full text-xs px-1.5 py-0.5 rounded border border-slate-200 font-mono font-bold text-right text-sky-800 bg-white"
+                          value={companySupport.shopCredit}
+                          readOnly
+                          title="Firma Ana Sayfası > Kentsel Dönüşüm Destekleri"
+                          className="w-full text-xs px-1.5 py-0.5 rounded border border-slate-200 font-mono font-bold text-right text-sky-800 bg-sky-50"
                         />
                         <span className="text-[9px] text-slate-400 font-mono">TL</span>
                       </div>
