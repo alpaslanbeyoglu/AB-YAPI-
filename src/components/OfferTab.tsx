@@ -89,6 +89,7 @@ import { Logo } from './Logo';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
 import { getRoofTypeShortTitle } from '../utils/roofUtils';
 import { computeDualOffer, DUAL_OFFER_NAMING_PRESETS, DualOfferNamingPresetItem } from '../utils/dualOfferUtils';
+import { OFFER_SCOPE_COST_ITEMS, OFFER_SCOPE_MODE_LABELS, buildIndexedPriceClause } from '../utils/offerScope';
 import { PreOfferModularWorkbench } from './PreOfferModularWorkbench';
 import type { WorkbenchEvaluation } from './ProjectWorkbench/WorkbenchLiveSummary';
 
@@ -1570,6 +1571,70 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                 {/* 2. RİSK VE ENFLASYON HESAPLARI */}
                 {activeAdvancedGroup === 'risk_inflation' && (
                   <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-5" data-internal-only="true">
+                    <div className="p-4 rounded-xl border border-indigo-200 bg-indigo-50/60 space-y-3">
+                      <div>
+                        <h4 className="text-xs font-bold text-indigo-950">Teklifte Fiyat Güncelleme Maddesi</h4>
+                        <p className="text-[10px] text-indigo-800 mt-1">Bu ayar müşteri teklifindeki sözleşme notunu değiştirir; taksit tutarlarını otomatik hesaplamaz.</p>
+                      </div>
+                      <select
+                        value={(params as any).priceAdjustmentMode || 'fixed'}
+                        onChange={(e) => {
+                          const mode = e.target.value as 'fixed' | 'indexed';
+                          const index = (params as any).priceAdjustmentIndex || 'average';
+                          const interval = Number((params as any).priceAdjustmentIntervalMonths || 3);
+                          applyParamsPatch({
+                            priceAdjustmentMode: mode,
+                            customInflationNoticeTitle: mode === 'indexed' ? 'Yİ-ÜFE / TÜFE Endeksli Fiyat Güncellemesi' : 'Sabit Fiyat ve Vade Güvencesi',
+                            customInflationNoticeText: mode === 'indexed'
+                              ? buildIndexedPriceClause(index, interval)
+                              : 'Sözleşme tarihinde mutabık kalınan teklif bedeli ve ödeme planı inşaat süresi boyunca sabit kalır. Ödeme takvimine uyulduğu sürece kat maliklerinden ayrıca enflasyon farkı veya vade farkı talep edilmez.',
+                            showInflationGuaranteeNotice: true,
+                          } as any);
+                        }}
+                        className="w-full text-xs font-semibold px-3 py-2 rounded-lg border border-indigo-200 bg-white text-slate-800"
+                      >
+                        <option value="fixed">Sabit fiyat — endeks artışı uygulanmaz</option>
+                        <option value="indexed">Ödenmemiş bedele endeks artışı maddesi ekle</option>
+                      </select>
+                      {(params as any).priceAdjustmentMode === 'indexed' && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <label className="text-[10px] font-semibold text-slate-700">Esas alınacak endeks
+                            <select
+                              value={(params as any).priceAdjustmentIndex || 'average'}
+                              onChange={(e) => {
+                                const index = e.target.value;
+                                const interval = Number((params as any).priceAdjustmentIntervalMonths || 3);
+                                applyParamsPatch({
+                                  priceAdjustmentIndex: index,
+                                  customInflationNoticeText: buildIndexedPriceClause(index, interval),
+                                } as any);
+                              }}
+                              className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                            >
+                              <option value="average">TÜFE ve Yİ-ÜFE ortalaması</option>
+                              <option value="tufe">TÜFE</option>
+                              <option value="yi_ufe">Yİ-ÜFE (eski TEFE)</option>
+                            </select>
+                          </label>
+                          <label className="text-[10px] font-semibold text-slate-700">Güncelleme aralığı
+                            <select
+                              value={(params as any).priceAdjustmentIntervalMonths || 3}
+                              onChange={(e) => {
+                                const interval = Number(e.target.value);
+                                const index = (params as any).priceAdjustmentIndex || 'average';
+                                applyParamsPatch({
+                                  priceAdjustmentIntervalMonths: interval,
+                                  customInflationNoticeText: buildIndexedPriceClause(index, interval),
+                                } as any);
+                              }}
+                              className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                            >
+                              <option value={1}>Her ay</option><option value={3}>3 ayda bir</option><option value={6}>6 ayda bir</option><option value={12}>Yılda bir</option>
+                            </select>
+                          </label>
+                        </div>
+                      )}
+                    </div>
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
                       <div>
                         <h3 className="text-sm font-semibold text-slate-900">
@@ -2536,7 +2601,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
               onClick={() => {
                 const cardKeys = [
                   'showProposalHeader', 'showVisionCards', 'showTechnicalSummary', 
-                  'showQualityStandards', 'showInnovativeOptions', 'showDualOfferMatrix', 
+                  'showQualityStandards', 'showProjectBrands', 'showInnovativeOptions', 'showDualOfferMatrix',
                   'showFinancialSummary', 'showPaymentTimeline', 'showInflationGuaranteeNotice',
                   'showLegalTaahhut', 'showContractorSignature'
                 ] as const;
@@ -2557,7 +2622,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
               onClick={() => {
                 const cardKeys = [
                   'showProposalHeader', 'showVisionCards', 'showTechnicalSummary', 
-                  'showQualityStandards', 'showInnovativeOptions', 'showDualOfferMatrix', 
+                  'showQualityStandards', 'showProjectBrands', 'showInnovativeOptions', 'showDualOfferMatrix',
                   'showFinancialSummary', 'showPaymentTimeline', 'showInflationGuaranteeNotice',
                   'showLegalTaahhut', 'showContractorSignature'
                 ] as const;
@@ -2582,6 +2647,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
             { key: 'showVisionCards', label: 'Proje Vizyon Kartları', desc: 'Yaşam odaklı tasarım, güvenlik ve şeffaflık kartlarını ekler.', icon: '✨' },
             { key: 'showTechnicalSummary', label: 'I. Teknik Künye', desc: 'Kat yapısı, birim adedi ve imalat bedeli özetlerini gösterir.', icon: '📐' },
             { key: 'showQualityStandards', label: 'III. Kalite Standartları', desc: 'Deprem güvenliği ve enerji verimliliği detaylarını ekler.', icon: '🏗️' },
+            { key: 'showProjectBrands', label: 'Projede Kullanılan Markalar', desc: 'Yalnızca bu kutu işaretliyken marka ve ürün bilgilerini teklife ekler.', icon: '🏷️' },
             { key: 'showInnovativeOptions', label: 'İnovatif Seçenekler', desc: 'Teklif tekli paket ise ekstra konfor donanımlarını gösterir.', icon: '🌀' },
             { key: 'showDualOfferMatrix', label: 'İkili Karşılaştırma Matrisi', desc: 'İkili teklif sunumunda paket farklarını tablo olarak gösterir.', icon: '📊' },
             { key: 'showFinancialSummary', label: 'II. Finansal Çerçeve', desc: 'Yatırım tutarı ve finansman modeli özetini ekler.', icon: '💰' },
@@ -2593,7 +2659,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
             <label key={section.key} className="flex items-start gap-3 p-3 bg-slate-50 hover:bg-indigo-50/50 border border-slate-200 rounded-2xl cursor-pointer transition-all select-none group">
               <input
                 type="checkbox"
-                checked={params[section.key as keyof ProjectParams] !== false}
+                checked={section.key === 'showProjectBrands' ? (params as any).showProjectBrands === true : params[section.key as keyof ProjectParams] !== false}
                 onChange={(e) => onUpdateParam && onUpdateParam(section.key as any, e.target.checked)}
                 className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500 mt-1 cursor-pointer"
               />
@@ -2605,6 +2671,49 @@ export const OfferTab: React.FC<OfferTabProps> = ({
               </div>
             </label>
           ))}
+        </div>
+        <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">
+          <h4 className="text-xs font-bold text-slate-800">Marka ve Ürün Detayları</h4>
+          <textarea
+            rows={3}
+            value={(params as any).projectBrandsText || ''}
+            onChange={(e) => onUpdateParam && onUpdateParam('projectBrandsText' as any, e.target.value)}
+            placeholder={'Örnek: Beton: C35/40 — Akçansa veya muadili\nPVC doğrama: Rehau — ısı yalıtımlı seri\nAsansör: marka ve model'}
+            className="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 bg-white"
+          />
+          <p className="text-[10px] text-slate-500">Bu alana proje için gerçekten belirlediğiniz ürün ve markaları yazın. İşaret kaldırılırsa marka bölümü PDF ve müşteri teklifinde görünmez.</p>
+        </div>
+        <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-3">
+          <div>
+            <h4 className="text-xs font-bold text-slate-900">Zorunlu Maliyetlerin Teklif Kapsamı</h4>
+            <p className="text-[10px] text-amber-800 mt-1">Dahil/hariç seçimi teklif toplamını kendiliğinden değiştirmez. Dahil edilecek giderin maliyet hesabında yer aldığını ayrıca doğrulayın.</p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {OFFER_SCOPE_COST_ITEMS.map((item) => {
+              const value = item.id === 'parking'
+                ? (params.parkingFeeMode === 'included' ? 'included' : params.parkingFeeMode === 'excluded' ? 'excluded' : 'unspecified')
+                : ((params as any).offerCostCoverage?.[item.id] || 'unspecified');
+              return (
+                <label key={item.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 border border-slate-100 text-[10px] font-medium text-slate-700">
+                  <span>{item.label}</span>
+                  <select
+                    value={value}
+                    onChange={(e) => {
+                      if (item.id === 'parking') {
+                        onUpdateParam && onUpdateParam('parkingFeeMode', e.target.value === 'unspecified' ? 'none' as any : e.target.value as any);
+                      } else {
+                        const next = { ...((params as any).offerCostCoverage || {}), [item.id]: e.target.value };
+                        onUpdateParam && onUpdateParam('offerCostCoverage' as any, next);
+                      }
+                    }}
+                    className="shrink-0 text-[10px] px-2 py-1 rounded-md border border-slate-200 bg-white"
+                  >
+                    {(Object.keys(OFFER_SCOPE_MODE_LABELS) as Array<keyof typeof OFFER_SCOPE_MODE_LABELS>).map((mode) => <option key={mode} value={mode}>{OFFER_SCOPE_MODE_LABELS[mode]}</option>)}
+                  </select>
+                </label>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -4653,6 +4762,29 @@ export const OfferTab: React.FC<OfferTabProps> = ({
             </div>
           )}
         </div>
+
+        {(customerPayload as any).projectBrands?.show && (
+          <div className="relative z-10 mb-8 border border-indigo-200 rounded-2xl p-5 bg-indigo-50/40 print:break-inside-avoid">
+            <h3 className="text-xs font-extrabold text-indigo-950 uppercase tracking-wider mb-3">Projede Kullanılacak Marka ve Ürünler</h3>
+            <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">{(customerPayload as any).projectBrands.text || 'Marka ve ürün bilgileri teklif aşamasında belirtilmemiştir.'}</p>
+          </div>
+        )}
+        {(customerPayload as any).offerCostCoverage?.length > 0 && (
+          <div className="relative z-10 mb-8 border border-slate-200 rounded-2xl p-5 bg-white print:break-inside-avoid">
+            <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider mb-3">Zorunlu Giderlerin Teklif Kapsamı</h3>
+            <div className="divide-y divide-slate-100">
+              {(customerPayload as any).offerCostCoverage.map((item: { id: string; label: string; mode: 'included' | 'excluded' }) => (
+                <div key={item.id} className="py-2 flex items-center justify-between gap-3 text-xs">
+                  <span className="text-slate-700">{item.label}</span>
+                  <strong className={item.mode === 'included' ? 'text-emerald-700' : 'text-amber-700'}>
+                    {item.mode === 'included' ? 'Teklife dahil' : 'Teklif dışında — işveren öder'}
+                  </strong>
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 text-[10px] text-slate-500">Dahil olarak belirtilen giderlerin teklif bedeline yansıtılmış olması gerekir. Teklif dışındaki giderler toplam bedele eklenmemiştir.</p>
+          </div>
+        )}
 
         {/* ========================================================
             5. PROJECT SUMMARY & TRUST STATEMENT (ÖZET VE GÜVEN BEYANI)

@@ -16,6 +16,10 @@ import {
  * bu katmana yapısal olarak erişemez.
  */
 export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): string {
+  const extendedPayload = payload as CustomerOfferPayload & {
+    projectBrands?: { show: boolean; text: string };
+    offerCostCoverage?: Array<{ id: string; label: string; mode: 'included' | 'excluded' }>;
+  };
   const {
     branding,
     identity,
@@ -55,6 +59,8 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
   const isDualOffer = presentation.mode === 'dual' && dualOffer !== null;
   const includedInnovativeOptions = innovativeOptions.filter((opt) => opt.included);
   const isContractorShareModel = project.isContractorShareModel;
+  const projectBrands = extendedPayload.projectBrands;
+  const offerCostCoverage = extendedPayload.offerCostCoverage || [];
 
   let introPageHtml = '';
   if (presentation.showIntroPresentation) {
@@ -429,6 +435,25 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
     </table>
   </div>` : ''}
 
+  ${projectBrands?.show ? `
+  <div class="avoid-break" style="margin-bottom:14px;border:1px solid #c7d2fe;border-radius:12px;background:#f8faff;padding:14px;">
+    <div class="section-header" style="margin-top:0;">Projede Kullanılacak Marka ve Ürünler</div>
+    <p style="font-size:9.5px;color:#334155;line-height:1.55;white-space:pre-wrap;margin:0;">${e(projectBrands.text || 'Marka ve ürün bilgileri teklif aşamasında belirtilmemiştir.')}</p>
+  </div>
+  ` : ''}
+
+  ${offerCostCoverage.length > 0 ? `
+  <div class="avoid-break" style="margin-bottom:14px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;padding:14px;">
+    <div class="section-header" style="margin-top:0;">Zorunlu Giderlerin Teklif Kapsamı</div>
+    <table style="width:100%;border-collapse:collapse;font-size:9.5px;">
+      <tbody>
+        ${offerCostCoverage.map((item) => `<tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:6px 8px;color:#334155;">${e(item.label)}</td><td style="padding:6px 8px;text-align:right;font-weight:bold;color:${item.mode === 'included' ? '#047857' : '#b45309'};">${item.mode === 'included' ? 'Teklife dahil' : 'Teklif dışında — işveren öder'}</td></tr>`).join('')}
+      </tbody>
+    </table>
+    <p style="font-size:8px;color:#64748b;margin:7px 0 0;">Dahil olarak belirtilen giderlerin teklif bedeline yansıtılmış olması gerekir. Teklif dışındaki giderler toplam bedele eklenmemiştir.</p>
+  </div>
+  ` : ''}
+
   <!-- III. YAPISAL KALİTE VE TEKNİK STANDARTLAR -->
   ${presentation.showQualityStandards ? `
   <div class="avoid-break" style="margin-bottom:14px;">
@@ -437,13 +462,13 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
       <div class="card-muted" style="border-left:3px solid #3b82f6;">
         <div style="font-weight:bold;font-size:11px;color:#1e293b;margin-bottom:3px;">🏗️ Deprem Güvenliği ve Altyapı</div>
         <p style="font-size:9.5px;color:#475569;margin:0;line-height:1.45;">
-          C35/40 sınıfı yüksek mukavemetli hazır beton (Akçansa / OYAK / Çimsa veya muadili), radye jeneral temel ve sismik nervürlü donatı çeliği (İÇDAŞ / Kroman veya muadili) ile maksimum deprem direnci sağlanmaktadır.
+          Yapı beton sınıfı, donatı çeliği ve taşıyıcı sistem; onaylı statik proje, zemin verileri ve yürürlükteki mevzuata uygun olarak uygulanacaktır.
         </p>
       </div>
       <div class="card-muted" style="border-left:3px solid #10b981;">
         <div style="font-weight:bold;font-size:11px;color:#1e293b;margin-bottom:3px;">🌿 Enerji Verimliliği ve Konfor</div>
         <p style="font-size:9.5px;color:#475569;margin:0;line-height:1.45;">
-          Yüksek dansiteli taşyünü mantolama (İzocam / Knauf veya muadili), Isıcam Konfor serisi çift cam (Şişecam veya muadili) ve ısı yalıtımlı PVC doğramalar (Rehau / Winsa / Pimapen veya muadili) ile 4 mevsim yüksek ısı ve ses tasarrufu.
+          Isı ve su yalıtımı, pencere/doğrama ve mekanik tesisat çözümleri teknik şartnameye ve proje performans gereksinimlerine uygun olarak seçilecektir.
         </p>
       </div>
     </div>

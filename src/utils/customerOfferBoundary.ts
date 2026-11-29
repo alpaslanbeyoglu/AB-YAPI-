@@ -16,6 +16,7 @@ import { getAcOptionById } from './acOptions';
 import { computeDualOffer } from './dualOfferUtils';
 import { getCompletedProjectsText } from './completedProjectsData';
 import { sanitizeCustomerMessageText } from './textSanitizer';
+import { OFFER_SCOPE_COST_ITEMS } from './offerScope';
 
 export const DEFAULT_OFFER_VALIDITY_DAYS = 30;
 
@@ -732,8 +733,8 @@ export function buildCustomerOfferPayload(
     }))
     .filter((img) => img.url.length > 0);
 
-  return {
-    schemaVersion: 1,
+  return Object.assign({
+    schemaVersion: 1 as const,
     branding: {
       companyName: compName,
       legalName: compLegal,
@@ -876,7 +877,20 @@ export function buildCustomerOfferPayload(
       .map((c) => c.trim())
       .filter((c) => c.length > 0),
     attachments: safeAttachments,
-  };
+  } as CustomerOfferPayload, {
+    projectBrands: {
+      show: (params as any).showProjectBrands === true,
+      text: sanitizeCustomerMessageText(String((params as any).projectBrandsText || '')).slice(0, 6000).trim(),
+    },
+    offerCostCoverage: OFFER_SCOPE_COST_ITEMS.map((item) => ({
+      id: item.id,
+      label: item.label,
+      mode: item.id === 'parking'
+        ? (params.parkingFeeMode === 'included' ? 'included' : params.parkingFeeMode === 'excluded' ? 'excluded' : 'unspecified')
+        : ((params as any).offerCostCoverage?.[item.id] || 'unspecified'),
+    })).filter((item) => item.mode !== 'unspecified'),
+    priceAdjustmentMode: (params as any).priceAdjustmentMode || 'fixed',
+  });
 }
 
 /**

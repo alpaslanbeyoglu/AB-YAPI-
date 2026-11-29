@@ -165,10 +165,27 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     });
   };
 
+  // Zemin + bodrum olarak tanımlanan tek ticari bölüm iki kat satırında tutulur;
+  // malik/müteahhit tahsisi iki satıra birlikte uygulanır.
+  const getConnectedShopUnitIds = (flatId: number): number[] => {
+    if (params.shopLocation !== 'both' || !params.hasGroundFloorShop) return [flatId];
+    const groundShops = params.flats.filter((flat) => flat.flatType === 'shop').sort((a, b) => a.id - b.id);
+    const basementShops = params.flats.filter((flat) => flat.flatType === 'basement_shop').sort((a, b) => a.id - b.id);
+    const groundIndex = groundShops.findIndex((flat) => flat.id === flatId);
+    const basementIndex = basementShops.findIndex((flat) => flat.id === flatId);
+    const pairIndex = groundIndex >= 0 ? groundIndex : basementIndex;
+    if (pairIndex < 0 || !groundShops[pairIndex] || !basementShops[pairIndex]) return [flatId];
+    return [groundShops[pairIndex].id, basementShops[pairIndex].id];
+  };
+
   const handleFlatChange = (idx: number, fieldOrUpdates: keyof FlatItem | Partial<FlatItem>, val?: any) => {
     const floorCount = Math.max(1, params.floorCount || 1);
+    const activeFlatId = params.flats[idx]?.id;
+    const linkedIds = new Set(activeFlatId === undefined ? [] : getConnectedShopUnitIds(activeFlatId));
+    const changedKeys = typeof fieldOrUpdates === 'string' ? [fieldOrUpdates] : Object.keys(fieldOrUpdates);
+    const mirrorOwnerIdentity = changedKeys.some((key) => ['ownerId', 'name', 'tc'].includes(key));
     const updatedFlats = params.flats.map((flat, i) => {
-      if (i === idx) {
+      if (i === idx || (mirrorOwnerIdentity && linkedIds.has(flat.id))) {
         let merged: FlatItem;
         if (typeof fieldOrUpdates === 'string') {
           merged = { ...flat, [fieldOrUpdates]: val };
@@ -836,13 +853,14 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
 
   // Unique Unit Allocation Handler (Enforces: 1 unit -> max 1 landowner OR contractor OR unassigned)
   const handleAssignFlatTarget = (flatId: number, targetValue: string) => {
+    const linkedIds = new Set(getConnectedShopUnitIds(flatId));
     const currentIds = params.contractorFlatIds ? [...params.contractorFlatIds] : [];
     let nextContractorIds = currentIds;
 
     if (targetValue === '__CONTRACTOR__') {
-      nextContractorIds = currentIds.includes(flatId) ? currentIds : [...currentIds, flatId];
+      nextContractorIds = [...new Set([...currentIds.filter((id) => !linkedIds.has(id)), ...linkedIds])];
       const nextFlats = params.flats.map((f) =>
-        f.id === flatId
+        linkedIds.has(f.id)
           ? {
               ...f,
               isContractorShare: true,
@@ -860,11 +878,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     }
 
     // Remove from contractor list if assigned to owner or unassigned
-    nextContractorIds = currentIds.filter((id) => id !== flatId);
+    nextContractorIds = currentIds.filter((id) => !linkedIds.has(id));
 
     if (!targetValue) {
       const nextFlats = params.flats.map((f) =>
-        f.id === flatId
+        linkedIds.has(f.id)
           ? {
               ...f,
               isContractorShare: false,
@@ -885,7 +903,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     if (!targetOwner) return;
 
     const nextFlats = params.flats.map((f) =>
-      f.id === flatId
+      linkedIds.has(f.id)
         ? {
             ...f,
             isContractorShare: false,
@@ -1349,6 +1367,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
               <p className="text-xs text-slate-500 mt-0.5">
                 Arsa maliklerini, hisse oranlarını, müteahhit payını ve bağımsız bölüm tahsislerini tek merkezden yönetin.
               </p>
+              {params.shopLocation === 'both' && params.flats.some((flat) => flat.flatType === 'shop') && params.flats.some((flat) => flat.flatType === 'basement_shop') && (
+                <div className="mt-2 max-w-2xl rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] font-medium text-amber-900">
+                  Zemin ve bodrum dükkânı bağlı tek ticari bölüm olarak iki satırda izlenir. Bu satırlardan birinde malik veya müteahhit atadığınızda eşleşen diğer satır da aynı kişiye bağlanır.
+                </div>
+              )}
             </div>
           </div>
 
