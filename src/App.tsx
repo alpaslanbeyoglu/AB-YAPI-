@@ -583,6 +583,25 @@ export default function App() {
   const isCloudInitialSyncDoneRef = useRef(false);
   const lastLocalSignatureRef = useRef<string>('');
 
+  const archiveDeletedKey = 'ab_yapi_archive_deleted';
+  const normalizeArchiveAddress = (address: string) => address.trim().toLocaleLowerCase('tr-TR');
+  const readArchiveDeletionMarkers = (): Record<string, string> => {
+    try {
+      const stored = localStorage.getItem(archiveDeletedKey);
+      const parsed = stored ? JSON.parse(stored) : {};
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  };
+  const clearArchiveDeletionMarker = (address: string) => {
+    const markers = readArchiveDeletionMarkers();
+    delete markers[normalizeArchiveAddress(address)];
+    try {
+      localStorage.setItem(archiveDeletedKey, JSON.stringify(markers));
+    } catch (e) {}
+  };
+
   // Synchronize calculation history and active state with Firebase on login (with timestamp comparison)
   useEffect(() => {
     if (!user || !isAuthInitialized || !isLicensed) {
@@ -597,7 +616,13 @@ export default function App() {
         const cloudProjects = await loadProjectsFromCloud();
         if (cancelled) return;
 
-        const { merged, toUpload } = mergeProjectLists(latestHistoryRef.current, cloudProjects || []);
+        // Keep explicit local deletions from being re-imported by a stale cloud snapshot.
+        const deletionMarkers = readArchiveDeletionMarkers();
+        const availableCloudProjects = (cloudProjects || []).filter(project =>
+          !deletionMarkers[normalizeArchiveAddress(project.projectAddress)]
+        );
+        const { merged, toUpload } = mergeProjectLists(latestHistoryRef.current, availableCloudProjects);
+        latestHistoryRef.current = merged;
         setHistoryList(merged);
         try {
           localStorage.setItem('ab_yapi_history', JSON.stringify(merged));
@@ -834,7 +859,9 @@ export default function App() {
       showNotification('error', 'Proje yerel arşive kaydedilemedi. Tarayıcı depolama alanını ve izinlerini kontrol edin.');
       return false;
     }
+    clearArchiveDeletionMarker(params.projectAddress);
     openedArchiveKeyRef.current = getSafeProjectKey(params.projectAddress);
+    latestHistoryRef.current = updatedHistory;
     setHistoryList(updatedHistory);
     try {
       localStorage.setItem('ab_yapi_active_updated_at', nowIso);
@@ -862,6 +889,7 @@ const handleQuickSave = () => {
   const existingProject = historyList.find(
     p => p.projectAddress === liteParams.projectAddress
   );
+  clearArchiveDeletionMarker(liteParams.projectAddress);
 
   const newSnapshot: SavedProjectData = {
     version: '1.0.0',
@@ -878,6 +906,7 @@ const handleQuickSave = () => {
     ...historyList.filter(p => p.projectAddress !== liteParams.projectAddress),
   ];
 
+  latestHistoryRef.current = updatedHistory;
   setHistoryList(updatedHistory);
 
   try {
@@ -1055,8 +1084,10 @@ const handleQuickSave = () => {
 
   const handleAddNewConstructionProject = (newProj: SavedProjectData) => {
     if (!canSaveArchiveAddress(newProj.projectAddress)) return;
+    clearArchiveDeletionMarker(newProj.projectAddress);
     openedArchiveKeyRef.current = getSafeProjectKey(newProj.projectAddress);
     const updated = [newProj, ...historyList.filter(p => p.projectAddress !== newProj.projectAddress)];
+    latestHistoryRef.current = updated;
     setHistoryList(updated);
     try {
       localStorage.setItem('ab_yapi_history', JSON.stringify(updated));
@@ -1096,6 +1127,12 @@ const handleQuickSave = () => {
 
     try {
       localStorage.setItem('ab_yapi_history', JSON.stringify(updated));
+      const deletionMarkers = readArchiveDeletionMarkers();
+      const deletedAt = new Date().toISOString();
+      for (const project of targets) {
+        deletionMarkers[normalizeArchiveAddress(project.projectAddress)] = deletedAt;
+      }
+      localStorage.setItem(archiveDeletedKey, JSON.stringify(deletionMarkers));
       for (const project of targets) {
         for (const key of getProgressKeys(project)) {
           if (retainedKeys.has(key)) continue;
@@ -1111,6 +1148,7 @@ const handleQuickSave = () => {
       return;
     }
 
+    latestHistoryRef.current = updated;
     setHistoryList(updated);
     const activeProjectKey = getSafeProjectKey(params.projectAddress);
     if (targets.some(project => getSafeProjectKey(project.projectAddress) === activeProjectKey)) {
