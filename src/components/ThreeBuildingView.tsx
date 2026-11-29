@@ -2219,6 +2219,64 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
       // 6. EXTERIOR FAÇADE WALLS & WINDOWS
       if (isShopFloor) {
+        // A shop on the ground floor still needs a separate common entrance
+        // for the apartments above. Keep it at one end of the selected facade
+        // so it cannot be mistaken for the shop's central storefront door.
+        const addShopBuildingEntrance = (wallGroup: THREE.Group, facadeLength: number, wallThickness: number) => {
+          const doorW = Math.max(0.9, Math.min(params.entranceDoorWidth || 1.25, facadeLength * 0.28));
+          const doorH = Math.min(params.entranceDoorHeight || 2.4, roomHeight - 0.2);
+          const side = (params.entranceOffset || 0) > 0 ? 1 : -1;
+          const doorX = side * Math.max(0, facadeLength / 2 - doorW / 2 - 0.12);
+          const facadeZ = wallThickness / 2 + 0.08;
+
+          // Side piers and lintel distinguish the residential entry from the shop glazing.
+          const pierW = Math.max(0.08, Math.min(0.16, doorW * 0.1));
+          for (const sign of [-1, 1]) {
+            const pier = new THREE.Mesh(safeBox(pierW, roomHeight, 0.08), wallMaterial);
+            pier.position.set(doorX + sign * (doorW / 2 + pierW / 2), midY, facadeZ);
+            pier.castShadow = !isXRay;
+            wallGroup.add(pier);
+          }
+          const lintelH = Math.max(0.05, roomHeight - doorH);
+          const lintel = new THREE.Mesh(safeBox(doorW + pierW * 2, lintelH, 0.08), wallMaterial);
+          lintel.position.set(doorX, baseY + slabThickness + doorH + lintelH / 2, facadeZ);
+          lintel.castShadow = !isXRay;
+          wallGroup.add(lintel);
+
+          const frame = new THREE.Mesh(safeBox(doorW, doorH, 0.12), frameMaterial);
+          frame.position.set(doorX, baseY + slabThickness + doorH / 2, facadeZ + 0.06);
+          wallGroup.add(frame);
+          const glass = new THREE.Mesh(safeBox(Math.max(0.5, doorW - 0.16), doorH - 0.16, 0.05), glassMaterial);
+          glass.position.set(doorX, frame.position.y, facadeZ + 0.13);
+          wallGroup.add(glass);
+
+          const handleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.18 });
+          const handle = new THREE.Mesh(safeCylinder(0.022, 0.022, 0.75, 8), handleMat);
+          handle.position.set(doorX + side * doorW * 0.28, baseY + slabThickness + 1.1, facadeZ + 0.17);
+          wallGroup.add(handle);
+
+          const canopyDepth = Math.max(0.65, Math.min(1.5, params.entranceCanopyDepth || 1.0));
+          const canopy = new THREE.Mesh(safeBox(doorW + 0.45, 0.08, canopyDepth), frameMaterial);
+          canopy.position.set(doorX, baseY + slabThickness + doorH + 0.06, facadeZ + canopyDepth / 2);
+          canopy.castShadow = true;
+          wallGroup.add(canopy);
+
+          const stepsCount = Math.max(0, Math.min(8, params.entranceStepsCount ?? 3));
+          const stepMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.72 });
+          for (let step = 0; step < stepsCount; step++) {
+            const stepDepth = (stepsCount - step) * 0.3;
+            const stepMesh = new THREE.Mesh(safeBox(doorW + 0.5 + (stepsCount - step) * 0.12, 0.15, stepDepth), stepMat);
+            stepMesh.position.set(doorX, baseY + slabThickness - (step + 0.5) * 0.15, facadeZ + stepDepth / 2);
+            stepMesh.receiveShadow = true;
+            wallGroup.add(stepMesh);
+          }
+
+          const sign = new THREE.Mesh(safeBox(Math.min(doorW + 0.25, 1.5), 0.12, 0.035), shopSignGlowMat);
+          sign.position.set(doorX, baseY + slabThickness + doorH + 0.19, facadeZ + 0.08);
+          wallGroup.add(sign);
+          return { doorW, doorX, side };
+        };
+
         // COMMERCIAL STOREFRONT FAÇADE (VİTRİN, TABELA BANDI VE GİRİŞ MARKİZİ)
         if (isCustomPoly && activePolyPts) {
           const bounds = getPolygonBounds(activePolyPts);
@@ -2268,6 +2326,13 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
             wallGroup.position.set(wallCenterX, 0, wallCenterZ);
             wallGroup.rotation.y = rotationY;
             floorGroup.add(wallGroup);
+            const hasBuildingEntrance = idx === (params.mainEntranceFacadeIndex || 0);
+            const buildingEntrance = hasBuildingEntrance && !isBlind
+              ? {
+                  doorW: Math.max(0.9, Math.min(params.entranceDoorWidth || 1.25, length * 0.28)),
+                  side: (params.entranceOffset || 0) > 0 ? 1 : -1,
+                }
+              : null;
 
             if (isBlind) {
               // Completely SOLID wall for blind facades!
@@ -2319,16 +2384,20 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
               if (isEntrance) {
                 // Commercial Entrance Glass Doors with Stainless Handles recessed (içten birleşik)
-                const doorW = Math.min(1.8, length * 0.5);
+                const doorW = Math.min(1.8, length * 0.5, buildingEntrance ? Math.max(0.8, length - buildingEntrance.doorW - 0.5) : Infinity);
                 const doorH = Math.min(2.4, vitrineHeight - 0.2);
                 const doorFrameMesh = new THREE.Mesh(safeBox(doorW, doorH, 0.14), frameMaterial);
-                doorFrameMesh.position.set(0, baseY + slabThickness + doorH / 2, -wallThick / 4);
+                const shopDoorX = buildingEntrance ? buildingEntrance.side * Math.min(0.55, length * 0.16) : 0;
+                doorFrameMesh.position.set(shopDoorX, baseY + slabThickness + doorH / 2, -wallThick / 4);
                 wallGroup.add(doorFrameMesh);
 
                 const doorGlass = new THREE.Mesh(safeBox(doorW - 0.15, doorH - 0.15, 0.06), glassMaterial);
                 doorGlass.position.copy(doorFrameMesh.position);
                 wallGroup.add(doorGlass);
               }
+            }
+            if (hasBuildingEntrance && !isBlind) {
+              addShopBuildingEntrance(wallGroup, length, wallThick);
             }
           });
         } else {
@@ -2410,11 +2479,15 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
               if (isEntrance) {
                 // Commercial Entrance Glass Doors with Stainless Handles recessed (içten birleşik)
-                const doorW = Math.min(1.8, wall.length * 0.5);
+                const hasBuildingEntrance = wall.idx === (params.mainEntranceFacadeIndex || 0);
+                const buildingDoorW = Math.max(0.9, Math.min(params.entranceDoorWidth || 1.25, wall.length * 0.28));
+                const buildingDoorSide = (params.entranceOffset || 0) > 0 ? 1 : -1;
+                const doorW = Math.min(1.8, wall.length * 0.5, hasBuildingEntrance ? Math.max(0.8, wall.length - buildingDoorW - 0.5) : Infinity);
                 const doorH = Math.min(2.4, vitrineHeight - 0.2);
                 const doorFrameGeo = safeBox(doorW, doorH, 0.14);
                 const doorFrameMesh = new THREE.Mesh(doorFrameGeo, frameMaterial);
-                doorFrameMesh.position.set(0, baseY + slabThickness + doorH / 2, -backWallThick / 4);
+                const shopDoorX = hasBuildingEntrance ? buildingDoorSide * Math.min(0.55, wall.length * 0.16) : 0;
+                doorFrameMesh.position.set(shopDoorX, baseY + slabThickness + doorH / 2, -backWallThick / 4);
                 wallGroup.add(doorFrameMesh);
 
                 const doorGlass = new THREE.Mesh(
@@ -2430,10 +2503,14 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
                     safeCylinder(0.025, 0.025, 0.9, 8),
                     new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.1 })
                   );
-                  handle.position.set(hSide, baseY + slabThickness + 1.1, -backWallThick / 4 + 0.06);
+                  handle.position.set(shopDoorX + hSide, baseY + slabThickness + 1.1, -backWallThick / 4 + 0.06);
                   wallGroup.add(handle);
                 }
               }
+            }
+
+            if (wall.idx === (params.mainEntranceFacadeIndex || 0) && !isBlind) {
+              addShopBuildingEntrance(wallGroup, wall.length, backWallThick);
             }
           });
         }
