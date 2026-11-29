@@ -56,19 +56,7 @@ export function printHtmlContent(htmlContent: string, documentTitle: string): vo
       }
     </style>
   `;
-  const printScript = `
-    <script>
-      window.addEventListener('load', function() {
-        setTimeout(function() {
-          try {
-            window.focus();
-            window.print();
-          } catch(e) {
-            console.error('Auto print failed:', e);
-          }
-        }, 300);
-      });
-    </script>
+  const printControls = `
     <div class="no-print" style="position:fixed; top:16px; right:16px; display:flex; flex-direction:column; align-items:flex-end; gap:6px; z-index:9999; font-family:sans-serif;">
       <button onclick="window.close(); setTimeout(function() { window.history.back(); }, 300);" style="padding:10px 20px; background:#4338ca; color:white; border:none; border-radius:8px; cursor:pointer; font-size:13px; font-weight:bold; box-shadow:0 4px 6px -1px rgb(0 0 0 / 0.1); transition: background 0.2s;" onmouseover="this.style.background='#3730a3'" onmouseout="this.style.background='#4338ca'">
         ← Sekmeyi Kapat / Geri Dön
@@ -84,9 +72,9 @@ export function printHtmlContent(htmlContent: string, documentTitle: string): vo
     printableHtml = printableHtml.replace('</head>', `${printStyle}</head>`);
   }
   if (printableHtml.includes('</body>')) {
-    printableHtml = printableHtml.replace('</body>', `${printScript}</body>`);
+    printableHtml = printableHtml.replace('</body>', `${printControls}</body>`);
   } else {
-    printableHtml += printScript;
+    printableHtml += printControls;
   }
 
   // 1. Try window.open (most reliable across browsers and bypasses parent iframe modal restrictions)
@@ -97,7 +85,16 @@ export function printHtmlContent(htmlContent: string, documentTitle: string): vo
       printWin.document.write(printableHtml);
       printWin.document.close();
       printWin.focus();
-      // Remove printWin.print() so the user can see it in a new tab and print/save as PDF themselves
+      // Invoke print from the opener so an inline script in the generated HTML is not required.
+      let printStarted = false;
+      const startPrint = () => {
+        if (printStarted || printWin.closed) return;
+        printStarted = true;
+        printWin.focus();
+        printWin.print();
+      };
+      printWin.addEventListener('load', () => setTimeout(startPrint, 250), { once: true });
+      setTimeout(startPrint, 900);
       return;
     }
   } catch (err) {
