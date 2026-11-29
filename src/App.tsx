@@ -1371,7 +1371,7 @@ const handleQuickSave = () => {
               activeProjectName={params.projectName || params.projectAddress || 'Varsayılan Şantiye'}
               onNewProjectClick={() => handleStartNewProject()}
               onOpenHistoryClick={() => setActiveTab('gecmis')}
-              historyList={historyList}
+              historyList={currentArchive}
               onSelectProject={(proj) => handleLoadProject(proj, activeTab)}
               currentProposalStatus={resolveEffectiveProposalStatus(params)}
               onChangeProposalStatus={(newStatus) => {

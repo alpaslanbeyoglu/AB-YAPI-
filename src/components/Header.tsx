@@ -145,7 +145,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 <div className="absolute left-0 top-full mt-2 w-80 bg-white rounded-2xl border border-slate-200 shadow-xl z-50 p-2 space-y-1 animate-fade-in text-xs max-h-96 overflow-y-auto">
                   <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-slate-100">
                     <span className="font-extrabold text-[11px] text-slate-700 uppercase tracking-wider">
-                      Kayıtlı Projeler & Teklifler ({historyList.length})
+                      Projeler ({historyList.length})
                     </span>
                     {onNewProjectClick && (
                       <button
