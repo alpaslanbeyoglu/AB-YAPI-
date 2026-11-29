@@ -1,7 +1,19 @@
 import React, { useState } from 'react';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
 import { indexUrl, useMarketData } from '../hooks/useMarketData';
-import { defaultPrice, priceGroups, suggestPrice, type BasePrice, type PriceKey, type LaborReference } from '../utils/companyPrices';
+import {
+  defaultPrice,
+  priceGroups,
+  suggestPrice,
+  DEFAULT_URBAN_SUPPORT_REFERENCE,
+  type BasePrice,
+  type PriceKey,
+  type LaborReference,
+  type ConcreteGradeKey,
+  type ReinforcementKey,
+  type ConstructionMaterialPriceCatalog,
+  type UrbanTransformationSupportReference,
+} from '../utils/companyPrices';
 
 const yfk = 'https://yfk.csb.gov.tr/aylik-guncel-rayic-ve-birim-fiyat-listeleri-113351';
 const monthNow = () => new Date().toLocaleDateString('sv-SE', {timeZone:'Europe/Istanbul'}).slice(0,7);
@@ -22,6 +34,14 @@ function PriceEditor() {
   const defaultLabor: LaborReference = { minimumMonthlyWage: 28075.5, minimumWageType: 'net', artisanDailyPercent: 8, updatedAt: '2026-01' };
   const labor = profile.laborReference ?? defaultLabor;
   const [laborEdit, setLaborEdit] = useState<LaborReference | null>(null);
+  const support = profile.urbanTransformationSupport ?? DEFAULT_URBAN_SUPPORT_REFERENCE;
+  const [supportEdit, setSupportEdit] = useState<UrbanTransformationSupportReference | null>(null);
+  const supportDraft = supportEdit ?? support;
+  const materialPrices: ConstructionMaterialPriceCatalog = profile.constructionMaterialPrices ?? {
+    concrete: {}, reinforcement: {}, month: '', source: '', updatedAt: '',
+  };
+  const [materialPriceEdit, setMaterialPriceEdit] = useState<ConstructionMaterialPriceCatalog | null>(null);
+  const materialDraft = materialPriceEdit ?? materialPrices;
   const laborDraft = laborEdit ?? labor;
   const artisanDay = laborDraft.minimumMonthlyWage * laborDraft.artisanDailyPercent / 100;
   const saved = profile.basePrices?.[key];
@@ -63,6 +83,91 @@ function PriceEditor() {
       </div>
       <button type="button" className="rounded border bg-white px-3 py-1.5" onClick={()=>{updateProfile({laborReference:{...laborDraft,updatedAt:monthNow()}});setLaborEdit(null);}}>Ücret ayarlarını kaydet</button>
       <a className="text-xs underline" href="https://www.csgb.gov.tr/poco-pages/asgari-ucret/" target="_blank" rel="noreferrer">Çalışma Bakanlığı asgari ücret kaynağı</a>
+    </div>
+    <div className="rounded-lg border border-indigo-200 bg-white p-3 space-y-3">
+      <div>
+        <h4 className="font-semibold">Kentsel dönüşüm desteği · Yarısı Bizden (İstanbul)</h4>
+        <p className="mt-1 text-xs text-slate-600">İlk uygun konut ve işyeri için resmî başlangıç tutarları. Bakanlık açıklamasında ek konut için 1.750.000 TL, ek işyeri için 875.000 TL kredi imkânı ayrıca belirtiliyor; malik bazında uygunluğu doğrulayın.</p>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        <div className="rounded-lg border border-emerald-100 bg-emerald-50/40 p-3 space-y-2">
+          <h5 className="text-xs font-bold text-emerald-900">Konut · bölüm başına</h5>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-xs">Hibe (TL)<input className={input} type="number" min="0" step="25000" value={supportDraft.homeGrant} onChange={e=>setSupportEdit({...supportDraft,homeGrant:Math.max(0,e.target.valueAsNumber||0)})}/></label>
+            <label className="text-xs">Kredi (TL)<input className={input} type="number" min="0" step="25000" value={supportDraft.homeCredit} onChange={e=>setSupportEdit({...supportDraft,homeCredit:Math.max(0,e.target.valueAsNumber||0)})}/></label>
+          </div>
+        </div>
+        <div className="rounded-lg border border-amber-100 bg-amber-50/40 p-3 space-y-2">
+          <h5 className="text-xs font-bold text-amber-900">Dükkân / işyeri · bölüm başına</h5>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-xs">Hibe (TL)<input className={input} type="number" min="0" step="25000" value={supportDraft.shopGrant} onChange={e=>setSupportEdit({...supportDraft,shopGrant:Math.max(0,e.target.valueAsNumber||0)})}/></label>
+            <label className="text-xs">Kredi (TL)<input className={input} type="number" min="0" step="25000" value={supportDraft.shopCredit} onChange={e=>setSupportEdit({...supportDraft,shopCredit:Math.max(0,e.target.valueAsNumber||0)})}/></label>
+          </div>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
+        <a className="text-xs underline" href="https://csb.gov.tr/haberler/yarisi-bizden-icin-vatandaslara-riskli-yapi-kolayligi-303996" target="_blank" rel="noreferrer">Bakanlığın Yarısı Bizden açıklaması</a>
+        <button type="button" className="rounded bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white" onClick={()=>{updateProfile({urbanTransformationSupport:{...supportDraft,updatedAt:monthNow()}});setSupportEdit(null);setNotice('Kentsel dönüşüm tutarları kaydedildi. Yeni projelere aktarılacak; mevcut projelerin kayıtları korunur.');}}>Destek tutarlarını kaydet</button>
+      </div>
+    </div>
+    <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-3">
+      <div>
+        <h4 className="font-semibold">Beton sınıfı ve donatı çeliği baz fiyatları</h4>
+        <p className="mt-1 text-xs text-slate-600">Fiyatı girilmeyen sınıflar genel hazır beton/demir baz fiyatına döner. Seçilen sınıfa özel kayıt varsa yeni projede ve sınıf değiştirildiğinde o fiyat kullanılır.</p>
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <div className="rounded-lg border border-sky-100 bg-sky-50/30 p-3 space-y-2">
+          <h5 className="text-xs font-bold text-sky-950">Hazır beton · TL/m³</h5>
+          <div className="grid grid-cols-2 gap-2">
+            {([
+              ['c25_30', 'C25/30'], ['c30_37', 'C30/37'], ['c35_45', 'C35/45'], ['c40_50', 'C40/50'], ['c50_60', 'C50/60'],
+            ] as Array<[ConcreteGradeKey, string]>).map(([grade, label]) => (
+              <label key={grade} className="text-xs">{label}
+                <input className={input} type="number" min="0" step="any" value={materialDraft.concrete[grade] ?? ''}
+                  placeholder={`Genel: ${money(Number(profile.basePrices?.priceConcrete?.amount ?? defaultPrice('priceConcrete')))} TL`}
+                  onChange={e=>{
+                    const concrete = {...materialDraft.concrete};
+                    if (e.target.value === '') delete concrete[grade];
+                    else concrete[grade] = Math.max(0,e.target.valueAsNumber||0);
+                    setMaterialPriceEdit({...materialDraft,concrete});
+                  }}/>
+              </label>
+            ))}
+          </div>
+        </div>
+        <div className="rounded-lg border border-amber-100 bg-amber-50/30 p-3 space-y-2">
+          <h5 className="text-xs font-bold text-amber-950">Donatı çeliği · TL/ton</h5>
+          <div className="grid grid-cols-1 gap-2">
+            {([
+              ['s420_nervurlu', 'S420 / B450C nervürlü'], ['b500c_nervurlu', 'B500C yüksek süneklikli nervürlü'], ['hasir_celik', 'Nervürlü çelik hasır'],
+            ] as Array<[ReinforcementKey, string]>).map(([steel, label]) => (
+              <label key={steel} className="text-xs">{label}
+                <input className={input} type="number" min="0" step="any" value={materialDraft.reinforcement[steel] ?? ''}
+                  placeholder={`Genel: ${money(Number(profile.basePrices?.priceSteel?.amount ?? defaultPrice('priceSteel')))} TL`}
+                  onChange={e=>{
+                    const reinforcement = {...materialDraft.reinforcement};
+                    if (e.target.value === '') delete reinforcement[steel];
+                    else reinforcement[steel] = Math.max(0,e.target.valueAsNumber||0);
+                    setMaterialPriceEdit({...materialDraft,reinforcement});
+                  }}/>
+              </label>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-[1fr_2fr_auto] sm:items-end border-t pt-3">
+        <label className="text-xs">Baz ay<input className={input} type="month" max={monthNow()} value={materialDraft.month} onChange={e=>setMaterialPriceEdit({...materialDraft,month:e.target.value})}/></label>
+        <label className="text-xs">Kaynak / tedarikçi<input className={input} value={materialDraft.source} placeholder="Örn. Bakanlık rayici veya hazır beton tedarikçisi" onChange={e=>setMaterialPriceEdit({...materialDraft,source:e.target.value})}/></label>
+        <button type="button" className="rounded bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white" onClick={()=>{
+          const hasSpecificPrice = Object.values(materialDraft.concrete).some(Number.isFinite) || Object.values(materialDraft.reinforcement).some(Number.isFinite);
+          if (hasSpecificPrice && (!materialDraft.month || !materialDraft.source.trim())) { setNotice('Sınıfa özel fiyatları kaydetmek için baz ayı ve fiyat kaynağını girin.'); return; }
+          if (materialDraft.month && materialDraft.month > monthNow()) { setNotice('Gelecek bir baz ay seçilemez.'); return; }
+          updateProfile({constructionMaterialPrices:{...materialDraft,updatedAt:monthNow()}});
+          setMaterialPriceEdit(null);
+          setNotice('Beton sınıfı ve donatı baz fiyatları kaydedildi. Yeni projelerde kullanılacak; mevcut proje kayıtları korunur.');
+        }}>Malzeme fiyatlarını kaydet</button>
+      </div>
+      <a className="text-xs underline" href={yfk} target="_blank" rel="noreferrer">Bakanlığın aylık rayiç ve birim fiyat listeleri</a>
     </div>
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <label>Fiyat kalemi<select className={input} value={key} onChange={e=>{setKey(e.target.value as PriceKey);setEdit(null);setNotice('');}}>

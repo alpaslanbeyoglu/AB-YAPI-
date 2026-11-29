@@ -41,6 +41,8 @@ import {
   computeTakeoffCategoryTotals,
 } from '../utils/workflowConsistencyUtils';
 import { DEFAULT_PARAMS as BASE_COSTS } from '../utils/calculatorEngine';
+import { useCompanyProfile } from '../context/CompanyProfileContext';
+import { getConcreteBasePrice, getReinforcementBasePrice } from '../utils/companyPrices';
 
 interface CostDetailsTabProps {
   params: ProjectParams;
@@ -79,12 +81,31 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
   onCalculate,
   viewMode = 'full',
 }) => {
+  const { profile: companyProfile } = useCompanyProfile();
   const updateParam = <K extends keyof ProjectParams>(key: K, value: ProjectParams[K]) => {
     if (onChangeParams) {
       onChangeParams({
         ...params,
         [key]: value,
       });
+    }
+  };
+
+  const changeConcreteGrade = (grade: NonNullable<ProjectParams['concreteGrade']>) => {
+    const basePrice = getConcreteBasePrice(companyProfile, grade, null);
+    if (onChangeParams) {
+      onChangeParams({ ...params, concreteGrade: grade, ...(basePrice !== undefined ? { priceConcrete: basePrice } : {}) });
+    } else {
+      updateParam('concreteGrade', grade);
+    }
+  };
+
+  const changeReinforcementType = (type: NonNullable<ProjectParams['steelType']>) => {
+    const basePrice = getReinforcementBasePrice(companyProfile, type, null);
+    if (onChangeParams) {
+      onChangeParams({ ...params, steelType: type, ...(basePrice !== undefined ? { priceSteel: basePrice } : {}) });
+    } else {
+      updateParam('steelType', type);
     }
   };
 
@@ -1133,7 +1154,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                       </label>
                       <select
                         value={params.concreteGrade || 'c30_37'}
-                        onChange={(e) => updateParam('concreteGrade', e.target.value as any)}
+                        onChange={(e) => changeConcreteGrade(e.target.value as NonNullable<ProjectParams['concreteGrade']>)}
                         className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-white text-slate-800 focus:outline-none focus:border-indigo-600"
                       >
                         <option value="c30_37">C30/37 Hazır Beton (TBDY 2018 Yasal Asgari)</option>
@@ -1183,7 +1204,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                       </label>
                       <select
                         value={params.steelType || 's420_nervurlu'}
-                        onChange={(e) => updateParam('steelType', e.target.value as any)}
+                        onChange={(e) => changeReinforcementType(e.target.value as NonNullable<ProjectParams['steelType']>)}
                         className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-white text-slate-800 focus:outline-none focus:border-indigo-600"
                       >
                         <option value="s420_nervurlu">S420 / B450C Nervürlü İnşaat Demiri (Q8-Q32 Standart)</option>

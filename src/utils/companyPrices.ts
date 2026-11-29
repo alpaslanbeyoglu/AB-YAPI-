@@ -25,12 +25,66 @@ export type BasePrice = { amount: number; currency: 'TRY' | 'USD'; month: string
 export type Exchange = { rate: number; date: string };
 export type Catalog = Partial<Record<PriceKey, BasePrice>>;
 export type LaborReference = { minimumMonthlyWage: number; minimumWageType: 'net' | 'gross'; artisanDailyPercent: number; updatedAt: string };
+export type ConcreteGradeKey = Exclude<NonNullable<ProjectParams['concreteGrade']>, 'custom'>;
+export type ReinforcementKey = 's420_nervurlu' | 'b500c_nervurlu' | 'hasir_celik';
+export type ConstructionMaterialPriceCatalog = {
+  concrete: Partial<Record<ConcreteGradeKey, number>>;
+  reinforcement: Partial<Record<ReinforcementKey, number>>;
+  month: string;
+  source: string;
+  updatedAt: string;
+};
+export type UrbanTransformationSupportReference = {
+  homeGrant: number;
+  homeCredit: number;
+  shopGrant: number;
+  shopCredit: number;
+  updatedAt: string;
+};
+export const DEFAULT_URBAN_SUPPORT_REFERENCE: UrbanTransformationSupportReference = {
+  homeGrant: 875000,
+  homeCredit: 875000,
+  shopGrant: 437500,
+  shopCredit: 437500,
+  updatedAt: '2026-11',
+};
 declare module '../types' {
   interface CompanyProfile {
     basePrices?: Catalog;
     laborReference?: LaborReference;
     basePriceExchange?: Exchange;
+    urbanTransformationSupport?: UrbanTransformationSupportReference;
+    constructionMaterialPrices?: ConstructionMaterialPriceCatalog;
   }
+}
+const concretePriceKey: Record<ConcreteGradeKey, 'priceConcrete'> = {
+  c25_30: 'priceConcrete', c30_37: 'priceConcrete', c35_45: 'priceConcrete', c40_50: 'priceConcrete', c50_60: 'priceConcrete',
+};
+export function getConcreteBasePrice(profile: CompanyProfile, grade: string, exchange: Exchange | null): number | undefined {
+  const catalog = profile.constructionMaterialPrices;
+  const specific = catalog?.concrete?.[grade as ConcreteGradeKey];
+  if (Number.isFinite(specific) && specific! >= 0) return specific;
+  const generic = getCatalogParamPrice(profile, concretePriceKey[grade as ConcreteGradeKey] || 'priceConcrete', exchange);
+  if (generic !== undefined) return generic;
+  return Object.values(catalog?.concrete ?? {}).some(Number.isFinite) ? defaultPrice('priceConcrete') : undefined;
+}
+export function getReinforcementBasePrice(profile: CompanyProfile, type: string, exchange: Exchange | null): number | undefined {
+  const catalog = profile.constructionMaterialPrices;
+  const specific = catalog?.reinforcement?.[type as ReinforcementKey];
+  if (Number.isFinite(specific) && specific! >= 0) return specific;
+  const generic = getCatalogParamPrice(profile, 'priceSteel', exchange);
+  if (generic !== undefined) return generic;
+  return Object.values(catalog?.reinforcement ?? {}).some(Number.isFinite) ? defaultPrice('priceSteel') : undefined;
+}
+function getCatalogParamPrice(profile: CompanyProfile, key: PriceKey, exchange: Exchange | null): number | undefined {
+  const item = profile.basePrices?.[key];
+  if (!item || !Number.isFinite(item.amount) || item.amount < 0) return undefined;
+  if (item.currency === 'USD') {
+    const fx = [exchange, profile.basePriceExchange].filter((q): q is Exchange => !!q && Number.isFinite(q.rate) && q.rate > 0).sort((a,b) => b.date.localeCompare(a.date))[0];
+    if (!fx) return undefined;
+    return Math.round(item.amount * fx.rate * 100) / 100;
+  }
+  return item.amount;
 }
 export function projectBasePrices(profile: CompanyProfile, live: Exchange | null): Partial<ProjectParams> {
   const fx = [live, profile.basePriceExchange].filter((q): q is Exchange => !!q && Number.isFinite(q.rate) && q.rate > 0).sort((a,b) => b.date.localeCompare(a.date))[0];
@@ -43,7 +97,19 @@ export function projectBasePrices(profile: CompanyProfile, live: Exchange | null
       prices[key] = Math.round(item.amount * (item.currency === 'USD' ? fx!.rate : 1) * 100) / 100;
     }
   }
-  return fx ? { ...prices, usdRate: fx.rate } : prices;
+  const specificConcrete = profile.constructionMaterialPrices?.concrete?.c30_37;
+  if (Number.isFinite(specificConcrete) && specificConcrete! >= 0) prices.priceConcrete = specificConcrete;
+  const specificRebar = profile.constructionMaterialPrices?.reinforcement?.s420_nervurlu;
+  if (Number.isFinite(specificRebar) && specificRebar! >= 0) prices.priceSteel = specificRebar;
+  const support = profile.urbanTransformationSupport ?? DEFAULT_URBAN_SUPPORT_REFERENCE;
+  return {
+    ...prices,
+    grantAmountPerFlat: support.homeGrant,
+    creditAmountPerFlat: support.homeCredit,
+    shopGrantAmountPerFlat: support.shopGrant,
+    shopCreditAmountPerFlat: support.shopCredit,
+    ...(fx ? { usdRate: fx.rate } : {}),
+  };
 }
 export function defaultPrice(key: PriceKey): number {
   return DEFAULT_PARAMS[key] ?? 0;
