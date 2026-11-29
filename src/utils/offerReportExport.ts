@@ -92,11 +92,11 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
         <div style="background:#ffffff; border:1px solid #e2e8f0; padding:12px; border-radius:12px; box-shadow:0 1px 3px rgba(0,0,0,0.01);">
           <strong style="color:#6b21a8; font-size:11px; display:block; margin-bottom:4px; font-family:sans-serif;">🛡️ Deprem Güvenliği Odaklılık</strong>
-          <span style="font-size:9.5px; color:#475569; line-height:1.4; display:block; font-family:sans-serif;">Tüm taşıyıcı sistemlerimizi güncel deprem yönetmeliklerinin de ötesinde, en yüksek sınıf hazır beton ve sismik çelik donatı standartlarıyla tasarlıyoruz.</span>
+          <span style="font-size:9.5px; color:#475569; line-height:1.4; display:block; font-family:sans-serif;">Taşıyıcı sistem ve malzeme sınıfları, onaylı statik proje, zemin verileri ve yürürlükteki mevzuata göre belirlenir.</span>
         </div>
         <div style="background:#ffffff; border:1px solid #e2e8f0; padding:12px; border-radius:12px; box-shadow:0 1px 3px rgba(0,0,0,0.01);">
           <strong style="color:#6b21a8; font-size:11px; display:block; margin-bottom:4px; font-family:sans-serif;">🌱 Sürdürülebilirlik & Enerji Verimliliği</strong>
-          <span style="font-size:9.5px; color:#475569; line-height:1.4; display:block; font-family:sans-serif;">Yerden ısıtma, yüksek yalıtımlı cephe sistemleri ve akıllı su tasarrufu çözümleriyle çevre dostu, işletme maliyeti düşük binalar üretiyoruz.</span>
+          <span style="font-size:9.5px; color:#475569; line-height:1.4; display:block; font-family:sans-serif;">Yalıtım, mekanik sistemler ve konfor özellikleri, teklif kapsamında açıkça belirtilen tercihlere göre uygulanır.</span>
         </div>
       </div>
     </div>
@@ -158,7 +158,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
             <span style="font-size:16px;">⭐</span>
             <div>
               <strong style="color:#0f172a; font-size:9.5px; display:block; font-family:sans-serif;">Yüksek Mühendislik & Kalite Güvencesi</strong>
-              <span style="font-size:8px; color:#475569; line-height:1.3; display:block; font-family:sans-serif;">Projelerimiz, İMO üyesi yetkin statikerler ve mimarlar gözetiminde 1. sınıf inşa edilir.</span>
+          <span style="font-size:8px; color:#475569; line-height:1.3; display:block; font-family:sans-serif;">Projeler, yetkin ekipler tarafından hazırlanır ve yürürlükteki mevzuata uygun şekilde yürütülür.</span>
             </div>
           </div>
         </div>
@@ -300,7 +300,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
       <div class="card-muted" style="border-left:3px solid #059669;">
         <div style="font-weight:bold;font-size:11px;color:#064e3b;margin-bottom:4px;">🛡️ Maksimum Güvenlik</div>
         <p style="font-size:9.5px;color:#475569;margin:0;line-height:1.45;">
-          En güncel deprem yönetmeliklerine uygun, ileri mühendislik teknikleri ve C35/40 sınıfı beton kalitesiyle sarsılmaz bir temel atıyoruz.
+          Taşıyıcı sistem ve beton sınıfı, onaylı statik proje, zemin verileri ve yürürlükteki mevzuata göre belirlenir.
         </p>
       </div>
       <div class="card-muted" style="border-left:3px solid #0284c7;">
