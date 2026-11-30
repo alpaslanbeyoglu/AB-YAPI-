@@ -30,7 +30,7 @@ interface HistoryTabProps {
   historyList: SavedProjectData[];
   onLoadItem: (data: SavedProjectData) => void;
   onClearHistory: () => void;
-  onDeleteItem: (index: number) => void;
+  onDeleteItem: (identifier: number | string) => void;
   onOpenTransferModal?: () => void;
   theme?: AppTheme;
   onNavigate?: (tab: any, project?: SavedProjectData) => void;
@@ -108,7 +108,11 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
   const confirmDeletion = () => {
     if (!pendingDeletion) return;
     const index = historyList.indexOf(pendingDeletion);
-    if (index !== -1) onDeleteItem(index);
+    if (index !== -1) {
+      onDeleteItem(index);
+    } else if (pendingDeletion.projectAddress) {
+      onDeleteItem(pendingDeletion.projectAddress);
+    }
     setPendingDeletion(null);
   };
 

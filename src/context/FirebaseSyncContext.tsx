@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {
   User,
   onIdTokenChanged,
@@ -20,6 +20,7 @@ import { auth, db, googleProvider } from '../lib/firebase';
 import { SavedProjectData, CompanyProfile } from '../types';
 import {
   getSafeProjectKey,
+  getLegacySafeProjectKey,
   getSafeProfileKey,
   getLegacySafeProfileKey,
   resolveProjectProgressKeys,
@@ -28,8 +29,14 @@ import {
   FIRESTORE_DOC_BYTE_LIMIT,
   getUtf8ByteSize,
 } from '../utils/syncKeys';
+import {
+  getArchiveDeletionKeys,
+  normalizeArchiveAddressKey,
+} from '../utils/projectArchive';
 
 export { getSafeProjectKey, getSafeProfileKey };
+
+const VALID_FIRESTORE_DOC_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
 export enum OperationType {
   CREATE = 'create',
@@ -114,9 +121,9 @@ interface FirebaseSyncContextType {
   lastSyncError: string | null;
   isAuthInitialized: boolean;
   // Projects sync
-  saveProjectToCloud: (project: SavedProjectData) => Promise<void>;
-  loadProjectsFromCloud: () => Promise<SavedProjectData[]>;
-  deleteProjectFromCloud: (projectAddress: string) => Promise<void>;
+  saveProjectToCloud: (project: SavedProjectData, options?: { allowRestore?: boolean }) => Promise<void>;
+  loadProjectsFromCloud: (options?: { isDeleted?: (projectAddress: string) => boolean }) => Promise<SavedProjectData[]>;
+  deleteProjectFromCloud: (projectAddress: string, projectName?: string) => Promise<void>;
   // Company profiles sync
   saveCompanyProfileToCloud: (profile: CompanyProfile) => Promise<void>;
   loadCompanyProfilesFromCloud: () => Promise<CompanyProfile[]>;
@@ -195,6 +202,10 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [isLicensed, setIsLicensed] = useState<boolean>(false);
   const [licenseLoading, setLicenseLoading] = useState<boolean>(false);
   const [licenseInfo, setLicenseInfo] = useState<LicenseInfo | null>(null);
+
+  // Track known cloud document IDs per project address and recently deleted keys to prevent save/delete races
+  const cloudDocIdsByKeyRef = useRef<Map<string, Set<string>>>(new Map());
+  const recentlyDeletedKeysRef = useRef<Set<string>>(new Set());
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
 
@@ -295,8 +306,16 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
         displayName: firebaseUser.displayName,
         photoURL: firebaseUser.photoURL,
       };
-      setUser(verifiedUser);
-      setIsAdmin(hasAdminClaim);
+      setUser((prev) =>
+        prev &&
+        prev.uid === verifiedUser.uid &&
+        prev.email === verifiedUser.email &&
+        prev.displayName === verifiedUser.displayName &&
+        prev.photoURL === verifiedUser.photoURL
+          ? prev
+          : verifiedUser
+      );
+      setIsAdmin((prev) => (prev === hasAdminClaim ? prev : hasAdminClaim));
       setAuthError(null);
       setIsAuthInitialized(true);
       setLoading(false);
@@ -441,11 +460,24 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   // Pushes a single project, its 3D buildingModelParams, and construction state to the cloud
-  const saveProjectToCloud = async (project: SavedProjectData) => {
+  const saveProjectToCloud = async (
+    project: SavedProjectData,
+    options?: { allowRestore?: boolean }
+  ) => {
     const userId = getFirebaseUserId();
     if (!userId || !isLicensed) {
       return;
     }
+
+    const deletionKeys = getArchiveDeletionKeys(project.projectAddress);
+    if (options?.allowRestore) {
+      for (const key of deletionKeys) {
+        recentlyDeletedKeysRef.current.delete(key);
+      }
+    } else if (deletionKeys.some((key) => recentlyDeletedKeysRef.current.has(key))) {
+      return;
+    }
+
     setSyncStatus('syncing');
     setLastSyncError(null);
     const progressKeys = resolveProjectProgressKeys({
@@ -499,7 +531,21 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
         );
       }
 
+      // Final race-condition guard right before network write
+      if (!options?.allowRestore && deletionKeys.some((key) => recentlyDeletedKeysRef.current.has(key))) {
+        setSyncStatus('synced');
+        return;
+      }
+
       await setDoc(docRef, payload);
+      for (const key of deletionKeys) {
+        let docIds = cloudDocIdsByKeyRef.current.get(key);
+        if (!docIds) {
+          docIds = new Set<string>();
+          cloudDocIdsByKeyRef.current.set(key, docIds);
+        }
+        docIds.add(safeKey);
+      }
       setSyncStatus('synced');
     } catch (error) {
       setSyncStatus('error');
@@ -509,7 +555,9 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   // Loads all projects from cloud and hydrates localStorage safely
-  const loadProjectsFromCloud = async (): Promise<SavedProjectData[]> => {
+  const loadProjectsFromCloud = async (
+    options?: { isDeleted?: (projectAddress: string) => boolean }
+  ): Promise<SavedProjectData[]> => {
     const userId = getFirebaseUserId();
     if (!userId || !isLicensed) return [];
     setSyncStatus('syncing');
@@ -518,23 +566,38 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const colRef = collection(db, 'users', userId, 'projects');
       const snapshot = await getDocs(colRef);
       const cloudProjects: SavedProjectData[] = [];
+      const nextDocIdsByKey = new Map<string, Set<string>>();
 
       snapshot.forEach((docSnapshot) => {
         const data = docSnapshot.data();
+        const projectAddress = typeof data.projectAddress === 'string' ? data.projectAddress : '';
+        for (const key of getArchiveDeletionKeys(projectAddress)) {
+          let docIds = nextDocIdsByKey.get(key);
+          if (!docIds) {
+            docIds = new Set<string>();
+            nextDocIdsByKey.set(key, docIds);
+          }
+          docIds.add(docSnapshot.id);
+        }
+
         const project: SavedProjectData = {
           version: data.version || '1.0.0',
           savedAt: data.savedAt || new Date().toISOString(),
           updatedAt: data.updatedAt || data.savedAt,
-          projectAddress: data.projectAddress,
+          projectAddress,
           params: data.params,
           results: data.results,
           buildingModelParams: data.buildingModelParams || undefined,
         };
         cloudProjects.push(project);
 
-        if (data.construction) {
+        const isDeletedProject =
+          Boolean(options?.isDeleted?.(projectAddress)) ||
+          getArchiveDeletionKeys(projectAddress).some((key) => recentlyDeletedKeysRef.current.has(key));
+
+        if (data.construction && !isDeletedProject) {
           const safeKey = resolveProjectProgressKeys({
-            projectAddress: data.projectAddress,
+            projectAddress,
             projectName: data.params?.projectName,
             fallbackId: docSnapshot.id,
           }).primaryKey;
@@ -564,6 +627,7 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
         }
       });
 
+      cloudDocIdsByKeyRef.current = nextDocIdsByKey;
       cloudProjects.sort((a, b) => new Date(b.savedAt).getTime() - new Date(a.savedAt).getTime());
 
       setSyncStatus('synced');
@@ -575,20 +639,83 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   };
 
-  const deleteProjectFromCloud = async (projectAddress: string) => {
+  const deleteProjectFromCloud = async (projectAddress: string, projectName?: string) => {
+    const deletionKeys = getArchiveDeletionKeys(projectAddress);
+    for (const key of deletionKeys) {
+      recentlyDeletedKeysRef.current.add(key);
+    }
+
     const userId = getFirebaseUserId();
     if (!userId || !isLicensed) return;
     setSyncStatus('syncing');
     setLastSyncError(null);
-    const normalizedAddress = projectAddress.trim().toLocaleLowerCase('tr-TR');
+
+    const normalizedAddress = normalizeArchiveAddressKey(projectAddress);
+    const trimmedAddress = (projectAddress || '').trim();
+    const targetSafeKey = trimmedAddress ? getSafeProjectKey(trimmedAddress) : '';
+    const candidateDocIds = new Set<string>();
+
+    if (trimmedAddress) {
+      const progressKeys = resolveProjectProgressKeys({
+        projectAddress: trimmedAddress,
+        projectName,
+        registerAliases: false,
+      });
+      if (progressKeys.primaryKey) candidateDocIds.add(progressKeys.primaryKey);
+      if (targetSafeKey) candidateDocIds.add(targetSafeKey);
+      const legacyKey = getLegacySafeProjectKey(trimmedAddress).slice(0, 128);
+      if (legacyKey) candidateDocIds.add(legacyKey);
+    }
+    for (const key of deletionKeys) {
+      const knownIds = cloudDocIdsByKeyRef.current.get(key);
+      if (knownIds) {
+        knownIds.forEach((id) => candidateDocIds.add(id));
+      }
+    }
+
     try {
+      // 1. Fast direct deletion of known/computed document IDs so immediate page reloads don't abort deletion
+      const directDeleteIds = Array.from(candidateDocIds).filter((id) => VALID_FIRESTORE_DOC_ID_RE.test(id));
+      const directDeleteResults = await Promise.allSettled(
+        directDeleteIds.map((id) => deleteDoc(doc(db, 'users', userId, 'projects', id)))
+      );
+
+      // 2. Collection sweep to also catch duplicates, NFC/NFD variants, truncated addresses, or legacy IDs
       const projectCollection = collection(db, 'users', userId, 'projects');
       const snapshot = await getDocs(projectCollection);
-      const matchingDocuments = snapshot.docs.filter(document => {
-        const storedAddress = String(document.data().projectAddress || '').trim().toLocaleLowerCase('tr-TR');
-        return storedAddress === normalizedAddress;
+      const matchingDocuments = snapshot.docs.filter((document) => {
+        if (candidateDocIds.has(document.id)) return true;
+        const storedRaw = String(document.data().projectAddress || '');
+        const storedNormalized = normalizeArchiveAddressKey(storedRaw);
+        if (normalizedAddress && storedNormalized === normalizedAddress) return true;
+        if (normalizedAddress && storedNormalized === normalizedAddress.slice(0, 300)) return true;
+        if (targetSafeKey && storedRaw.trim() && getSafeProjectKey(storedRaw) === targetSafeKey) return true;
+        return false;
       });
-      await Promise.all(matchingDocuments.map(document => deleteDoc(document.ref)));
+
+      const sweepResults = await Promise.allSettled(
+        matchingDocuments.map((document) => deleteDoc(document.ref))
+      );
+
+      const sweepFailures = sweepResults.filter(
+        (res): res is PromiseRejectedResult => res.status === 'rejected'
+      );
+      const directFailures = directDeleteResults.filter(
+        (res): res is PromiseRejectedResult => res.status === 'rejected'
+      );
+
+      // Clean up cached doc IDs for deleted keys
+      for (const key of deletionKeys) {
+        cloudDocIdsByKeyRef.current.delete(key);
+      }
+
+      if (sweepFailures.length > 0) {
+        throw sweepFailures[0].reason;
+      }
+      if (matchingDocuments.length === 0 && directDeleteIds.length > 0 && directFailures.length === directDeleteIds.length) {
+        throw directFailures[0].reason;
+      }
+
       setSyncStatus('synced');
     } catch (error) {
       setSyncStatus('error');
