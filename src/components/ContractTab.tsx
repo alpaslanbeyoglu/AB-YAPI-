@@ -574,18 +574,39 @@ export const ContractTab: React.FC<ContractTabProps> = ({
                         ? `${f.landShareNumerator}/${params.totalLandShareDenominator}`
                         : `1/${results.flatResults.length}`;
 
-                    const floorText = f.floorNumber !== undefined
-                      ? (f.floorNumber === 0 ? 'Zemin Kat' : f.floorNumber < 0 ? `${Math.abs(f.floorNumber)}. Bodrum Kat` : `${f.floorNumber}. Kat`)
-                      : (f.flatType === 'shop' ? 'Zemin Kat' : f.flatType === 'basement_shop' || f.flatType === 'basement_flat' ? 'Bodrum Kat' : `${Math.ceil(f.id / (params.flatsPerFloor || 2))}. Kat`);
+                    const origFlat = params.flats?.find((fl) => fl.id === f.id);
+                    const hasBasementAnnex = Boolean(f.hasBasementAnnex || origFlat?.hasBasementAnnex);
+                    const multiFloorLabel = f.multiFloorLabel || origFlat?.multiFloorLabel;
+
+                    const floorText =
+                      f.flatType === 'shop' && hasBasementAnnex
+                        ? 'Zemin + Bodrum Kat'
+                        : f.floorNumber !== undefined
+                        ? f.floorNumber === 0
+                          ? 'Zemin Kat'
+                          : f.floorNumber < 0
+                          ? `${Math.abs(f.floorNumber)}. Bodrum Kat`
+                          : f.flatType === 'duplex'
+                          ? `${f.floorNumber}. Kat + Çatı Piyesi`
+                          : `${f.floorNumber}. Kat`
+                        : f.flatType === 'shop'
+                        ? 'Zemin Kat'
+                        : f.flatType === 'basement_shop' || f.flatType === 'basement_flat'
+                        ? 'Bodrum Kat'
+                        : `${Math.ceil(f.id / (params.flatsPerFloor || 2))}. Kat`;
 
                     const unitTitle = f.flatType === 'basement_shop'
                       ? `Bodrum İşyeri ${f.id}`
                       : f.flatType === 'basement_flat'
                       ? `Bodrum Daire ${f.id}`
                       : f.flatType === 'shop'
-                      ? `Dükkan ${f.id}`
+                      ? hasBasementAnnex
+                        ? `Dükkan ${f.id} (Zemin+Bodrum)`
+                        : `Dükkan ${f.id}`
                       : f.flatType === 'mansard'
                       ? `Daire ${f.id} (Mansart)`
+                      : f.flatType === 'duplex'
+                      ? `Daire ${f.id} (Çatı Dubleks)`
                       : `Daire ${f.id}`;
 
                     const unitTypeLabel = f.flatType === 'basement_shop'
@@ -593,7 +614,9 @@ export const ContractTab: React.FC<ContractTabProps> = ({
                       : f.flatType === 'basement_flat'
                       ? 'Bodrum Dairesi'
                       : f.flatType === 'shop'
-                      ? 'Ticari Dükkan'
+                      ? hasBasementAnnex
+                        ? 'Zemin + Bodrum Eklentili Dükkan'
+                        : 'Ticari Dükkan'
                       : f.flatType === 'mansard'
                       ? 'Mansart Katı'
                       : f.flatType === 'duplex'
@@ -612,7 +635,10 @@ export const ContractTab: React.FC<ContractTabProps> = ({
                         <td className="p-2.5 text-slate-900">{highlightText(resolvedOwner.ownerName)}</td>
                         <td className="p-2.5 text-slate-500 font-mono tabular-nums">{highlightText(resolvedOwner.ownerTc)}</td>
                         <td className="p-2.5 text-slate-600 font-medium text-[11px]">
-                          {unitTypeLabel}
+                          <div>{unitTypeLabel}</div>
+                          {multiFloorLabel && (
+                            <div className="text-[9px] text-indigo-700 font-semibold">{multiFloorLabel}</div>
+                          )}
                         </td>
                         <td className="p-2.5 text-slate-700 font-mono tabular-nums text-center">{landShareStr}</td>
                         <td className="p-2.5 text-slate-700 font-mono tabular-nums text-right">{f.area} m²</td>
@@ -623,7 +649,14 @@ export const ContractTab: React.FC<ContractTabProps> = ({
                           {f.grossPay.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                         </td>
                         <td className="p-2.5 text-emerald-700 font-mono tabular-nums text-right">
-                          {totalDeductions > 0 ? `-${totalDeductions.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL` : '0 TL'}
+                          <div>
+                            {totalDeductions > 0 ? `-${totalDeductions.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL` : '0 TL'}
+                          </div>
+                          {f.grantBlockedByOwnerLimit && (
+                            <div className="text-[9px] font-sans text-amber-800">
+                              6306 Tek Hibe: No {f.grantUsedOnFlatId}’de
+                            </div>
+                          )}
                         </td>
                         <td className="p-2.5 font-bold font-mono tabular-nums text-right">
                           {f.isContractorShare ? (
@@ -650,6 +683,53 @@ export const ContractTab: React.FC<ContractTabProps> = ({
                 </tbody>
               </table>
             </div>
+
+            {(results.ownerConsolidatedSummaries || []).some((cs) => cs.assignedFlatIds.length > 1) && (
+              <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/30 p-3 space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold text-indigo-950">
+                  <span>MALİK BAZLI KONSOLİDE ÖZET (ÇOKLU BAĞIMSIZ BÖLÜM & 6306 TEK HİBE KURALI)</span>
+                  <span className="text-[10px] font-semibold text-emerald-800">
+                    6306 Sayılı Kanun Gereği Her Malik En Fazla 1 Bağımsız Bölüm İçin Hibe Alır
+                  </span>
+                </div>
+                <table className="w-full text-[11px] border-collapse bg-white rounded-lg overflow-hidden border border-indigo-100">
+                  <thead className="bg-indigo-100/60 text-indigo-950 font-bold">
+                    <tr>
+                      <th className="p-2 text-left">Arsa Maliki</th>
+                      <th className="p-2 text-left">Tahsisli Bölümler</th>
+                      <th className="p-2 text-right">Toplam Brüt Alan</th>
+                      <th className="p-2 text-right">6306 Tek Hibe</th>
+                      <th className="p-2 text-right">Toplam Kredi</th>
+                      <th className="p-2 text-right">Konsolide Kalan Net Borç</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-mono">
+                    {(results.ownerConsolidatedSummaries || []).map((cs) => (
+                      <tr key={cs.ownerKey}>
+                        <td className="p-2 font-sans font-bold text-slate-900">
+                          {cs.ownerName} ({cs.assignedFlatIds.length} Bölüm)
+                        </td>
+                        <td className="p-2 font-sans text-slate-700">
+                          {cs.assignedFlatIds.map((id) => `No ${id}`).join(', ')}
+                        </td>
+                        <td className="p-2 text-right">{Math.round(cs.totalGrossArea)} m²</td>
+                        <td className="p-2 text-right text-emerald-700 font-bold">
+                          {cs.usedGrant > 0
+                            ? `-${Math.round(cs.usedGrant).toLocaleString('tr-TR')} TL (No ${cs.grantFlatId})`
+                            : '0 TL'}
+                        </td>
+                        <td className="p-2 text-right text-sky-700">
+                          {cs.usedCredit > 0 ? `-${Math.round(cs.usedCredit).toLocaleString('tr-TR')} TL` : '0 TL'}
+                        </td>
+                        <td className="p-2 text-right font-bold text-slate-900">
+                          {Math.round(cs.totalNetRemainingDebt).toLocaleString('tr-TR')} TL
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           {/* Signatures */}

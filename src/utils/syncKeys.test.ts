@@ -4,13 +4,37 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_COMPANY_PROFILE } from '../context/CompanyProfileContext';
 import {
   buildCompanyProfileCloudPayload,
+  buildCompanyProfileCoreCloudPayload,
+  COMPANY_PROFILE_EXTENDED_KEYS,
   COMPANY_PROFILE_MAP_KEYS,
   COMPANY_PROFILE_STRING_LIMITS,
+  extractCompanyProfileExtensions,
   getSafeProfileKey,
+  mergeCompanyProfileWithExtensions,
   validateCompanyProfileForCloud,
 } from './syncKeys';
 
 describe('CompanyProfile Cloud Payload & Rules Synchronicity', () => {
+  it('targets the named Firestore database from firebase-applet-config.json in firebase.json', () => {
+    const firebaseJson = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'firebase.json'), 'utf8')
+    );
+    const appletConfig = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'firebase-applet-config.json'), 'utf8')
+    );
+    const fsEntries = Array.isArray(firebaseJson?.firestore)
+      ? firebaseJson.firestore
+      : firebaseJson?.firestore
+      ? [firebaseJson.firestore]
+      : [];
+    const matching = fsEntries.find(
+      (entry: { database?: string; rules?: string }) =>
+        entry?.database === appletConfig.firestoreDatabaseId
+    );
+    expect(matching).toBeDefined();
+    expect(matching?.rules).toBe('firestore.rules');
+  });
+
   it('resolves canonical AB YAPI profile key matching Firestore ID rules', () => {
     const key = getSafeProfileKey('AB YAPI');
     expect(key).toBe('ab_yapi_416b8d9f');
@@ -103,6 +127,50 @@ describe('CompanyProfile Cloud Payload & Rules Synchronicity', () => {
     expect((payload.basePrices as Record<string, Record<string, unknown>>).priceGas).not.toHaveProperty(
       'extraUndefined'
     );
+  });
+
+  it('builds core payload and restores extended price catalogs via round-trip extension merge', () => {
+    const richProfile = {
+      ...DEFAULT_COMPANY_PROFILE,
+      authorizedChamber: 'İMO 12345',
+      basePrices: {
+        priceConcrete: {
+          amount: 4250,
+          currency: 'TRY' as const,
+          month: '2026-12',
+          source: 'Emtia',
+        },
+      },
+      laborReference: {
+        minimumMonthlyWage: 28075.5,
+        minimumWageType: 'net' as const,
+        artisanDailyPercent: 8,
+        updatedAt: '2026-12',
+      },
+      updatedAt: '2026-12-05T10:15:00.000Z',
+    };
+
+    const coreWithTs = buildCompanyProfileCoreCloudPayload(richProfile, { includeUpdatedAt: true });
+    const coreLegacy = buildCompanyProfileCoreCloudPayload(richProfile, { includeUpdatedAt: false });
+
+    expect(coreWithTs.companyName).toBe('AB YAPI');
+    expect(coreWithTs.updatedAt).toBe('2026-12-05T10:15:00.000Z');
+    expect(coreLegacy).not.toHaveProperty('updatedAt');
+    for (const extKey of COMPANY_PROFILE_EXTENDED_KEYS) {
+      expect(coreWithTs).not.toHaveProperty(extKey);
+      expect(coreLegacy).not.toHaveProperty(extKey);
+    }
+
+    const extensions = extractCompanyProfileExtensions(richProfile);
+    const restored = mergeCompanyProfileWithExtensions(
+      coreLegacy as unknown as typeof DEFAULT_COMPANY_PROFILE,
+      extensions
+    );
+
+    expect(restored.authorizedChamber).toBe('İMO 12345');
+    expect(restored.basePrices).toEqual(richProfile.basePrices);
+    expect(restored.laborReference).toEqual(richProfile.laborReference);
+    expect(restored.updatedAt).toBe('2026-12-05T10:15:00.000Z');
   });
 
   it('rejects empty titles or oversized base64 media cleanly before cloud write', () => {

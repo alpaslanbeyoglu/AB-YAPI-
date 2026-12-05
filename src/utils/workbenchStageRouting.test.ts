@@ -68,20 +68,20 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     expect(evalRes.stages[1].isOptional).toBe(false);
   });
 
-  it('2. Stage 2 issues (landArea, baseArea, TAKS, existing units) target Stage 2 with exact focusFieldId', () => {
+  it('2. Stage 3 issues (landArea, baseArea, TAKS, existing units) target Stage 3 with exact focusFieldId', () => {
     const paramsExceed = makeValidProject({ landArea: 150, baseBuildArea: 200 });
     const resExceed = calculateProject(paramsExceed);
     const evalExceed = evaluateWorkbenchProject(paramsExceed, resExceed, false);
 
     const exceedIssue = evalExceed.issues.find((i) => i.id === 'base-exceeds-land');
     expect(exceedIssue).toMatchObject({
-      stage: 2,
-      stageLabel: '2. Aşama',
+      stage: 3,
+      stageLabel: '3. Aşama',
       focusFieldId: 'projectBaseAreaInput',
       severity: 'critical',
     });
-    expect(evalExceed.stages[2].status).toBe('needs_check');
-    expect(evalExceed.stages[2].isOptional).toBe(false);
+    expect(evalExceed.stages[3].status).toBe('needs_check');
+    expect(evalExceed.stages[3].isOptional).toBe(false);
 
     const paramsMissingLand = makeValidProject({ landArea: 0 });
     const evalMissingLand = evaluateWorkbenchProject(
@@ -90,8 +90,8 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
       false
     );
     expect(evalMissingLand.issues.find((i) => i.id === 'missing-land')).toMatchObject({
-      stage: 2,
-      stageLabel: '2. Aşama',
+      stage: 3,
+      stageLabel: '3. Aşama',
       focusFieldId: 'projectLandAreaInput',
     });
 
@@ -102,14 +102,14 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
       false
     );
     expect(evalHighTaks.issues.find((i) => i.id === 'high-taks')).toMatchObject({
-      stage: 2,
-      stageLabel: '2. Aşama',
+      stage: 3,
+      stageLabel: '3. Aşama',
       focusFieldId: 'projectBaseAreaInput',
       severity: 'warning',
     });
   });
 
-  it('3. Stage 3 issues (floors, flats, elevator, basement, flats mismatch, zero area) target Stage 3', () => {
+  it('3. Stage 2 issues (floors, flats, elevator, basement, flats mismatch, zero area) target Stage 2', () => {
     const params = makeValidProject({
       floorCount: 11,
       flatsPerFloor: 2,
@@ -131,18 +131,18 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     const evalRes = evaluateWorkbenchProject(params, results, false);
 
     expect(evalRes.issues.find((i) => i.id === 'double-elevator-required')).toMatchObject({
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 2,
+      stageLabel: '2. Aşama',
       focusFieldId: 'stage3ElevatorGroup',
     });
     expect(evalRes.issues.find((i) => i.id === 'shelter-basement-check')).toMatchObject({
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 2,
+      stageLabel: '2. Aşama',
       focusFieldId: 'stage3BasementCard',
     });
     expect(evalRes.issues.find((i) => i.id === 'flats-mismatch')).toMatchObject({
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 2,
+      stageLabel: '2. Aşama',
       focusFieldId: 'stage3FlatsMatrixSection',
       severity: 'critical',
     });
@@ -156,8 +156,8 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
       false
     );
     expect(zeroEval.issues.find((i) => i.id === 'zero-area-flat')).toMatchObject({
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 2,
+      stageLabel: '2. Aşama',
       focusFieldId: 'stage3FlatsMatrixSection',
       severity: 'warning',
     });
@@ -169,25 +169,25 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     const evalLowPrice = evaluateWorkbenchProject(lowPriceParams, lowPriceResults, false);
 
     expect(evalLowPrice.issues.find((i) => i.id === 'low-manual-unit-price')).toMatchObject({
-      stage: 2,
-      stageLabel: '2. Aşama',
+      stage: 3,
+      stageLabel: '3. Aşama',
       focusFieldId: 'stage2OfferUnitPriceInput',
       severity: 'warning',
     });
-    expect(evalLowPrice.stages[2].status).toBe('needs_check');
-    expect(evalLowPrice.stages[6].isOptional).toBe(false);
+    expect(evalLowPrice.stages[3].status).toBe('needs_check');
+    expect(evalLowPrice.stages[7].isOptional).toBe(false);
 
     const noCostResults = { ...lowPriceResults, grandTotal: 0, subTotalCost: 0 };
     const evalNoCost = evaluateWorkbenchProject(lowPriceParams, noCostResults, false);
     expect(evalNoCost.issues.find((i) => i.id === 'missing-costs')).toMatchObject({
-      stage: 6,
-      stageLabel: '6. Aşama',
+      stage: 7,
+      stageLabel: '7. Aşama',
       focusFieldId: 'stage6CostParamsCard',
       severity: 'critical',
     });
   });
 
-  it('5. Stage 7 issues (contractorShare & landowner share) remain on Stage 7', () => {
+  it('5. Stage 4 issues (contractorShare & landowner share) target Stage 4', () => {
     const params = makeValidProject({
       projectModel: 'contractorShare',
       contractorShareRate: 0,
@@ -200,16 +200,16 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     const evalRes = evaluateWorkbenchProject(params, calculateProject(params), false);
 
     expect(evalRes.issues.find((i) => i.id === 'missing-contractor-share')).toMatchObject({
-      stage: 7,
-      stageLabel: '7. Aşama',
+      stage: 4,
+      stageLabel: '4. Aşama',
       severity: 'critical',
     });
     expect(evalRes.issues.find((i) => i.id === 'landowner-share-mismatch')).toMatchObject({
-      stage: 7,
-      stageLabel: '7. Aşama',
+      stage: 4,
+      stageLabel: '4. Aşama',
       severity: 'warning',
     });
-    expect(evalRes.stages[7].isOptional).toBe(false);
+    expect(evalRes.stages[4].isOptional).toBe(false);
   });
 
   it('6. Complete valid saved project marks all 9 stages ready/completed and isOfferReady = true', () => {
@@ -225,7 +225,8 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     }
     expect(evalRes.stages[4].isOptional).toBe(true);
     expect(evalRes.stages[5].isOptional).toBe(true);
-    expect(evalRes.stages[6].isOptional).toBe(false);
+    expect(evalRes.stages[6].isOptional).toBe(true);
+    expect(evalRes.stages[7].isOptional).toBe(false);
     expect(evalRes.stages[8].isOptional).toBe(false);
     expect(evalRes.stages[9].isOptional).toBe(true);
   });
@@ -279,7 +280,7 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     expect(resolveStage8SubViewForNavigation(stage8SubView)).toBe('contract');
   });
 
-  it('10. External offer-price warning opens Stage 2 and preserves the Stage 6 sub-view', () => {
+  it('10. External offer-price warning opens Stage 3 and preserves the Stage 6 sub-view', () => {
     const lowPriceParams = makeValidProject({ manualFlatUnitPrice: 5000 });
     const evalLowPrice = evaluateWorkbenchProject(
       lowPriceParams,
@@ -293,7 +294,7 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     const target = mapIssueToTarget(lowPriceIssue!);
     expect(target).toEqual({
       tab: 'kurulum',
-      setupStep: 2,
+      setupStep: 3,
       focusFieldId: 'stage2OfferUnitPriceInput',
     });
 

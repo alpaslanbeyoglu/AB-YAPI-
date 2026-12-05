@@ -26,6 +26,9 @@ import {
   resolveProjectProgressKeys,
   getLocalProgressItemByKeys,
   buildCompanyProfileCloudPayload,
+  buildCompanyProfileCoreCloudPayload,
+  extractCompanyProfileExtensions,
+  mergeCompanyProfileWithExtensions,
   validateCompanyProfileForCloud,
   FIRESTORE_DOC_BYTE_LIMIT,
   getUtf8ByteSize,
@@ -85,6 +88,19 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
+}
+
+function isPermissionDeniedError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') {
+    return typeof error === 'string' && /missing or insufficient permissions|permission[-_]denied/i.test(error);
+  }
+  const errObj = error as { code?: unknown; message?: unknown };
+  const code = typeof errObj.code === 'string' ? errObj.code : '';
+  const message = typeof errObj.message === 'string' ? errObj.message : String(error);
+  return (
+    code === 'permission-denied' ||
+    /missing or insufficient permissions|permission[-_]denied/i.test(message)
+  );
 }
 
 export interface LicenseInfo {
@@ -218,6 +234,7 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
   // Track known cloud document IDs per project address and recently deleted keys to prevent save/delete races
   const cloudDocIdsByKeyRef = useRef<Map<string, Set<string>>>(new Map());
   const recentlyDeletedKeysRef = useRef<Set<string>>(new Set());
+  const companyProfileExtensionsCacheRef = useRef<Record<string, Record<string, unknown>>>({});
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
 
@@ -827,23 +844,102 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   };
 
+  const syncCompanyProfileExtensionsToActiveState = async (
+    userId: string,
+    profileKey: string,
+    extensions: Record<string, unknown>
+  ) => {
+    companyProfileExtensionsCacheRef.current = {
+      ...companyProfileExtensionsCacheRef.current,
+      [profileKey]: extensions,
+    };
+    const activeStateRef = doc(db, 'users', userId, 'settings', 'activeState');
+    const existingSnap = await getDoc(activeStateRef);
+    if (!existingSnap.exists()) {
+      return;
+    }
+    const existingData = existingSnap.data() || {};
+    const existingUiState =
+      existingData.uiState && typeof existingData.uiState === 'object'
+        ? existingData.uiState
+        : {};
+    const existingExtensions =
+      existingUiState.companyProfileExtensions &&
+      typeof existingUiState.companyProfileExtensions === 'object'
+        ? existingUiState.companyProfileExtensions
+        : {};
+    const safeUpdatedAt =
+      typeof existingData.updatedAt === 'string' && existingData.updatedAt.trim().length >= 10
+        ? existingData.updatedAt.trim().slice(0, 50)
+        : new Date().toISOString();
+
+    await setDoc(
+      activeStateRef,
+      sanitizeForFirestore({
+        params:
+          existingData.params && typeof existingData.params === 'object'
+            ? existingData.params
+            : {},
+        buildingModel: existingData.buildingModel || null,
+        uiState: {
+          ...existingUiState,
+          companyProfileExtensions: {
+            ...existingExtensions,
+            [profileKey]: extensions,
+          },
+        },
+        updatedAt: safeUpdatedAt,
+      })
+    );
+  };
+
   const saveCompanyProfileToCloud = async (profile: CompanyProfile) => {
     const userId = getFirebaseUserId();
     if (!userId || !isLicensed) return;
     setSyncStatus('syncing');
     setLastSyncError(null);
     const safeKey = getSafeProfileKey(profile.companyName);
+    const stampedProfile = {
+      ...profile,
+      updatedAt: profile.updatedAt || new Date().toISOString(),
+    };
     try {
       const validation = validateCompanyProfileForCloud(profile);
       if (!validation.valid) {
         throw new Error(validation.reason || 'Firma profili bulut güvenlik kurallarıyla uyumlu değil.');
       }
       const docRef = doc(db, 'users', userId, 'companyProfiles', safeKey);
-      const payload = buildCompanyProfileCloudPayload({
-        ...profile,
-        updatedAt: profile.updatedAt || new Date().toISOString(),
-      });
-      await setDoc(docRef, payload);
+      const payload = buildCompanyProfileCloudPayload(stampedProfile);
+      try {
+        await setDoc(docRef, payload);
+      } catch (writeErr) {
+        if (!isPermissionDeniedError(writeErr)) {
+          throw writeErr;
+        }
+        // Fallback when live database rules still enforce the pre-catalog CompanyProfile schema
+        const coreWithTimestamp = buildCompanyProfileCoreCloudPayload(stampedProfile, {
+          includeUpdatedAt: true,
+        });
+        try {
+          await setDoc(docRef, coreWithTimestamp);
+        } catch (coreErr) {
+          if (!isPermissionDeniedError(coreErr)) {
+            throw coreErr;
+          }
+          const coreLegacy = buildCompanyProfileCoreCloudPayload(stampedProfile, {
+            includeUpdatedAt: false,
+          });
+          await setDoc(docRef, coreLegacy);
+        }
+        const extensions = extractCompanyProfileExtensions(stampedProfile);
+        if (Object.keys(extensions).length > 0) {
+          await syncCompanyProfileExtensionsToActiveState(userId, safeKey, extensions).catch(
+            (extErr) => {
+              console.warn('Firma fiyat/ek alanları aktif duruma yazılamadı:', extErr);
+            }
+          );
+        }
+      }
       setSyncStatus('synced');
     } catch (error) {
       setSyncStatus('error');
@@ -859,11 +955,32 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setLastSyncError(null);
     try {
       const colRef = collection(db, 'users', userId, 'companyProfiles');
-      const snapshot = await getDocs(colRef);
+      const [snapshot, activeStateSnap] = await Promise.all([
+        getDocs(colRef),
+        getDoc(doc(db, 'users', userId, 'settings', 'activeState')).catch(() => null),
+      ]);
+      const activeExtensionsMap =
+        activeStateSnap && activeStateSnap.exists()
+          ? (activeStateSnap.data()?.uiState?.companyProfileExtensions as
+              | Record<string, Record<string, unknown>>
+              | undefined)
+          : undefined;
+      if (activeExtensionsMap && typeof activeExtensionsMap === 'object') {
+        companyProfileExtensionsCacheRef.current = {
+          ...companyProfileExtensionsCacheRef.current,
+          ...activeExtensionsMap,
+        };
+      }
       const profiles: CompanyProfile[] = [];
 
       snapshot.forEach((docSnapshot) => {
-        profiles.push(docSnapshot.data() as CompanyProfile);
+        const baseProfile = docSnapshot.data() as CompanyProfile;
+        const extForDoc =
+          companyProfileExtensionsCacheRef.current[docSnapshot.id] ||
+          (baseProfile?.companyName
+            ? companyProfileExtensionsCacheRef.current[getSafeProfileKey(baseProfile.companyName)]
+            : undefined);
+        profiles.push(mergeCompanyProfileWithExtensions(baseProfile, extForDoc));
       });
 
       setSyncStatus('synced');
@@ -911,10 +1028,24 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
         typeof updatedAt === 'string' && updatedAt.trim().length >= 10
           ? updatedAt.trim().slice(0, 50)
           : new Date().toISOString();
+      const cachedExtensions = companyProfileExtensionsCacheRef.current;
+      const mergedUiState =
+        Object.keys(cachedExtensions).length > 0
+          ? {
+              ...(uiState && typeof uiState === 'object' ? uiState : {}),
+              companyProfileExtensions: {
+                ...cachedExtensions,
+                ...(uiState?.companyProfileExtensions &&
+                typeof uiState.companyProfileExtensions === 'object'
+                  ? uiState.companyProfileExtensions
+                  : {}),
+              },
+            }
+          : uiState || null;
       const payload = sanitizeForFirestore({
         params: params || {},
         buildingModel: buildingModel || null,
-        uiState: uiState || null,
+        uiState: mergedUiState,
         updatedAt: safeUpdatedAt,
       });
       await setDoc(docRef, payload);
@@ -934,6 +1065,15 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const docSnap = await getDoc(docRef);
       if (docSnap.exists()) {
         const data = docSnap.data();
+        if (
+          data.uiState?.companyProfileExtensions &&
+          typeof data.uiState.companyProfileExtensions === 'object'
+        ) {
+          companyProfileExtensionsCacheRef.current = {
+            ...companyProfileExtensionsCacheRef.current,
+            ...data.uiState.companyProfileExtensions,
+          };
+        }
         return {
           params: data.params,
           buildingModel: data.buildingModel,

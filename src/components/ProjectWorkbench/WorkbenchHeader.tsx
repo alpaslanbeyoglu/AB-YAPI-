@@ -195,33 +195,33 @@ export const WorkbenchHeader: React.FC<WorkbenchHeaderProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onSelectStage?.(2, 'projectLandAreaInput')}
+              onClick={() => onSelectStage?.(3, 'projectLandAreaInput')}
               className={`whitespace-nowrap hover:text-indigo-500 transition-colors cursor-pointer rounded-md ${focusRingClass}`}
-              title="Arsa ve imar analizine git (2. Aşama)"
+              title="Arsa ve imar analizine git (3. Aşama)"
             >
               Arsa: <strong className={`${textStrong} font-mono`}>{(params.landArea || 0).toLocaleString('tr-TR')} m²</strong>
             </button>
             <button
               type="button"
-              onClick={() => onSelectStage?.(3, 'minimalFloorCountInput')}
+              onClick={() => onSelectStage?.(2, 'minimalFloorCountInput')}
               className={`whitespace-nowrap hover:text-indigo-500 transition-colors cursor-pointer rounded-md ${focusRingClass}`}
-              title="Mimari tasarıma git (3. Aşama)"
+              title="Mimari tasarıma git (2. Aşama)"
             >
               İnşaat: <strong className={`${textStrong} font-mono`}>{Math.round(results.totalArea || 0).toLocaleString('tr-TR')} m²</strong>
             </button>
             <button
               type="button"
-              onClick={() => onSelectStage?.(3, 'stage3FlatsMatrixSection')}
+              onClick={() => onSelectStage?.(2, 'stage3FlatsMatrixSection')}
               className={`whitespace-nowrap hover:text-indigo-500 transition-colors cursor-pointer rounded-md ${focusRingClass}`}
-              title="Kat ve daire matrisine git (3. Aşama)"
+              title="Kat ve daire matrisine git (2. Aşama)"
             >
               Bölüm: <strong className={`${textStrong} font-mono`}>{results.flatCount || 0} Adet</strong>
             </button>
             <button
               type="button"
-              onClick={() => onSelectStage?.(6, 'stage6CostParamsCard')}
+              onClick={() => onSelectStage?.(7, 'stage6CostParamsCard')}
               className={`whitespace-nowrap hover:text-indigo-500 transition-colors cursor-pointer rounded-md ${focusRingClass}`}
-              title="Maliyet ve fizibiliteye git (6. Aşama)"
+              title="Maliyet ve fizibiliteye git (7. Aşama)"
             >
               Teklif Bedeli:{' '}
               <strong className={`${isDark ? 'text-indigo-300' : 'text-indigo-700'} font-mono`}>

@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { ProjectParams, CalculationResult, AppTheme } from '../../types';
 import { calculateBuildingMetrics, DEFAULT_BUILDING_PARAMS } from '../../utils/buildingModelUtils';
+import { isExplicitlyUnassignedFlat } from '../../utils/workflowConsistencyUtils';
 import {
   BarChart3,
   ShieldAlert,
@@ -139,13 +140,13 @@ export function evaluateWorkbenchProject(
     });
   }
 
-  // 2. Aşama: Arsa ve İmar Analizi (Zorunlu)
+  // 3. Aşama: Arsa ve İmar Analizi (Zorunlu)
   if (!hasLandArea) {
     issues.push({
       id: 'missing-land',
       severity: 'critical',
-      stage: 2,
-      stageLabel: '2. Aşama',
+      stage: 3,
+      stageLabel: '3. Aşama',
       focusFieldId: 'projectLandAreaInput',
       message: 'Arsa alanı girilmedi (TAKS/KAKS hesaplanamıyor)',
     });
@@ -154,8 +155,8 @@ export function evaluateWorkbenchProject(
     issues.push({
       id: 'missing-base',
       severity: 'critical',
-      stage: 2,
-      stageLabel: '2. Aşama',
+      stage: 3,
+      stageLabel: '3. Aşama',
       focusFieldId: 'projectBaseAreaInput',
       message: 'Taban oturum alanı girilmedi',
     });
@@ -163,8 +164,8 @@ export function evaluateWorkbenchProject(
     issues.push({
       id: 'base-exceeds-land',
       severity: 'critical',
-      stage: 2,
-      stageLabel: '2. Aşama',
+      stage: 3,
+      stageLabel: '3. Aşama',
       focusFieldId: 'projectBaseAreaInput',
       message: `Taban oturumu (${Math.round(baseArea)} m²) arsa alanından (${Math.round(landArea)} m²) büyük`,
     });
@@ -172,14 +173,14 @@ export function evaluateWorkbenchProject(
     issues.push({
       id: 'high-taks',
       severity: 'warning',
-      stage: 2,
-      stageLabel: '2. Aşama',
+      stage: 3,
+      stageLabel: '3. Aşama',
       focusFieldId: 'projectBaseAreaInput',
       message: `TAKS oranı (%${taksPercent.toFixed(1)}) yüksek — imar sınırını doğrulayın`,
     });
   }
 
-  // 2. Aşama: Mevcut Yapı Dengesi (yalnızca veri girilmiş ve tutarsızlık varsa uyar)
+  // 3. Aşama: Mevcut Yapı Dengesi (yalnızca veri girilmiş ve tutarsızlık varsa uyar)
   const totalExistingUnits = (params.existingBuildings || []).reduce(
     (sum, b) => sum + (b.flatCount || 0) + (b.hasShop ? b.shopCount || 0 : 0),
     0
@@ -188,19 +189,19 @@ export function evaluateWorkbenchProject(
     issues.push({
       id: 'existing-exceeds-planned',
       severity: 'warning',
-      stage: 2,
-      stageLabel: '2. Aşama',
+      stage: 3,
+      stageLabel: '3. Aşama',
       message: `Mevcut bölüm sayısı (${totalExistingUnits}) yeni plandan (${results.flatCount}) fazla`,
     });
   }
 
-  // 3. Aşama: Mimari Tasarım ve Yapılandırma (Kat, Daire, Matris ve Mevzuat Sınırları)
+  // 2. Aşama: Mimari Tasarım ve Yapılandırma (Kat, Daire, Matris ve Mevzuat Sınırları)
   if (!hasFloorCount) {
     issues.push({
       id: 'missing-floors',
       severity: 'critical',
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 2,
+      stageLabel: '2. Aşama',
       focusFieldId: 'minimalFloorCountInput',
       message: 'Kat sayısı tanımlanmadı',
     });
@@ -209,8 +210,8 @@ export function evaluateWorkbenchProject(
     issues.push({
       id: 'missing-flats-per-floor',
       severity: 'critical',
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 2,
+      stageLabel: '2. Aşama',
       focusFieldId: 'minimalFlatsPerFloorInput',
       message: 'Katta daire sayısı girilmedi',
     });
@@ -235,8 +236,8 @@ export function evaluateWorkbenchProject(
       issues.push({
         id: 'min-net-area',
         severity: 'warning',
-        stage: 3,
-        stageLabel: '3. Aşama',
+        stage: 2,
+        stageLabel: '2. Aşama',
         focusFieldId: 'minimalFlatsPerFloorInput',
         message: `Daire neti (~${Math.round(metrics.flatNetArea)} m²) imar asgarisi (${minNetRequired} m²) altında`,
       });
@@ -246,8 +247,8 @@ export function evaluateWorkbenchProject(
       issues.push({
         id: 'double-elevator-required',
         severity: 'warning',
-        stage: 3,
-        stageLabel: '3. Aşama',
+        stage: 2,
+        stageLabel: '2. Aşama',
         focusFieldId: 'stage3ElevatorGroup',
         message: '10+ kat / 20+ bölümde çift asansör zorunludur',
       });
@@ -257,8 +258,8 @@ export function evaluateWorkbenchProject(
       issues.push({
         id: 'shelter-basement-check',
         severity: 'warning',
-        stage: 3,
-        stageLabel: '3. Aşama',
+        stage: 2,
+        stageLabel: '2. Aşama',
         focusFieldId: 'stage3BasementCard',
         message: '12+ bölüm veya 1500+ m² yapıda sığınak/bodrum kontrolü gerekli',
       });
@@ -270,31 +271,31 @@ export function evaluateWorkbenchProject(
         severity: 'warning',
         stage: 3,
         stageLabel: '3. Aşama',
-        focusFieldId: 'minimalFloorCountInput',
+        focusFieldId: 'projectBaseAreaInput',
         message: `Emsal (KAKS ${kaksRatio.toFixed(2)}) yüksek — kat/taban hesabını kontrol edin`,
       });
     }
 
-    // 2. Aşama: Manuel teklif m² fiyatı kontrolü
+    // 3. Aşama: Manuel teklif m² fiyatı kontrolü
     if (params.manualFlatUnitPrice !== undefined && params.manualFlatUnitPrice > 0 && params.manualFlatUnitPrice < 8000) {
       issues.push({
         id: 'low-manual-unit-price',
         severity: 'warning',
-        stage: 2,
-        stageLabel: '2. Aşama',
+        stage: 3,
+        stageLabel: '3. Aşama',
         focusFieldId: 'stage2OfferUnitPriceInput',
         message: `Manuel m² birim fiyatı (${params.manualFlatUnitPrice.toLocaleString('tr-TR')} ₺) olağandışı düşük`,
       });
     }
   }
 
-  // 3. Aşama: Bağımsız Bölüm Dağılımı & Daire Matrisi
+  // 2. Aşama: Bağımsız Bölüm Dağılımı & Daire Matrisi
   if (!hasFlats) {
     issues.push({
       id: 'missing-flats',
       severity: 'critical',
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 2,
+      stageLabel: '2. Aşama',
       focusFieldId: 'minimalFlatsPerFloorInput',
       message: 'Bağımsız bölüm matrisi oluşturulmadı',
     });
@@ -302,8 +303,8 @@ export function evaluateWorkbenchProject(
     issues.push({
       id: 'flats-mismatch',
       severity: 'critical',
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 2,
+      stageLabel: '2. Aşama',
       focusFieldId: 'stage3FlatsMatrixSection',
       message: `Bölüm matrisi (${params.flats.length}) kat planıyla (${results.flatCount}) uyuşmuyor`,
     });
@@ -311,33 +312,32 @@ export function evaluateWorkbenchProject(
     issues.push({
       id: 'zero-area-flat',
       severity: 'warning',
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 2,
+      stageLabel: '2. Aşama',
       focusFieldId: 'stage3FlatsMatrixSection',
       message: 'Metrekaresi sıfır olan bağımsız bölüm mevcut',
     });
   }
 
-  // 6. Aşama: Maliyet ve Fizibilite
+  // 7. Aşama: Maliyet ve Fizibilite
   if (!hasCosts) {
     issues.push({
       id: 'missing-costs',
       severity: 'critical',
-      stage: 6,
-      stageLabel: '6. Aşama',
+      stage: 7,
+      stageLabel: '7. Aşama',
       focusFieldId: 'stage6CostParamsCard',
       message: 'İnşaat maliyeti ve teklif bedeli hesaplanamıyor',
     });
   }
 
-  // 7. Aşama: Kat Karşılığı & Malik Paylaşım Kontrolü
+  // 4. Aşama: Kat Karşılığı & Malik Paylaşım Kontrolü
   const landownersList = params.landowners || [];
   const unassignedUnitsCount = (params.flats || []).filter((f) => {
     const isCont = !!(params.contractorFlatIds?.includes(f.id) || f.isContractorShare);
     if (isCont) return false;
     if (f.ownerId && landownersList.some((o) => o.id === f.ownerId)) return false;
-    const trimmed = (f.name || '').trim();
-    return !trimmed || /^(kat\s*maliki|malik|daire|bölüm|hak\s*sahibi)\s*\d*$/i.test(trimmed);
+    return isExplicitlyUnassignedFlat(f, params.contractorFlatIds);
   }).length;
 
   const totalLandownerSharePct = landownersList.reduce((sum, o) => {
@@ -353,8 +353,8 @@ export function evaluateWorkbenchProject(
     issues.push({
       id: 'landowner-share-mismatch',
       severity: 'warning',
-      stage: 7,
-      stageLabel: '7. Aşama',
+      stage: 4,
+      stageLabel: '4. Aşama',
       message: `Malik arsa hisse toplamı (%${totalLandownerSharePct.toFixed(1)}) %100 ile uyuşmuyor`,
     });
   }
@@ -363,8 +363,8 @@ export function evaluateWorkbenchProject(
     issues.push({
       id: 'unassigned-owner-units',
       severity: 'warning',
-      stage: 7,
-      stageLabel: '7. Aşama',
+      stage: 4,
+      stageLabel: '4. Aşama',
       message: `${unassignedUnitsCount} bağımsız bölüm henüz malik veya müteahhide atanmadı`,
     });
   }
@@ -374,16 +374,16 @@ export function evaluateWorkbenchProject(
       issues.push({
         id: 'missing-contractor-share',
         severity: 'critical',
-        stage: 7,
-        stageLabel: '7. Aşama',
+        stage: 4,
+        stageLabel: '4. Aşama',
         message: 'Kat karşılığı için müteahhit payı veya dairesi belirlenmedi',
       });
     } else if (assignedContractorFlats === 0 && contractorShareRate > 0) {
       issues.push({
         id: 'unassigned-contractor-flats',
         severity: 'warning',
-        stage: 7,
-        stageLabel: '7. Aşama',
+        stage: 4,
+        stageLabel: '4. Aşama',
         message: `%${contractorShareRate} oran aktif ancak müteahhit daireleri atanmadı`,
       });
     } else if (assignedContractorFlats > 0 && hasFlats) {
@@ -396,8 +396,8 @@ export function evaluateWorkbenchProject(
         issues.push({
           id: 'contractor-rate-deviation',
           severity: 'warning',
-          stage: 7,
-          stageLabel: '7. Aşama',
+          stage: 4,
+          stageLabel: '4. Aşama',
           message: `Manuel müteahhit payı (%${actualContPct.toFixed(0)}) hedef orandan (%${contractorShareRate}) farklı`,
         });
       }
@@ -459,31 +459,44 @@ export function evaluateWorkbenchProject(
       ? 'in_progress'
       : 'incomplete';
 
-  // 2. Arsa ve İmar Analizi
-  const stage2Status: StageStatus =
+  // 2. Mimari Tasarım ve Yapılandırma
+  const stage2Status: StageStatus = hasCriticalInStage(2)
+    ? hasFloorCount || hasFlatsPerFloor || hasFlats
+      ? 'in_progress'
+      : 'incomplete'
+    : hasAnyIssueInStage(2)
+    ? 'needs_check'
+    : hasFloors && flatsAligned
+    ? 'completed'
+    : 'incomplete';
+
+  // 3. Arsa ve İmar Analizi
+  const stage3Status: StageStatus =
     !hasLandArea && !hasBaseArea
       ? 'incomplete'
       : footprintExceedsLand
       ? 'needs_check'
       : !hasLandArea || !hasBaseArea
       ? 'in_progress'
-      : hasAnyIssueInStage(2)
+      : hasAnyIssueInStage(3)
       ? 'needs_check'
       : 'completed';
 
-  // 3. Mimari Tasarım ve Yapılandırma
-  const stage3Status: StageStatus = hasCriticalInStage(3)
-    ? hasFloorCount || hasFlatsPerFloor || hasFlats
-      ? 'in_progress'
-      : 'incomplete'
-    : hasAnyIssueInStage(3)
-    ? 'needs_check'
-    : hasBaseArea && hasFloors && flatsAligned
+  // 4. Malik Paylaşımı ve Ticari Model
+  const stage4Status: StageStatus = isContractorShare
+    ? hasCriticalInStage(4)
+      ? 'incomplete'
+      : hasAnyIssueInStage(4)
+      ? 'needs_check'
+      : 'completed'
+    : hasFlats && params.flats.some((f) => Boolean(f.name && f.name.trim()))
     ? 'completed'
+    : hasFlats
+    ? 'in_progress'
     : 'incomplete';
 
-  // 4. 3D Tasarım ve Görselleştirme
-  const stage4Status: StageStatus =
+  // 5. 3D Tasarım ve Görselleştirme
+  const stage5Status: StageStatus =
     !hasBaseArea || !hasFloors
       ? 'incomplete'
       : footprintExceedsLand || !hasLandArea
@@ -492,35 +505,22 @@ export function evaluateWorkbenchProject(
       ? 'completed'
       : 'in_progress';
 
-  // 5. Teknik Şartname ve Metraj
-  const stage5Status: StageStatus =
+  // 6. Teknik Şartname ve Metraj
+  const stage6Status: StageStatus =
     !hasBaseArea || !hasFloors || !hasCosts
       ? 'incomplete'
-      : hasAnyIssueInStage(5)
+      : hasAnyIssueInStage(6)
       ? 'needs_check'
       : hasCosts && hasFlats
       ? 'completed'
       : 'in_progress';
 
-  // 6. Maliyet ve Fizibilite
-  const stage6Status: StageStatus = !hasCosts
+  // 7. Maliyet ve Fizibilite
+  const stage7Status: StageStatus = !hasCosts
     ? 'incomplete'
-    : hasAnyIssueInStage(6) || !hasLandArea
+    : hasAnyIssueInStage(7) || !hasLandArea
     ? 'needs_check'
     : 'completed';
-
-  // 7. Malik Paylaşımı ve Ticari Model
-  const stage7Status: StageStatus = isContractorShare
-    ? hasCriticalInStage(7)
-      ? 'incomplete'
-      : hasAnyIssueInStage(7)
-      ? 'needs_check'
-      : 'completed'
-    : hasFlats && params.flats.some((f) => Boolean(f.name && f.name.trim()))
-    ? 'completed'
-    : hasFlats
-    ? 'in_progress'
-    : 'incomplete';
 
   // 8. Teklif ve Sözleşme
   const stage8Status: StageStatus = isOfferReady
@@ -537,10 +537,10 @@ export function evaluateWorkbenchProject(
     1: { id: 1, status: stage1Status, isOptional: false, issueCount: issueCountByStage(1) },
     2: { id: 2, status: stage2Status, isOptional: false, issueCount: issueCountByStage(2) },
     3: { id: 3, status: stage3Status, isOptional: false, issueCount: issueCountByStage(3) },
-    4: { id: 4, status: stage4Status, isOptional: true, issueCount: issueCountByStage(4) },
+    4: { id: 4, status: stage4Status, isOptional: !isContractorShare, issueCount: issueCountByStage(4) },
     5: { id: 5, status: stage5Status, isOptional: true, issueCount: issueCountByStage(5) },
-    6: { id: 6, status: stage6Status, isOptional: false, issueCount: issueCountByStage(6) },
-    7: { id: 7, status: stage7Status, isOptional: !isContractorShare, issueCount: issueCountByStage(7) },
+    6: { id: 6, status: stage6Status, isOptional: true, issueCount: issueCountByStage(6) },
+    7: { id: 7, status: stage7Status, isOptional: false, issueCount: issueCountByStage(7) },
     8: { id: 8, status: stage8Status, isOptional: false, issueCount: issueCountByStage(8) },
     9: { id: 9, status: stage9Status, isOptional: true, issueCount: issueCountByStage(9) },
   };

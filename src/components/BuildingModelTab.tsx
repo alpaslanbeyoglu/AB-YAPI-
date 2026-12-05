@@ -641,19 +641,6 @@ export const BuildingModelTab: React.FC<BuildingModelTabProps> = ({
         {/* Workflow Adım Geçiş Butonları */}
         <div className={`pt-4 border-t flex flex-wrap items-center justify-between gap-3 ${borderSubtle}`}>
           <div className="flex flex-wrap items-center gap-2">
-            {onNavigateToSetup && (
-              <button
-                type="button"
-                onClick={onNavigateToSetup}
-                className={`min-h-10 px-4 py-2 font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors cursor-pointer ${focusRing} ${
-                  isDark
-                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
-                }`}
-              >
-                <span>← 2. Aşama: Arsa ve İmar</span>
-              </button>
-            )}
             {onNavigateToArchitecture && (
               <button
                 type="button"
@@ -664,7 +651,20 @@ export const BuildingModelTab: React.FC<BuildingModelTabProps> = ({
                     : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
                 }`}
               >
-                ← 3. Aşama: Mimari Tasarım
+                ← 2. Aşama: Mimari Tasarım
+              </button>
+            )}
+            {onNavigateToSetup && (
+              <button
+                type="button"
+                onClick={onNavigateToSetup}
+                className={`min-h-10 px-4 py-2 font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors cursor-pointer ${focusRing} ${
+                  isDark
+                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
+                }`}
+              >
+                <span>← 3. Aşama: Arsa ve İmar</span>
               </button>
             )}
           </div>
@@ -679,7 +679,7 @@ export const BuildingModelTab: React.FC<BuildingModelTabProps> = ({
                     : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
                 }`}
               >
-                <span>7. Aşama: Malik Paylaşımı</span>
+                <span>4. Aşama: Malik Paylaşımı</span>
               </button>
             )}
             {onNavigateToOffer && (
@@ -701,7 +701,7 @@ export const BuildingModelTab: React.FC<BuildingModelTabProps> = ({
                 onClick={onNavigateToSpecification}
                 className={`min-h-10 px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-sm flex items-center gap-2 text-xs sm:text-sm transition-colors cursor-pointer ${focusRing}`}
               >
-                <span>5. Aşama: Teknik Şartname & Metraj</span>
+                <span>6. Aşama: Teknik Şartname & Metraj</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             )}

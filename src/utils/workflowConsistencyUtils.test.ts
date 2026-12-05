@@ -32,8 +32,17 @@ import {
   saveProjectScopedOffer3DPreview,
   sanitizeContractorFlatIds,
   SPECIFICATION_EMPTY_COMFORT_MESSAGE,
+  syncLandownersAndDistributeFlats,
+  isExplicitlyUnassignedFlat,
+  ensureUnifiedOwnersAndFlatsSync,
+  distributeCentralLandShares,
+  updateCentralFlatLandShare,
+  updateCentralOwnerSharePercent,
+  updateUnifiedOwnerFieldOnFlat,
   syncProjectParamsToBuildingModel,
+  transferOwnerGrantToFlat,
 } from './workflowConsistencyUtils';
+import { buildCustomerOfferPayload, findForbiddenCustomerKeys } from './customerOfferBoundary';
 import { generateContractHtml } from './reportExport';
 import { calculatePolygonArea } from './footprintUtils';
 import type { ProjectParams } from '../types';
@@ -1284,3 +1293,239 @@ describe('optional building features', () => {
     expect(calculateProject(withElevator).systemsCost).toBeGreaterThan(calculateProject(without).systemsCost);
   });
 });
+
+describe('Çok Katlı Bağımsız Bölümler (Zemin + Bodrum Eklentili Dükkan & Çatı Dubleksi) ve 6306 Tek Hibe Kuralı', () => {
+  it('Zemin + Bodrum Eklentili Dükkan (shopLocation="both") iki ayrı satır yerine birleşik alanlı TEK bağımsız bölüm üretir', () => {
+    const project = createSampleProject({
+      floorCount: 5,
+      flatsPerFloor: 2,
+      hasGroundFloorShop: true,
+      shopCount: 1,
+      shopLocation: 'both',
+      shopArea: 90,
+      shopBasementAnnexArea: 70,
+      roofType: 'duplex',
+    });
+
+    // 1 zemin+bodrum eklentili dükkan + 4 normal kat x 2 daire = toplam 9 bağımsız bölüm (ayrı basement_shop satırı yok)
+    expect(project.flats).toHaveLength(9);
+
+    const shopFlats = project.flats.filter((f) => f.flatType === 'shop');
+    const separateBasementShops = project.flats.filter((f) => f.flatType === 'basement_shop');
+    expect(shopFlats).toHaveLength(1);
+    expect(separateBasementShops).toHaveLength(0);
+
+    const combinedShop = shopFlats[0];
+    expect(combinedShop.hasBasementAnnex).toBe(true);
+    expect(combinedShop.groundFloorArea).toBe(90);
+    expect(combinedShop.basementAnnexArea).toBe(70);
+    expect(combinedShop.area).toBe(160);
+    expect(combinedShop.multiFloorLabel).toContain('Zemin 90 m² + Bodrum Eklenti 70 m²');
+    expect(combinedShop.multiFloorLabel).toContain('Tek Bağımsız Bölüm');
+
+    // Çatı dubleksi de en üst kat + çatı piyesi birleşik tek bağımsız bölüm olarak etiketlenir
+    const duplexFlats = project.flats.filter((f) => f.flatType === 'duplex');
+    expect(duplexFlats.length).toBeGreaterThan(0);
+    expect(duplexFlats[0].multiFloorLabel).toContain('Çatı Dubleksi');
+  });
+
+  it('Toplam Malik Sayısı (landownerCount) girildiğinde otomatik malik oluşturur, 1:1 veya çoklu bölüm dağıtır ve 6306 (1 Malik = En Fazla 1 Hibe) kuralını uygular', () => {
+    // 4 kat, katta 2 daire + zemin katta 1 dükkan (zemin+bodrum eklentili) = 9 bölüm, hepsi malik payı olsun
+    let project = createSampleProject({
+      projectModel: 'urbanTransformation',
+      floorCount: 5,
+      flatsPerFloor: 2,
+      hasGroundFloorShop: true,
+      shopCount: 1,
+      shopLocation: 'both',
+      shopArea: 95,
+      shopBasementAnnexArea: 65,
+      contractorFlatIds: [],
+      grantAmountPerFlat: 700000,
+      creditAmountPerFlat: 700000,
+      shopGrantAmountPerFlat: 350000,
+      shopCreditAmountPerFlat: 350000,
+    });
+
+    // Tüm bölümlerde başlangıçta hibe ve kredi açık olsun, ancak toplam malik sayısı 8 olsun (9 bölüm -> 8 malik, Malik 1 iki bölüm alır)
+    const flatsWithSupport = project.flats.map((f) => ({
+      ...f,
+      isContractorShare: false,
+      useGrant: true,
+      useCredit: true,
+      useTransformationCredit: true,
+    }));
+    project = applyCalculatorParamsUpdate(project, { flats: flatsWithSupport });
+    const synced = syncLandownersAndDistributeFlats(
+      { ...project, landownerCount: 8 },
+      { forceAutoDistribute: true }
+    );
+    project = { ...project, ...synced };
+
+    expect(project.landownerCount).toBe(8);
+    expect(project.landowners).toHaveLength(8);
+    expect(project.ownerDistributionMode).toBe('manual'); // 9 malik bölümü > 8 malik -> çoklu bölüm seçimi aktif
+
+    // Malik 1'e 2 bağımsız bölüm atanmış olmalı (ör. No 1 Dükkan ve No 9 Daire)
+    const owner1Id = project.landowners![0].id;
+    const owner1Flats = project.flats.filter((f) => f.ownerId === owner1Id);
+    expect(owner1Flats).toHaveLength(2);
+
+    // 6306 kuralı gereği Malik 1'in 2 bölümünden SADECE 1 tanesinde useGrant aktif kalmalı
+    const owner1GrantFlats = owner1Flats.filter((f) => f.useGrant);
+    expect(owner1GrantFlats).toHaveLength(1);
+
+    // calculateProject motoru da aynı malikin ikinci bölümünde usedGrant = 0 ve grantBlockedByOwnerLimit = true üretmeli
+    // (state üzerinde her iki bölümde useGrant: true zorlansa bile motor 1 hibeyi aşmamalı)
+    const forcedDoubleGrantParams: ProjectParams = {
+      ...project,
+      flats: project.flats.map((f) =>
+        f.ownerId === owner1Id ? { ...f, useGrant: true, useCredit: true } : f
+      ),
+    };
+    const calc = calculateProject(forcedDoubleGrantParams);
+    const owner1CalcResults = calc.flatResults.filter((fr) => fr.ownerId === owner1Id);
+    expect(owner1CalcResults).toHaveLength(2);
+
+    const grantedUnits = owner1CalcResults.filter((fr) => (fr.usedGrant || 0) > 0);
+    const blockedUnits = owner1CalcResults.filter((fr) => fr.grantBlockedByOwnerLimit);
+    expect(grantedUnits).toHaveLength(1);
+    expect(blockedUnits).toHaveLength(1);
+    expect(blockedUnits[0].usedGrant).toBe(0);
+    expect(blockedUnits[0].grantUsedOnFlatId).toBe(grantedUnits[0].id);
+    // Ek bölümde hibe 0 iken dönüşüm kredisi uygulanmaya devam eder
+    expect(blockedUnits[0].usedCredit).toBeGreaterThan(0);
+
+    // Konsolide malik özetinde Malik 1 için 2 bölüm, tek hibe ve toplam kredi doğrulanmalı
+    const owner1Summary = calc.ownerConsolidatedSummaries?.find((s) => s.ownerId === owner1Id);
+    expect(owner1Summary).toBeDefined();
+    expect(owner1Summary?.assignedFlatIds).toHaveLength(2);
+    expect(owner1Summary?.usedGrant).toBe(grantedUnits[0].usedGrant);
+
+    // Kullanıcı "Hibeyi Bu Bölüme Taşı" (transferOwnerGrantToFlat) dediğinde hibe diğer bölüme geçmeli
+    const otherFlatId = blockedUnits[0].id;
+    const transferPatch = transferOwnerGrantToFlat(forcedDoubleGrantParams, otherFlatId);
+    const transferredProject: ProjectParams = {
+      ...forcedDoubleGrantParams,
+      ...transferPatch,
+    };
+    const transferredCalc = calculateProject(transferredProject);
+    const newGrantedUnit = transferredCalc.flatResults.find((fr) => fr.id === otherFlatId)!;
+    const oldGrantedUnit = transferredCalc.flatResults.find((fr) => fr.id === grantedUnits[0].id)!;
+    expect(newGrantedUnit.usedGrant).toBeGreaterThan(0);
+    expect(oldGrantedUnit.usedGrant).toBe(0);
+    expect(oldGrantedUnit.grantBlockedByOwnerLimit).toBe(true);
+
+    // CustomerOfferPayload gizli maliyet sızıntısı içermemeli ve çok katlı/konsolide verileri taşımalı
+    const offerPayload = buildCustomerOfferPayload(transferredProject, transferredCalc);
+    expect(findForbiddenCustomerKeys(offerPayload)).toEqual([]);
+    const shopRow = offerPayload.sharing.units.find((u) => u.id === 1)!;
+    expect(shopRow.unitTypeLabel).toContain('Zemin + Bodrum Eklentili Dükkan');
+    expect(shopRow.multiFloorLabel).toContain('Tek Bağımsız Bölüm');
+    const owner1OfferRow = offerPayload.sharing.landowners.find((o) => o.id === owner1Id)!;
+    expect(owner1OfferRow.assignedUnitCount).toBe(2);
+    expect(owner1OfferRow.usedGrantAmount).toBe(newGrantedUnit.usedGrant);
+  });
+
+  it('Bağımsız bölüm alanı (ör. 58 m²) doğrudan toplam brüt alanı ifade eder ve Net + Ortak + Balkon toplamı 58 m² olur', () => {
+    const project = createSampleProject({
+      floorCount: 5,
+      flatsPerFloor: 2,
+      baseBuildArea: 116,
+      hasGroundFloorShop: false,
+      flats: [],
+    });
+    const upperFlat = project.flats.find((f) => (f.floorNumber ?? 1) > 0)!;
+    expect(upperFlat.area).toBe(58);
+
+    const calc = calculateProject(project);
+    const flatResult = calc.flatResults.find((fr) => fr.id === upperFlat.id)!;
+
+    expect(flatResult.totalGrossArea).toBe(58);
+    expect(flatResult.grossArea).toBe(58);
+    expect(flatResult.netArea).toBe(46.98);
+    expect(flatResult.balconyAreaShare).toBe(4.64);
+    expect(flatResult.commonAreaShare).toBe(6.38);
+    expect(
+      Math.round(
+        (flatResult.netArea + flatResult.commonAreaShare + flatResult.balconyAreaShare) * 100
+      ) / 100
+    ).toBe(flatResult.totalGrossArea);
+  });
+
+  it('4. Aşama merkezi malik & arsa payı motoru: Malik 1/2 atanmamış sayılmaz ve malik-bölüm arsa payları çift yönlü senkronize çalışır', () => {
+    const baseProject = createSampleProject({
+      floorCount: 2,
+      flatsPerFloor: 2,
+      hasGroundFloorShop: false,
+      totalLandShareDenominator: 1000,
+      landownerCount: 2,
+      flats: [],
+    });
+
+    // 1. Malik 1, Malik 2 gibi isimler "Atanmamış" olarak işaretlenmemeli
+    expect(isExplicitlyUnassignedFlat({ id: 1, name: 'Malik 1' })).toBe(false);
+    expect(isExplicitlyUnassignedFlat({ id: 2, name: '' })).toBe(true);
+    expect(isExplicitlyUnassignedFlat({ id: 3, name: 'Atanmamış' })).toBe(true);
+
+    // 2. 2 malik arasında 4 bağımsız bölüm dağıtıldığında malik ve bölüm arsa payları birbirine bağlı hesaplanmalı
+    const distributed = syncLandownersAndDistributeFlats(baseProject, { forceAutoDistribute: true });
+    const distributedWithShares = distributeCentralLandShares({ ...baseProject, ...distributed }, 'm2');
+    const projectWith2Owners: ProjectParams = { ...baseProject, ...distributed, ...distributedWithShares };
+
+    expect(projectWith2Owners.landowners).toHaveLength(2);
+    const totalFlatNumerators = projectWith2Owners.flats.reduce(
+      (s, f) => s + (f.landShareNumerator || 0),
+      0
+    );
+    expect(totalFlatNumerators).toBe(1000);
+
+    const owner1 = projectWith2Owners.landowners![0];
+    const owner1Flats = projectWith2Owners.flats.filter((f) => f.ownerId === owner1.id);
+    const owner1FlatNumSum = owner1Flats.reduce((s, f) => s + (f.landShareNumerator || 0), 0);
+    expect(owner1.landShareNumerator).toBe(owner1FlatNumSum);
+
+    // 3. Tek bir bağımsız bölümün arsa payı (Pay) değiştirildiğinde bağlı malikin toplam hisse % ve payı otomatik güncellenmeli
+    const flatPatch = updateCentralFlatLandShare(projectWith2Owners, owner1Flats[0].id, 300);
+    const afterFlatShareChange: ProjectParams = { ...projectWith2Owners, ...flatPatch };
+    const updatedOwner1 = afterFlatShareChange.landowners!.find((o) => o.id === owner1.id)!;
+    const expectedOwner1Num = afterFlatShareChange.flats
+      .filter((f) => f.ownerId === owner1.id)
+      .reduce((s, f) => s + (f.landShareNumerator || 0), 0);
+    expect(updatedOwner1.landShareNumerator).toBe(expectedOwner1Num);
+
+    // 4. Malikin toplam arsa hisse yüzdesi (%) değiştirildiğinde malikin bağımsız bölümlerinin tapu arsa payları (Pay/Payda) orantılı güncellenmeli
+    const ownerPatch = updateCentralOwnerSharePercent(afterFlatShareChange, owner1.id, 60);
+    const afterOwnerPctChange: ProjectParams = { ...afterFlatShareChange, ...ownerPatch };
+    const owner1AfterPct = afterOwnerPctChange.landowners!.find((o) => o.id === owner1.id)!;
+    expect(owner1AfterPct.sharePercent).toBe(60);
+    expect(owner1AfterPct.landShareNumerator).toBe(600);
+    const owner1FlatsNumAfterPct = afterOwnerPctChange.flats
+      .filter((f) => f.ownerId === owner1.id)
+      .reduce((s, f) => s + (f.landShareNumerator || 0), 0);
+    expect(owner1FlatsNumAfterPct).toBe(600);
+
+    // 5. Birleşik tabloda malik adı veya TC değiştirildiğinde ownerId kopmamalı, malik kaydı ve o malike ait tüm bölümler güncellenmeli
+    const namePatch = updateUnifiedOwnerFieldOnFlat(afterOwnerPctChange, owner1Flats[0].id, 'name', 'Ahmet Yılmaz');
+    const afterNameUpdate: ProjectParams = { ...afterOwnerPctChange, ...namePatch };
+    const renamedOwner1 = afterNameUpdate.landowners!.find((o) => o.id === owner1.id)!;
+    expect(renamedOwner1.name).toBe('Ahmet Yılmaz');
+    const allOwner1Flats = afterNameUpdate.flats.filter((f) => f.ownerId === owner1.id);
+    expect(allOwner1Flats.length).toBeGreaterThan(1);
+    expect(allOwner1Flats.every((f) => f.name === 'Ahmet Yılmaz')).toBe(true);
+
+    // 6. Eşit ve m² bazlı merkezi arsa payı dağıtımı hem malikleri hem bölümleri senkronize etmeli
+    const equalPatch = distributeCentralLandShares(afterNameUpdate, 'equal');
+    const afterEqual: ProjectParams = { ...afterNameUpdate, ...equalPatch };
+    expect(afterEqual.flats.reduce((s, f) => s + (f.landShareNumerator || 0), 0)).toBe(1000);
+    expect(
+      Math.round(afterEqual.landowners!.reduce((s, o) => s + (o.sharePercent || 0), 0))
+    ).toBe(100);
+
+    const syncCheck = ensureUnifiedOwnersAndFlatsSync(afterEqual);
+    expect(syncCheck.landowners).toHaveLength(2);
+    expect(syncCheck.landownerCount).toBe(2);
+  });
+});
+
+

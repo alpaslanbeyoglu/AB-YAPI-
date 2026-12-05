@@ -3891,6 +3891,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                         <th className="py-2 px-3 text-right">Arsa Hisse / Payı</th>
                         <th className="py-2 px-3">Mevcut Bölüm</th>
                         <th className="py-2 px-3">Yeni Projede Tahsisli Bölümler</th>
+                        {!isContractorShareModel && <th className="py-2 px-3 text-right">6306 Tek Hibe & Konsolide Net Pay</th>}
                         <th className="py-2 px-3">Özel Mutabakat</th>
                       </tr>
                     </thead>
@@ -3910,11 +3911,21 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                         const assignedUnits = (params.flats || []).filter(
                           (fl) => fl.ownerId === owner.id && !(params.contractorFlatIds?.includes(fl.id) || fl.isContractorShare)
                         );
+                        const consolidated = (results.ownerConsolidatedSummaries || []).find(
+                          (cs) => cs.ownerId === owner.id || cs.ownerKey === `id:${owner.id}`
+                        );
                         return (
                           <tr key={owner.id} className="hover:bg-slate-50/60">
                             <td className="py-1.5 px-3 font-bold text-slate-900">
-                              {owner.name}
-                              {owner.companyName ? ` (${owner.companyName})` : ''}
+                              <span>
+                                {owner.name}
+                                {owner.companyName ? ` (${owner.companyName})` : ''}
+                              </span>
+                              {assignedUnits.length > 1 && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[9px] font-bold">
+                                  {assignedUnits.length} Bölüm
+                                </span>
+                              )}
                             </td>
                             <td className="py-1.5 px-3 text-right font-mono text-slate-800">
                               %{sharePct.toFixed(1)}
@@ -3923,9 +3934,36 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                             <td className="py-1.5 px-3 text-slate-600">{owner.existingUnitInfo || '—'}</td>
                             <td className="py-1.5 px-3 font-mono font-semibold text-emerald-800">
                               {assignedUnits.length > 0
-                                ? assignedUnits.map((u) => `No ${u.id} (${Math.round(u.area)} m²)`).join(', ')
+                                ? assignedUnits
+                                    .map((u) => {
+                                      const tag = u.hasBasementAnnex
+                                        ? ' • Zemin+Bodrum'
+                                        : u.flatType === 'duplex'
+                                        ? ' • Çatı Dubleks'
+                                        : '';
+                                      return `No ${u.id} (${Math.round(u.area)} m²${tag})`;
+                                    })
+                                    .join(', ')
                                 : 'Belirlenecek'}
                             </td>
+                            {!isContractorShareModel && (
+                              <td className="py-1.5 px-3 text-right font-mono text-[10px]">
+                                {consolidated ? (
+                                  <div>
+                                    <div className="font-bold text-slate-900">
+                                      {Math.round(consolidated.totalNetRemainingDebt).toLocaleString('tr-TR')} ₺
+                                    </div>
+                                    <div className="text-[9px] text-emerald-700">
+                                      {consolidated.usedGrant > 0
+                                        ? `1 Hibe: -${Math.round(consolidated.usedGrant).toLocaleString('tr-TR')} ₺ (No ${consolidated.grantFlatId})`
+                                        : 'Hibe Yok'}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  '—'
+                                )}
+                              </td>
+                            )}
                             <td className="py-1.5 px-3 text-slate-600">{owner.specialAgreement || '—'}</td>
                           </tr>
                         );
@@ -3941,7 +3979,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                     <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
                       <th className="py-2 px-3">Bölüm / Tahsis</th>
                       <th className="py-2 px-3">Kat</th>
-                      <th className="py-2 px-3">Bölüm Türü</th>
+                      <th className="py-2 px-3">Bölüm Türü & Çok Katlı Detay</th>
                       <th className="py-2 px-3 text-right">Brüt / Net Alan</th>
                       <th className="py-2 px-3 text-center">Tahsis Tarafı</th>
                       {!isContractorShareModel && <th className="py-2 px-3 text-right">Destek Sonrası Net Pay</th>}
@@ -3958,9 +3996,11 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                         : (flat.name || origFlat?.name || '')).trim();
                       const isPlaceholderName = !rawName || /^(kat\s*maliki|malik|daire|bölüm|hak\s*sahibi)\s*\d*$/i.test(rawName);
                       const netVal = Math.round(flat.netArea || flat.area * 0.8);
+                      const hasBasementAnnex = Boolean(flat.hasBasementAnnex || origFlat?.hasBasementAnnex);
+                      const multiFloorLabel = flat.multiFloorLabel || origFlat?.multiFloorLabel;
                       const typeLabel =
                         flat.flatType === 'shop'
-                          ? 'Zemin Dükkan'
+                          ? (hasBasementAnnex ? 'Zemin + Bodrum Eklentili Dükkan' : 'Zemin Dükkan')
                           : flat.flatType === 'basement_shop'
                           ? 'Bodrum Dükkan'
                           : flat.flatType === 'mansard'
@@ -3971,10 +4011,14 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                           ? 'Bodrum Daire'
                           : 'Konut Dairesi';
                       const floorLabel =
-                        flat.flatType === 'basement_shop' || flat.flatType === 'basement_flat'
+                        flat.flatType === 'shop' && hasBasementAnnex
+                          ? 'Zemin + Bodrum Kat'
+                          : flat.flatType === 'basement_shop' || flat.flatType === 'basement_flat'
                           ? 'Bodrum Kat'
                           : flat.flatType === 'shop' || origFlat?.floorNumber === 0
                           ? 'Zemin Kat'
+                          : flat.flatType === 'duplex' && origFlat?.floorNumber
+                          ? `${origFlat.floorNumber}. Kat + Çatı`
                           : origFlat?.floorNumber
                           ? `${origFlat.floorNumber}. Kat`
                           : 'Normal Kat';
@@ -3987,7 +4031,12 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                             )}
                           </td>
                           <td className="py-1.5 px-3 text-slate-600">{floorLabel}</td>
-                          <td className="py-1.5 px-3 text-slate-700">{typeLabel}</td>
+                          <td className="py-1.5 px-3 text-slate-700">
+                            <div className="font-semibold">{typeLabel}</div>
+                            {multiFloorLabel && (
+                              <div className="text-[10px] text-indigo-700 font-medium">{multiFloorLabel}</div>
+                            )}
+                          </td>
                           <td className="py-1.5 px-3 text-right font-mono text-slate-800">
                             {Math.round(flat.area)} m² / {netVal} m²
                           </td>
@@ -4010,7 +4059,18 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                           </td>
                           {!isContractorShareModel && (
                             <td className="py-1.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900">
-                              {flat.isContractorShare ? '—' : `${Math.round(flat.netRemainingDebt || 0).toLocaleString('tr-TR')} ₺`}
+                              {flat.isContractorShare ? (
+                                '—'
+                              ) : (
+                                <div>
+                                  <div>{Math.round(flat.netRemainingDebt || 0).toLocaleString('tr-TR')} ₺</div>
+                                  {flat.grantBlockedByOwnerLimit && (
+                                    <div className="text-[9px] font-sans font-semibold text-amber-800">
+                                      6306 Tek Hibe: No {flat.grantUsedOnFlatId}’de
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </td>
                           )}
                         </tr>

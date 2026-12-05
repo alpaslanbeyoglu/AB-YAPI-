@@ -202,10 +202,25 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[10px] uppercase font-bold">Bağımsız Bölüm (Daire):</span>
-                    <strong className="text-indigo-900 font-bold">Daire No {selectedFlat?.id}</strong>
+                    <strong className="text-indigo-900 font-bold">Bölüm No {selectedFlat?.id}</strong>
                     <span className="text-slate-500 ml-2">
-                      ({selectedFlat?.flatType === 'duplex' ? 'Çatı Dubleksi' : selectedFlat?.flatType === 'mansard' ? 'Mansart' : selectedFlat?.flatType === 'basement_shop' ? 'Bodrum İşyeri / Ticari' : selectedFlat?.flatType === 'shop' ? 'Dükkan / Ticari' : 'Standart Daire'})
+                      ({selectedFlat?.flatType === 'duplex'
+                        ? 'Çatı Dubleksi'
+                        : selectedFlat?.flatType === 'mansard'
+                        ? 'Mansart'
+                        : selectedFlat?.flatType === 'basement_shop'
+                        ? 'Bodrum İşyeri / Ticari'
+                        : selectedFlat?.flatType === 'shop'
+                        ? selectedFlat?.hasBasementAnnex
+                          ? 'Zemin + Bodrum Eklentili Dükkan (Tek Bölüm)'
+                          : 'Dükkan / Ticari'
+                        : 'Standart Daire'})
                     </span>
+                    {(selectedFlat?.multiFloorLabel || selectedCalc?.multiFloorLabel) && (
+                      <div className="text-[10px] font-semibold text-indigo-700 mt-0.5">
+                        {selectedFlat?.multiFloorLabel || selectedCalc?.multiFloorLabel}
+                      </div>
+                    )}
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[10px] uppercase font-bold">Brüt İnşaat Alanı:</span>
@@ -216,6 +231,52 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
                   </div>
                 </div>
               </div>
+
+              {/* Malikin Birden Fazla Bağımsız Bölümü Varsa Konsolide & 6306 Tek Hibe Özeti */}
+              {(() => {
+                const ownerSummary = (results.ownerConsolidatedSummaries || []).find(
+                  (cs) => cs.assignedFlatIds.includes(selectedFlat?.id || -1)
+                );
+                if (!ownerSummary || ownerSummary.assignedFlatIds.length <= 1) return null;
+                return (
+                  <div className="space-y-1.5 border border-indigo-200 bg-indigo-50/40 rounded-lg p-3 text-xs">
+                    <div className="flex items-center justify-between font-bold text-indigo-950">
+                      <span>
+                        1.A MALİKİN TÜM BAĞIMSIZ BÖLÜMLERİ ({ownerSummary.assignedFlatIds.length} BÖLÜM) & 6306 TEK HİBE ÖZETİ
+                      </span>
+                      <span className="text-[10px] text-emerald-800">
+                        6306 Kuralı: 1 Malik = En Fazla 1 Hibe (No {ownerSummary.grantFlatId})
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono text-[11px]">
+                      <div>
+                        <span className="text-slate-500 block font-sans text-[10px]">Tahsisli Bölümler:</span>
+                        <strong className="text-slate-900">
+                          {ownerSummary.assignedFlatIds.map((id) => `No ${id}`).join(', ')} ({Math.round(ownerSummary.totalGrossArea)} m²)
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block font-sans text-[10px]">Toplam Tek Hibe:</span>
+                        <strong className="text-emerald-700">
+                          -{Math.round(ownerSummary.usedGrant).toLocaleString('tr-TR')} TL
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block font-sans text-[10px]">Toplam Kredi:</span>
+                        <strong className="text-sky-700">
+                          -{Math.round(ownerSummary.usedCredit).toLocaleString('tr-TR')} TL
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block font-sans text-[10px]">Konsolide Kalan Borç:</span>
+                        <strong className="text-indigo-950">
+                          {Math.round(ownerSummary.totalNetRemainingDebt).toLocaleString('tr-TR')} TL
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Bağımsız Bölüm Metraj ve İmalat Dağılım Detayları */}
               {selectedCalc && (
@@ -232,39 +293,32 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
                       <span className="text-slate-400 block text-[9px] mt-0.5">(Süpürülebilir iç net alan)</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block text-[10px] uppercase font-bold">Bağımsız Bölüm Brüt Alanı:</span>
-                      <strong className="text-indigo-900 text-xs font-mono font-bold">
-                        {selectedCalc.grossArea} m²
-                      </strong>
-                      <span className="text-slate-400 block text-[9px] mt-0.5">(Dış duvarlar ve balkonlar dahil)</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px] uppercase font-bold">Bina Ortak Alan Payı:</span>
+                      <span className="text-slate-500 block text-[10px] uppercase font-bold">Ortak Alan & Duvar Payı:</span>
                       <strong className="text-slate-900 text-xs font-mono font-bold">
                         +{selectedCalc.commonAreaShare} m²
                       </strong>
-                      <span className="text-slate-400 block text-[9px] mt-0.5">(Sığınak, merdiven, lobilerden gelen pay)</span>
+                      <span className="text-slate-400 block text-[9px] mt-0.5">(Merdiven, sahanlık ve duvar payı)</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block text-[10px] uppercase font-bold">Konsol Çıkma Katkısı:</span>
+                      <span className="text-slate-500 block text-[10px] uppercase font-bold">Balkon / Teras Alanı:</span>
                       <strong className="text-slate-900 text-xs font-mono font-bold">
-                        {selectedCalc.cantileverAreaShare > 0 ? `+${selectedCalc.cantileverAreaShare} m²` : '0 m²'}
+                        {selectedCalc.balconyAreaShare > 0 ? `+${selectedCalc.balconyAreaShare} m²` : 'Yok'}
                       </strong>
-                      <span className="text-slate-400 block text-[9px] mt-0.5">(Konsol döşeme imalat payı)</span>
+                      <span className="text-slate-400 block text-[9px] mt-0.5">(Balkon ve teras imalat alanı)</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block text-[10px] uppercase font-bold">Balkon / Teras İmalat Alanı:</span>
+                      <span className="text-slate-500 block text-[10px] uppercase font-bold">Konsol Çıkma Payı:</span>
                       <strong className="text-slate-900 text-xs font-mono font-bold">
-                        {selectedCalc.balconyAreaShare > 0 ? `${selectedCalc.balconyAreaShare} m²` : 'Yok'}
+                        {selectedCalc.cantileverAreaShare > 0 ? `${selectedCalc.cantileverAreaShare} m²` : '0 m²'}
                       </strong>
-                      <span className="text-slate-400 block text-[9px] mt-0.5">(Balkon ve çatı terası betonarme alanı)</span>
+                      <span className="text-slate-400 block text-[9px] mt-0.5">(Toplam brüt alana dahil)</span>
                     </div>
-                    <div className="bg-indigo-50/50 p-1.5 rounded border border-indigo-100">
-                      <span className="text-indigo-950 block text-[10px] uppercase font-bold">Genel Toplam Brüt:</span>
+                    <div className="bg-indigo-50/50 p-1.5 rounded border border-indigo-100 md:col-span-2">
+                      <span className="text-indigo-950 block text-[10px] uppercase font-bold">Toplam Brüt Alan:</span>
                       <strong className="text-indigo-900 text-xs font-mono font-bold">
                         {selectedCalc.totalGrossArea} m²
                       </strong>
-                      <span className="text-indigo-950/70 block text-[9px] mt-0.5">(Sözleşmeye esas toplam imalat)</span>
+                      <span className="text-indigo-950/70 block text-[9px] mt-0.5">(Net + Ortak + Balkon = Toplam Brüt Alan)</span>
                     </div>
                   </div>
                 </div>
@@ -295,7 +349,12 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
                     </tr>
                     <tr className="border-b border-slate-200">
                       <td className="p-2.5 font-medium text-slate-700 bg-slate-50">
-                        C) 2. Öncelikli Destek — 6306 Kentsel Dönüşüm Hibe Yardımı:
+                        <div>C) 2. Öncelikli Destek — 6306 Kentsel Dönüşüm Hibe Yardımı:</div>
+                        {selectedCalc?.grantBlockedByOwnerLimit && (
+                          <div className="text-[10px] text-amber-800 font-semibold mt-0.5">
+                            * 6306 Sayılı Kanun gereği her malik en fazla 1 bağımsız bölüm için hibe alabilir (Hibe Bölüm No {selectedCalc.grantUsedOnFlatId} üzerinde kullanılmıştır).
+                          </div>
+                        )}
                       </td>
                       <td className="p-2.5 text-right font-mono font-bold text-emerald-700">
                         (-) {(selectedCalc?.usedGrant !== undefined ? selectedCalc.usedGrant : 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
@@ -526,7 +585,19 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
                             {isContractorFlat ? (
                               <span className="text-amber-800 font-bold italic">MÜTEAHHİT SATIŞ PAYI</span>
                             ) : (
-                              flat.name || '-'
+                              <div>
+                                <div>{flat.name || '-'}</div>
+                                {(flat.multiFloorLabel || calc?.multiFloorLabel) && (
+                                  <div className="text-[9px] text-indigo-700 font-semibold">
+                                    {flat.multiFloorLabel || calc?.multiFloorLabel}
+                                  </div>
+                                )}
+                                {calc?.grantBlockedByOwnerLimit && (
+                                  <div className="text-[9px] text-amber-800 font-semibold">
+                                    6306 Tek Hibe: No {calc.grantUsedOnFlatId}’de
+                                  </div>
+                                )}
+                              </div>
                             )}
                           </td>
                           <td className="p-1.5 border border-slate-300 text-center">{flat.tc || '-'}</td>

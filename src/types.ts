@@ -154,6 +154,10 @@ export interface FlatItem {
   landShareNumerator?: number; // Mevcut Arsa Payı Payı (Örn: 10)
   landShareDenominator?: number; // Mevcut Arsa Payı Paydası (Örn: 240)
   ownerId?: string; // Stage 7: Kayıtlı Arsa Maliki ID bağlantısı (tekil tahsis için)
+  hasBasementAnnex?: boolean; // Zemin katta yer alıp bodrum katta bağlantılı eklenti/depo alanı bulunan dükkan
+  groundFloorArea?: number; // Zemin kat alanı (m²)
+  basementAnnexArea?: number; // Bodrum kat eklenti alanı (m²)
+  multiFloorLabel?: string; // Çok katlı birim etiketi (Örn: "Zemin 120 m² + Bodrum Eklenti 60 m²" veya "Son Kat + Çatı Piyesi")
 }
 
 export interface LandownerItem {
@@ -168,6 +172,7 @@ export interface LandownerItem {
   sharePercent?: number; // Hisse oranı (%)
   existingUnitInfo?: string; // Mevcut bağımsız bölüm bilgisi (Örn: "2. Kat Daire 4 • 105 m²")
   specialAgreement?: string; // Özel anlaşma ve açıklamalar
+  primaryGrantFlatId?: number; // 6306 kuralı gereği maliğin birden fazla bağımsız bölümü varsa hibe kullanacağı tekil bölüm ID'si
 }
 
 export type FacadeStyleType =
@@ -302,7 +307,8 @@ export interface ProjectParams {
   shopLocation?: ShopLocation; // 'ground' | 'basement' | 'both'
   shopCount?: number;
   shopHeight?: number;
-  shopArea?: number; // Dükkan ortalama m²
+  shopArea?: number; // Dükkan zemin kat / ortalama m²
+  shopBasementAnnexArea?: number; // Zemin + Bodrum bağlantılı dükkân için bodrum eklenti brüt alanı (m²)
 
   // Belediye Teşvikleri & Tevhit İmar Bonusları (Güngören, Kadıköy, Esenler vb.)
   municipalIncentives?: MunicipalIncentiveConfig;
@@ -480,6 +486,8 @@ export interface ProjectParams {
   offerMeta?: OfferMeta;
 
   // Landowners (Arsa Malikleri Kayıt Defteri - Opsiyonel)
+  landownerCount?: number; // 1. aşamada belirlenen toplam arsa sahibi (malik) sayısı
+  ownerDistributionMode?: 'auto' | 'manual'; // Maliklerin bağımsız bölümlere dağıtım modu
   landowners?: LandownerItem[];
 
   // Flats
@@ -534,6 +542,39 @@ export interface FlatCalcResult {
   balconyAreaShare: number; // Balcony / terrace area (m²)
   stagePayments: [number, number, number, number, number];
   monthlyInstallment: number; // Aylık taksit tutarı (TL)
+  ownerId?: string;
+  ownerKey?: string;
+  hasBasementAnnex?: boolean;
+  groundFloorArea?: number;
+  basementAnnexArea?: number;
+  multiFloorLabel?: string;
+  grantBlockedByOwnerLimit?: boolean; // 6306 kuralı: 1 malik en fazla 1 bağımsız bölüm için hibe alabilir
+  grantUsedOnFlatId?: number; // Maliğin hibesinin aktif olarak kullanıldığı bağımsız bölüm ID'si
+}
+
+export interface OwnerConsolidatedSummary {
+  ownerKey: string;
+  ownerId?: string;
+  displayName: string;
+  ownerName: string;
+  tcOrTaxNo?: string;
+  sharePercent?: number;
+  assignedFlatIds: number[];
+  assignedUnitCount: number;
+  isMultiUnitOwner: boolean;
+  totalGrossArea: number;
+  totalNetArea: number;
+  totalGrossPay: number;
+  activeGrantFlatId?: number;
+  grantFlatId?: number;
+  usedGrantTotal: number;
+  usedGrant: number;
+  usedCreditTotal: number;
+  usedCredit: number;
+  totalDownPayment: number;
+  totalNetRemainingDebt: number;
+  totalMonthlyInstallment: number;
+  stagePaymentsTotal: [number, number, number, number, number];
 }
 
 export interface CalculationResult {
@@ -594,6 +635,7 @@ export interface CalculationResult {
   // Cash flow & flats
   cashFlowRows: CashFlowRow[];
   flatResults: FlatCalcResult[];
+  ownerConsolidatedSummaries?: OwnerConsolidatedSummary[];
   calculatedAt: string;
 
   // Otopark Harcı Hesaplama Çıktıları
@@ -802,6 +844,7 @@ export interface BuildingModelParams {
   shopCount?: number;
   shopHeight?: number;
   shopArea?: number;
+  shopBasementAnnexArea?: number;
   basementConfig?: BasementUnit[];
   // Çıkma / Tabla Konsolu (1. kattan itibaren konsol çıkması)
   hasCantilever?: boolean;
@@ -991,6 +1034,12 @@ export interface CustomerOfferLandownerRow {
   existingUnitInfo: string;
   assignedUnitsSummary: string;
   specialAgreement: string;
+  assignedUnitCount?: number;
+  totalAssignedGrossArea?: number;
+  usedGrantAmount?: number;
+  usedCreditAmount?: number;
+  totalNetRemainingDebt?: number;
+  totalMonthlyInstallment?: number;
 }
 
 export interface CustomerOfferUnitRow {
@@ -1003,6 +1052,9 @@ export interface CustomerOfferUnitRow {
   allocationType: 'contractor' | 'owner_assigned' | 'owner_pending';
   allocationBadge: string;
   netRemainingDebt?: number; // Yalnızca nakit/hakedişli modelde malik birimi için
+  ownerName?: string;
+  multiFloorLabel?: string;
+  grantStatusLabel?: string;
 }
 
 export interface CustomerOfferInnovativeOption {

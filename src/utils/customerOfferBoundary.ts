@@ -315,10 +315,10 @@ export function appendOfferStatusHistory(
   };
 }
 
-function formatUnitTypeLabel(ft?: string): string {
+function formatUnitTypeLabel(ft?: string, hasBasementAnnex?: boolean): string {
   switch (ft) {
     case 'shop':
-      return 'Zemin Dükkan';
+      return hasBasementAnnex ? 'Zemin + Bodrum Eklentili Dükkan (Tek Bölüm)' : 'Zemin Dükkan';
     case 'basement_shop':
       return 'Bodrum Dükkan';
     case 'mansard':
@@ -332,9 +332,11 @@ function formatUnitTypeLabel(ft?: string): string {
   }
 }
 
-function formatFloorLabel(floorNum?: number, ft?: string): string {
+function formatFloorLabel(floorNum?: number, ft?: string, hasBasementAnnex?: boolean): string {
+  if (ft === 'shop' && hasBasementAnnex) return 'Zemin + Bodrum Kat';
   if (ft === 'basement_shop' || ft === 'basement_flat') return 'Bodrum Kat';
   if (ft === 'shop' || floorNum === 0) return 'Zemin Kat';
+  if (ft === 'duplex' && floorNum !== undefined && floorNum > 0) return `${floorNum}. Kat + Çatı Piyesi`;
   if (floorNum !== undefined && floorNum > 0) return `${floorNum}. Kat`;
   return 'Normal Kat';
 }
@@ -602,20 +604,49 @@ export function buildCustomerOfferPayload(
         fl.ownerId === owner.id &&
         !(params.contractorFlatIds?.includes(fl.id) || fl.isContractorShare)
     );
+    const totalAssignedGrossArea = Math.round(
+      assignedUnits.reduce((sum, u) => sum + (u.area || 0), 0)
+    );
     const assignedUnitsSummary =
       assignedUnits.length > 0
-        ? assignedUnits.map((u) => `No ${u.id} (${Math.round(u.area)} m²)`).join(', ')
+        ? assignedUnits
+            .map((u) => {
+              const tag = u.hasBasementAnnex
+                ? ' - Zemin+Bodrum Eklentili'
+                : u.flatType === 'duplex'
+                ? ' - Çatı Dubleks'
+                : '';
+              return `No ${u.id} (${Math.round(u.area)} m²${tag})`;
+            })
+            .join(', ')
         : 'Belirlenecek';
 
-    return {
+    const consolidated = (results.ownerConsolidatedSummaries || []).find(
+      (cs) => cs.ownerId === owner.id || cs.ownerKey === `id:${owner.id}`
+    );
+
+    const row: CustomerOfferLandownerRow = {
       id: owner.id,
       displayName: owner.companyName ? `${owner.name} (${owner.companyName})` : owner.name,
       sharePercent,
       landShareArea,
       existingUnitInfo: owner.existingUnitInfo || '—',
       assignedUnitsSummary,
+      assignedUnitCount: assignedUnits.length,
+      totalAssignedGrossArea,
       specialAgreement: owner.specialAgreement || '—',
     };
+
+    if (consolidated) {
+      row.usedGrantAmount = Math.round(consolidated.usedGrant || 0);
+      row.usedCreditAmount = Math.round(consolidated.usedCredit || 0);
+      if (!isContractorShareModel) {
+        row.totalNetRemainingDebt = Math.round(consolidated.totalNetRemainingDebt || 0);
+        row.totalMonthlyInstallment = Math.round(consolidated.totalMonthlyInstallment || 0);
+      }
+    }
+
+    return row;
   });
 
   const units: CustomerOfferUnitRow[] = flatResults.map((flat) => {
@@ -645,18 +676,30 @@ export function buildCustomerOfferPayload(
         ? 'Arsa Sahibi (Atanacak)'
         : 'Arsa Sahibi';
 
+    const hasBasementAnnex = Boolean(flat.hasBasementAnnex || origFlat?.hasBasementAnnex);
+    const multiFloorLabel = flat.multiFloorLabel || origFlat?.multiFloorLabel;
+    const grantStatusLabel =
+      (flat.usedGrant || 0) > 0
+        ? '6306 Hibe Uygulandı'
+        : flat.grantBlockedByOwnerLimit
+        ? `6306 Tek Hibe Kuralı (No ${flat.grantUsedOnFlatId}'de kullanıldı)`
+        : undefined;
+
     const row: CustomerOfferUnitRow = {
       id: flat.id,
       displayLabel:
         !flat.isContractorShare && !isPlaceholder
           ? `Bölüm #${flat.id} — ${rawName}`
           : `Bölüm #${flat.id}`,
-      floorLabel: formatFloorLabel(origFlat?.floorNumber, flat.flatType),
-      unitTypeLabel: formatUnitTypeLabel(flat.flatType),
+      ownerName: !flat.isContractorShare && !isPlaceholder ? rawName : undefined,
+      floorLabel: formatFloorLabel(origFlat?.floorNumber, flat.flatType, hasBasementAnnex),
+      unitTypeLabel: formatUnitTypeLabel(flat.flatType, hasBasementAnnex),
+      multiFloorLabel,
       grossArea: Math.round(flat.area || 0),
       netArea: Math.round(flat.netArea || (flat.area || 0) * 0.8),
       allocationType,
       allocationBadge,
+      grantStatusLabel,
     };
 
     if (!isContractorShareModel && !flat.isContractorShare) {

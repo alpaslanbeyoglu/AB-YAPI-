@@ -53,11 +53,11 @@ describe('navigation tabs configuration and stage mapping', () => {
   it('resolves sidebar active stage for kurulum, standalone studio tabs, and core tabs', () => {
     expect(resolveSidebarActiveStage('kurulum')).toBe(1);
     expect(resolveSidebarActiveStage('kurulum', 5)).toBe(5);
-    expect(resolveSidebarActiveStage('model')).toBe(4);
-    expect(resolveSidebarActiveStage('sartname')).toBe(5);
-    expect(resolveSidebarActiveStage('maliyet')).toBe(6);
-    expect(resolveSidebarActiveStage('raporlar')).toBe(6);
-    expect(resolveSidebarActiveStage('malikler')).toBe(7);
+    expect(resolveSidebarActiveStage('malikler')).toBe(4);
+    expect(resolveSidebarActiveStage('model')).toBe(5);
+    expect(resolveSidebarActiveStage('sartname')).toBe(6);
+    expect(resolveSidebarActiveStage('maliyet')).toBe(7);
+    expect(resolveSidebarActiveStage('raporlar')).toBe(7);
     expect(resolveSidebarActiveStage('teklif')).toBe(8);
     expect(resolveSidebarActiveStage('sozlesme')).toBe(8);
     expect(resolveSidebarActiveStage('surec')).toBe(9);

@@ -502,6 +502,17 @@ export const COMPANY_PROFILE_STRING_LIMITS = {
   updatedAt: 50,
 } as const;
 
+export const COMPANY_PROFILE_EXTENDED_KEYS = [
+  'authorizedChamber',
+  'authorizedChamber2',
+  'stampUrl',
+  'basePrices',
+  'laborReference',
+  'basePriceExchange',
+  'urbanTransformationSupport',
+  'constructionMaterialPrices',
+] as const;
+
 export const COMPANY_PROFILE_MAP_KEYS = [
   'printOptions',
   'basePrices',
@@ -510,6 +521,8 @@ export const COMPANY_PROFILE_MAP_KEYS = [
   'urbanTransformationSupport',
   'constructionMaterialPrices',
 ] as const;
+
+const COMPANY_PROFILE_EXTENDED_KEY_SET = new Set<string>(COMPANY_PROFILE_EXTENDED_KEYS);
 
 const MEDIA_PROFILE_KEYS = new Set<keyof typeof COMPANY_PROFILE_STRING_LIMITS>([
   'logoBase64',
@@ -614,6 +627,69 @@ export function buildCompanyProfileCloudPayload(
   }
 
   return payload;
+}
+
+/**
+ * Builds the core CompanyProfile payload excluding newer extension keys (basePrices,
+ * constructionMaterialPrices, laborReference, urbanTransformationSupport, etc.)
+ * so legacy rulesets still accept company identity, branding, and print options.
+ */
+export function buildCompanyProfileCoreCloudPayload(
+  profile: CompanyProfile | Record<string, unknown>,
+  options: { includeUpdatedAt?: boolean } = {}
+): Record<string, unknown> {
+  const fullPayload = buildCompanyProfileCloudPayload(profile);
+  const corePayload: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fullPayload)) {
+    if (COMPANY_PROFILE_EXTENDED_KEY_SET.has(key)) continue;
+    if (options.includeUpdatedAt === false && key === 'updatedAt') continue;
+    corePayload[key] = value;
+  }
+  return corePayload;
+}
+
+export function extractCompanyProfileExtensions(
+  profile: CompanyProfile | Record<string, unknown>
+): Record<string, unknown> {
+  const fullPayload = buildCompanyProfileCloudPayload(profile);
+  const extensions: Record<string, unknown> = {};
+  for (const key of COMPANY_PROFILE_EXTENDED_KEYS) {
+    if (key in fullPayload && fullPayload[key] !== undefined) {
+      extensions[key] = fullPayload[key];
+    }
+  }
+  if (typeof fullPayload.updatedAt === 'string' && fullPayload.updatedAt) {
+    extensions.updatedAt = fullPayload.updatedAt;
+  }
+  return extensions;
+}
+
+export function mergeCompanyProfileWithExtensions(
+  profile: CompanyProfile,
+  extensions?: Record<string, unknown> | null
+): CompanyProfile {
+  if (!extensions || typeof extensions !== 'object') {
+    return profile;
+  }
+  const next: Record<string, unknown> = { ...profile };
+  const extUpdatedAt =
+    typeof extensions.updatedAt === 'string' ? extensions.updatedAt : undefined;
+  const profileUpdatedAt =
+    typeof profile.updatedAt === 'string' ? profile.updatedAt : undefined;
+  const extMs = parseTimestampMs(extUpdatedAt);
+  const profileMs = parseTimestampMs(profileUpdatedAt);
+
+  for (const key of COMPANY_PROFILE_EXTENDED_KEYS) {
+    if (key in extensions && extensions[key] !== undefined) {
+      if (next[key] === undefined || extMs >= profileMs) {
+        next[key] = extensions[key];
+      }
+    }
+  }
+  if (extUpdatedAt && (!profileUpdatedAt || extMs > profileMs)) {
+    next.updatedAt = extUpdatedAt;
+  }
+  return next as unknown as CompanyProfile;
 }
 
 export interface CompanyProfileCloudValidationResult {

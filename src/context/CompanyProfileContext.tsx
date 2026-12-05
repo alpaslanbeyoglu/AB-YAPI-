@@ -194,8 +194,16 @@ export const CompanyProfileProvider: React.FC<{ children: React.ReactNode }> = (
           }
           try {
             await saveCompanyProfileToCloud(localProf);
+            if (!cancelled) {
+              setCloudSyncWarning(null);
+            }
           } catch (uploadErr) {
             console.warn('Yerel firma profili buluta aktarılamadı:', localProf.companyName, uploadErr);
+            setCloudSyncWarning(
+              uploadErr instanceof Error
+                ? `Firma profili yerel olarak kaydedildi ancak buluta aktarılamadı: ${uploadErr.message}`
+                : 'Firma profili yerel olarak kaydedildi ancak buluta aktarılamadı.'
+            );
           }
         }
       } catch (err) {

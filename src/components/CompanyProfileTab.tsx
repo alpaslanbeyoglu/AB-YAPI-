@@ -22,11 +22,9 @@ import {
   Plus,
   AlertCircle,
   AlertTriangle,
-  HardHat,
   ArrowRight,
   Settings2,
   Search,
-  Archive,
   ChevronRight,
   FolderOpen,
   SlidersHorizontal,
@@ -117,7 +115,6 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
   onNavigateToNewWorkOrder,
   onContinueActiveProject,
   onNavigateToArchive,
-  onNavigateToPortfolio,
   onSelectProject,
   params,
   results,
@@ -620,7 +617,7 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
             aria-label="Ana İşlemler"
             className={`${surfaceCard} border rounded-xl p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-5`}
           >
-            {/* Primary Actions */}
+            {/* Primary Action */}
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               {onNavigateToNewWorkOrder && (
                 <button
@@ -630,15 +627,6 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                   <span>Yeni Proje Oluştur</span>
-                </button>
-              )}
-              {onNavigateToArchive && (
-                <button
-                  type="button"
-                  onClick={onNavigateToArchive}
-                  className={`min-h-10 rounded-lg border px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${secondaryBtn} ${focusRing}`}
-                >
-                  Proje Arşivi
                 </button>
               )}
             </div>
@@ -1216,48 +1204,6 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
               )}
             </aside>
           </div>
-
-          {/* 5. ALT BÖLÜM: ARŞİV VE GEÇMİŞ İŞLEMLER */}
-          <footer className={`pt-4 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${borderHairline}`}>
-            <div className={`flex items-center flex-wrap gap-x-3 gap-y-1 ${textMuted}`}>
-              <span className={`font-medium ${textSecondary}`}>Arşiv ve Portföy</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">
-                {companyMetrics.totalProjects} kayıtlı proje
-              </span>
-              {companyMetrics.archivedCount > 0 && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums">
-                    {companyMetrics.archivedCount} arşivlenmiş
-                  </span>
-                </>
-              )}
-            </div>
-
-            <div className="flex items-center flex-wrap gap-2">
-              {onNavigateToArchive && (
-                <button
-                  type="button"
-                  onClick={onNavigateToArchive}
-                  className={`inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 text-xs font-semibold border rounded-lg transition-colors cursor-pointer ${secondaryBtn} ${focusRing}`}
-                >
-                  <Archive className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                  <span>Proje Arşivi & Yedekleme</span>
-                </button>
-              )}
-              {onNavigateToPortfolio && (
-                <button
-                  type="button"
-                  onClick={onNavigateToPortfolio}
-                  className={`inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 text-xs font-semibold border rounded-lg transition-colors cursor-pointer ${secondaryBtn} ${focusRing}`}
-                >
-                  <HardHat className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                  <span>Referans Tamamlanan Projeler</span>
-                </button>
-              )}
-            </div>
-          </footer>
         </div>
       )}
 
@@ -1266,38 +1212,28 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
          ======================================================== */}
       {activeView === 'profile' && (
       <div className="space-y-6">
-      {/* HEADER & ACTIONS */}
-      <div className={`flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b ${borderHairline}`}>
-        <div className="flex items-center gap-3">
-          <div className={`p-3 border rounded-xl ${
-            isDark ? 'bg-indigo-950/60 border-indigo-800 text-indigo-400' : 'bg-indigo-50 border-indigo-100 text-indigo-600'
-          }`}>
-            <Building className="w-7 h-7" aria-hidden="true" />
-          </div>
-          <div>
-            <h2 className={`text-xl font-black tracking-tight ${textPrimary}`}>Firma & Yetkili Profili</h2>
-            <p className={`text-xs ${textMuted}`}>
-              Yazdırma, resmî teklif, sözleşme ve keşif raporlarında yer alacak kurumsal kimlik ve imza yetkilileri.
-            </p>
-          </div>
-        </div>
+      {/* PROFILE ACTION TOOLBAR (Single header comes from top bar above) */}
+      <div className={`${surfaceCard} border rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+        <p className={`text-xs leading-relaxed ${textMuted}`}>
+          Teklif, sözleşme, teknik şartname ve PDF çıktılarında yer alacak kurumsal kimlik ve imza yetkililerini yönetin.
+        </p>
 
-        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
           <button
             type="button"
             onClick={handleExportJson}
             title="Yedekle / JSON İndir"
-            className={`min-h-9 flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border rounded-lg transition cursor-pointer ${secondaryBtn} ${focusRing}`}
+            className={`min-h-9 flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border rounded-lg transition cursor-pointer ${secondaryBtn} ${focusRing}`}
           >
-            <Download className="w-4 h-4" aria-hidden="true" /> JSON İndir
+            <Download className="w-3.5 h-3.5" aria-hidden="true" /> JSON İndir
           </button>
           <button
             type="button"
             onClick={() => jsonImportRef.current?.click()}
             title="Geri Yükle / JSON Yükle"
-            className={`min-h-9 flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border rounded-lg transition cursor-pointer ${secondaryBtn} ${focusRing}`}
+            className={`min-h-9 flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border rounded-lg transition cursor-pointer ${secondaryBtn} ${focusRing}`}
           >
-            <UploadCloud className="w-4 h-4" aria-hidden="true" /> İçe Aktar
+            <UploadCloud className="w-3.5 h-3.5" aria-hidden="true" /> İçe Aktar
           </button>
           <input
             type="file"
@@ -1310,20 +1246,20 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
             type="button"
             onClick={() => setConfirmAction({ type: 'reset' })}
             title="Varsayılanlara Sıfırla"
-            className={`min-h-9 flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border rounded-lg transition cursor-pointer ${focusRing} ${
+            className={`min-h-9 flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border rounded-lg transition cursor-pointer ${focusRing} ${
               isDark
                 ? 'text-rose-300 bg-rose-950/50 border-rose-800 hover:bg-rose-900/50'
                 : 'text-rose-700 bg-rose-50 border-rose-200 hover:bg-rose-100'
             }`}
           >
-            <RotateCcw className="w-4 h-4" aria-hidden="true" /> Sıfırla
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" /> Sıfırla
           </button>
           <button
             type="button"
             onClick={handleSave}
-            className={`min-h-9 flex items-center gap-2 px-5 py-2 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm transition cursor-pointer ${focusRing}`}
+            className={`min-h-9 flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition cursor-pointer ${focusRing}`}
           >
-            <Save className="w-4 h-4" aria-hidden="true" /> Kaydet
+            <Save className="w-3.5 h-3.5" aria-hidden="true" /> Kaydet
           </button>
         </div>
       </div>
@@ -1360,16 +1296,30 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
       )}
 
       {validationError && (
-        <div role="alert" className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-3 text-rose-800 text-sm font-medium">
-          <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+        <div
+          role="alert"
+          className={`p-4 border rounded-xl flex items-start gap-3 text-sm font-medium ${
+            isDark
+              ? 'bg-rose-950/50 border-rose-800 text-rose-200'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <AlertCircle className={`w-5 h-5 shrink-0 mt-0.5 ${isDark ? 'text-rose-400' : 'text-rose-600'}`} aria-hidden="true" />
           <span>{validationError}</span>
         </div>
       )}
 
       {(cloudSyncWarning || mediaWarning) && (
-        <div role="status" className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-start justify-between gap-3 text-amber-900 text-sm font-medium">
+        <div
+          role="status"
+          className={`p-4 border rounded-xl flex items-start justify-between gap-3 text-sm font-medium ${
+            isDark
+              ? 'bg-amber-950/50 border-amber-800 text-amber-200'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
           <div className="flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+            <AlertCircle className={`w-5 h-5 shrink-0 mt-0.5 ${isDark ? 'text-amber-400' : 'text-amber-600'}`} aria-hidden="true" />
             <span>{mediaWarning || cloudSyncWarning}</span>
           </div>
           <button
@@ -1378,7 +1328,9 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
               setMediaWarning(null);
               clearCloudSyncWarning();
             }}
-            className={`min-h-8 px-2 text-xs font-bold text-amber-700 hover:text-amber-900 shrink-0 rounded cursor-pointer ${focusRing}`}
+            className={`min-h-8 px-2 text-xs font-bold shrink-0 rounded cursor-pointer ${focusRing} ${
+              isDark ? 'text-amber-300 hover:text-amber-100' : 'text-amber-700 hover:text-amber-900'
+            }`}
           >
             Kapat
           </button>
@@ -1386,8 +1338,15 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
       )}
 
       {saveSuccess && (
-        <div role="status" className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-3 text-emerald-800 text-sm font-medium">
-          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" aria-hidden="true" />
+        <div
+          role="status"
+          className={`p-4 border rounded-xl flex items-center gap-3 text-sm font-medium ${
+            isDark
+              ? 'bg-emerald-950/50 border-emerald-800 text-emerald-200'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          <CheckCircle2 className={`w-5 h-5 shrink-0 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} aria-hidden="true" />
           <span>Firma ve yetkili bilgileri başarıyla kaydedildi. Tüm teklif, rapor ve sözleşmeler otomatik güncellendi.</span>
         </div>
       )}
@@ -1618,39 +1577,17 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
       {/* 2-COLUMN GRID */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* LEFT 2 COLS: FORMS */}
-        <div className="lg:col-span-2 space-y-8">
+        <div className="lg:col-span-2 space-y-6">
           {/* 1. SECTION: RESMİ FİRMA BİLGİLERİ */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-3 border-b border-slate-100 gap-3">
-              <div className="flex items-center gap-2.5">
-                <Building className="w-5 h-5 text-indigo-600" />
-                <h2 className="text-base font-bold text-slate-900">1. Resmî Ticari & Kurumsal Bilgiler</h2>
-              </div>
-              <div className="flex items-center gap-2">
-                <label className="flex items-center gap-1.5 cursor-pointer bg-slate-100 px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={formData.printOptions?.showLegalName !== false}
-                    onChange={() => handlePrintOptionToggle('showLegalName')}
-                    className="w-3.5 h-3.5 text-indigo-600 rounded border-slate-300"
-                  />
-                  Unvan Göster
-                </label>
-                <label className="flex items-center gap-1.5 cursor-pointer bg-slate-100 px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={formData.printOptions?.showTaxInfo !== false}
-                    onChange={() => handlePrintOptionToggle('showTaxInfo')}
-                    className="w-3.5 h-3.5 text-indigo-600 rounded border-slate-300"
-                  />
-                  Vergi Bilgisi
-                </label>
-              </div>
+          <div className={`${surfaceCard} border rounded-2xl p-6 space-y-5`}>
+            <div className={`flex items-center gap-2.5 pb-3 border-b ${borderHairline}`}>
+              <Building className="w-5 h-5 text-indigo-500" aria-hidden="true" />
+              <h2 className={`text-base font-bold ${textPrimary}`}>1. Resmî Ticari & Kurumsal Bilgiler</h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Tam Ticari Ünvan (Resmî Şirket Adı) *
                 </label>
                 <input
@@ -1660,14 +1597,14 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.legalName || ''}
                   onChange={handleInputChange}
                   placeholder="Örn: AB YAPI MÜTEAHHİTLİK VE MÜHENDİSLİK TİC. LTD. ŞTİ."
-                  className={`w-full px-3.5 py-2.5 bg-slate-50 border rounded-lg text-sm text-slate-900 font-medium focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition ${
-                    validationError && !(formData.legalName || '').trim() ? 'border-rose-400 bg-rose-50/40' : 'border-slate-300'
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface} ${
+                    validationError && !(formData.legalName || '').trim() ? 'border-rose-400' : ''
                   }`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Kısa Firma Adı (Marka) *
                 </label>
                 <input
@@ -1677,14 +1614,14 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.companyName || ''}
                   onChange={handleInputChange}
                   placeholder="Örn: AB YAPI"
-                  className={`w-full px-3.5 py-2.5 bg-slate-50 border rounded-lg text-sm text-slate-900 font-semibold focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition ${
-                    validationError && !(formData.companyName || '').trim() ? 'border-rose-400 bg-rose-50/40' : 'border-slate-300'
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface} ${
+                    validationError && !(formData.companyName || '').trim() ? 'border-rose-400' : ''
                   }`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Slogan / Motto
                 </label>
                 <input
@@ -1693,12 +1630,12 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.slogan || ''}
                   onChange={handleInputChange}
                   placeholder="Örn: Depreme Dayanıklı, Güvenli ve Modern Yaşam Alanları"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Faaliyet Tanımı / Alt Başlık
                 </label>
                 <input
@@ -1707,12 +1644,12 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.tagline || ''}
                   onChange={handleInputChange}
                   placeholder="Örn: Kentsel Dönüşüm, Statik Projelendirme ve Kat Karşılığı İnşaat Taahhüt"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Vergi Dairesi
                 </label>
                 <input
@@ -1721,12 +1658,12 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.taxOffice || ''}
                   onChange={handleInputChange}
                   placeholder="Örn: Fatih Vergi Dairesi"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Vergi Numarası
                 </label>
                 <input
@@ -1735,12 +1672,12 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.taxNumber || ''}
                   onChange={handleInputChange}
                   placeholder="Örn: 0010523491"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-mono text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Ticaret Sicil No
                 </label>
                 <input
@@ -1749,12 +1686,12 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.tradeRegistryNo || ''}
                   onChange={handleInputChange}
                   placeholder="Örn: İTO-412580"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-mono text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   MERSİS Numarası
                 </label>
                 <input
@@ -1763,12 +1700,12 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.mersisNo || ''}
                   onChange={handleInputChange}
                   placeholder="Örn: 0001052349100012"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-mono text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Müteahhitlik Yetki Belge No (YAMBİS)
                 </label>
                 <input
@@ -1777,12 +1714,12 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.contractorLicenceNo || ''}
                   onChange={handleInputChange}
                   placeholder="Örn: YAMBİS: 0034125890"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Oda Sicil / Kayıt No
                 </label>
                 <input
@@ -1791,33 +1728,22 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.chamberNo || ''}
                   onChange={handleInputChange}
                   placeholder="Örn: İTO Sicil No: 412580"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                 />
               </div>
             </div>
           </div>
 
           {/* 2. SECTION: 1. YETKİLİ KİŞİ VE ÜNVANLARI */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-3 border-b border-slate-100 gap-3">
-              <div className="flex items-center gap-2.5">
-                <UserCheck className="w-5 h-5 text-indigo-600" />
-                <h2 className="text-base font-bold text-slate-900">2. Birinci Yetkili & İmza Sahibi (Teklif / Sözleşme)</h2>
-              </div>
-              <label className="flex items-center gap-2 cursor-pointer bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-200 text-indigo-800 text-xs font-bold">
-                <input
-                  type="checkbox"
-                  checked={formData.printOptions?.showFirstAuthorized !== false}
-                  onChange={() => handlePrintOptionToggle('showFirstAuthorized')}
-                  className="w-4 h-4 text-indigo-600 rounded border-slate-300"
-                />
-                Çıktılarda Göster
-              </label>
+          <div className={`${surfaceCard} border rounded-2xl p-6 space-y-5`}>
+            <div className={`flex items-center gap-2.5 pb-3 border-b ${borderHairline}`}>
+              <UserCheck className="w-5 h-5 text-indigo-500" aria-hidden="true" />
+              <h2 className={`text-base font-bold ${textPrimary}`}>2. Birinci Yetkili & İmza Sahibi (Teklif / Sözleşme)</h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Yetkili Adı Soyadı *
                 </label>
                 <input
@@ -1826,12 +1752,12 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.authorizedPerson || ''}
                   onChange={handleInputChange}
                   placeholder="Örn: Müh. Alpaslan Beyoğlu"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Oda / Meslek Sicil No
                 </label>
                 <input
@@ -1840,12 +1766,12 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.authorizedChamberNo || ''}
                   onChange={handleInputChange}
                   placeholder="Örn: İMO-74120"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                 />
               </div>
 
               <div className="sm:col-span-2 space-y-2">
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                <label className={`block text-xs font-semibold ${textSecondary}`}>
                   Yetkili Ünvanı *
                 </label>
                 <input
@@ -1854,20 +1780,22 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.authorizedTitle || ''}
                   onChange={handleInputChange}
                   placeholder="Örn: Genel Müdür / İnşaat Mühendisi"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 font-semibold focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                 />
 
                 {/* Quick Title Presets */}
                 <div className="flex flex-wrap gap-1.5 pt-1">
-                  <span className="text-[11px] text-slate-500 font-medium self-center mr-1">Hızlı Seç:</span>
+                  <span className={`text-[11px] font-medium self-center mr-1 ${textMuted}`}>Hızlı Seç:</span>
                   {AUTHORIZED_TITLE_PRESETS.map((preset) => (
                     <button
                       key={preset}
                       type="button"
                       onClick={() => setFormData((prev) => ({ ...prev, authorizedTitle: preset }))}
-                      className={`text-[11px] px-2.5 py-1 rounded-md border font-medium transition ${
+                      className={`text-[11px] px-2.5 py-1 rounded-md border font-medium transition cursor-pointer ${focusRing} ${
                         formData.authorizedTitle === preset
-                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : isDark
+                          ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
                           : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
                       }`}
                     >
@@ -1880,26 +1808,15 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
           </div>
 
           {/* 3. SECTION: 2. YETKİLİ / ŞANTİYE ŞEFİ */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-3 border-b border-slate-100 gap-3">
-              <div className="flex items-center gap-2.5">
-                <Users className="w-5 h-5 text-emerald-600" />
-                <h2 className="text-base font-bold text-slate-900">3. İkinci Yetkili / Şantiye Şefi / Teknik Sorumlu (Opsiyonel)</h2>
-              </div>
-              <label className="flex items-center gap-2 cursor-pointer bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200 text-emerald-800 text-xs font-bold">
-                <input
-                  type="checkbox"
-                  checked={formData.printOptions?.showSecondAuthorized !== false}
-                  onChange={() => handlePrintOptionToggle('showSecondAuthorized')}
-                  className="w-4 h-4 text-emerald-600 rounded border-slate-300"
-                />
-                Çıktılarda Göster
-              </label>
+          <div className={`${surfaceCard} border rounded-2xl p-6 space-y-5`}>
+            <div className={`flex items-center gap-2.5 pb-3 border-b ${borderHairline}`}>
+              <Users className="w-5 h-5 text-emerald-500" aria-hidden="true" />
+              <h2 className={`text-base font-bold ${textPrimary}`}>3. İkinci Yetkili / Şantiye Şefi (Opsiyonel)</h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   2. Yetkili Adı Soyadı
                 </label>
                 <input
@@ -1908,12 +1825,12 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.authorizedPerson2 || ''}
                   onChange={handleInputChange}
                   placeholder="Örn: Yetkili / Şantiye Sorumlusu (İsteğe Bağlı)"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition"
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition ${inputSurface}`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Oda / Meslek Sicil No
                 </label>
                 <input
@@ -1922,12 +1839,12 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.authorizedChamberNo2 || ''}
                   onChange={handleInputChange}
                   placeholder="Örn: MO-55210"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition"
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition ${inputSurface}`}
                 />
               </div>
 
               <div className="sm:col-span-2 space-y-2">
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                <label className={`block text-xs font-semibold ${textSecondary}`}>
                   2. Yetkili Ünvanı
                 </label>
                 <input
@@ -1936,20 +1853,22 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.authorizedTitle2 || ''}
                   onChange={handleInputChange}
                   placeholder="Örn: Şantiye Sorumlusu / Yetkili"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 font-semibold focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition"
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition ${inputSurface}`}
                 />
 
                 {/* Quick Title Presets */}
                 <div className="flex flex-wrap gap-1.5 pt-1">
-                  <span className="text-[11px] text-slate-500 font-medium self-center mr-1">Hızlı Seç:</span>
+                  <span className={`text-[11px] font-medium self-center mr-1 ${textMuted}`}>Hızlı Seç:</span>
                   {SECOND_TITLE_PRESETS.map((preset) => (
                     <button
                       key={preset}
                       type="button"
                       onClick={() => setFormData((prev) => ({ ...prev, authorizedTitle2: preset }))}
-                      className={`text-[11px] px-2.5 py-1 rounded-md border font-medium transition ${
+                      className={`text-[11px] px-2.5 py-1 rounded-md border font-medium transition cursor-pointer ${focusRing} ${
                         formData.authorizedTitle2 === preset
-                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : isDark
+                          ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
                           : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
                       }`}
                     >
@@ -1962,83 +1881,83 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
           </div>
 
           {/* 4. SECTION: İLETİŞİM & BANKA */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
-            <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
-              <CreditCard className="w-5 h-5 text-indigo-600" />
-              <h2 className="text-base font-bold text-slate-900">4. İletişim, Adres ve Resmî Banka Hesabı</h2>
+          <div className={`${surfaceCard} border rounded-2xl p-6 space-y-5`}>
+            <div className={`flex items-center gap-2.5 pb-3 border-b ${borderHairline}`}>
+              <CreditCard className="w-5 h-5 text-indigo-500" aria-hidden="true" />
+              <h2 className={`text-base font-bold ${textPrimary}`}>4. İletişim, Adres ve Resmî Banka Hesabı</h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Telefon Numarası
                 </label>
                 <div className="relative">
-                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-3" aria-hidden="true" />
                   <input
                     type="text"
                     name="phone"
                     value={formData.phone || ''}
                     onChange={handleInputChange}
                     placeholder="+90 (212) 585 10 20"
-                    className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                    className={`w-full pl-9 pr-3.5 py-2.5 border rounded-lg text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Kurumsal E-posta
                 </label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" aria-hidden="true" />
                   <input
                     type="email"
                     name="email"
                     value={formData.email || ''}
                     onChange={handleInputChange}
                     placeholder="info@abyapi.com.tr"
-                    className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                    className={`w-full pl-9 pr-3.5 py-2.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                   />
                 </div>
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Web Sitesi
                 </label>
                 <div className="relative">
-                  <Globe className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                  <Globe className="w-4 h-4 text-slate-400 absolute left-3 top-3" aria-hidden="true" />
                   <input
                     type="text"
                     name="website"
                     value={formData.website || ''}
                     onChange={handleInputChange}
                     placeholder="https://ab-yapi.com.tr/"
-                    className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                    className={`w-full pl-9 pr-3.5 py-2.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                   />
                 </div>
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Resmî Tebligat & Ofis Adresi
                 </label>
                 <div className="relative">
-                  <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                  <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-3" aria-hidden="true" />
                   <textarea
                     rows={2}
                     name="address"
                     value={formData.address || ''}
                     onChange={handleInputChange}
                     placeholder="Kocamustafapaşa Mah. Orgeneral Abdurrahman Nafiz Gürman Cad. No:42 Fatih / İSTANBUL"
-                    className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                    className={`w-full pl-9 pr-3.5 py-2.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   Banka Adı & Şubesi
                 </label>
                 <input
@@ -2047,12 +1966,12 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.bankName || ''}
                   onChange={handleInputChange}
                   placeholder="T.C. Ziraat Bankası A.Ş. (Fatih Şubesi)"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                <label className={`block text-xs font-semibold mb-1.5 ${textSecondary}`}>
                   IBAN Numarası
                 </label>
                 <input
@@ -2061,27 +1980,27 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   value={formData.iban || ''}
                   onChange={handleInputChange}
                   placeholder="TR42 0001 0002 1234 5678 9050 01"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-mono text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition ${inputSurface}`}
                 />
               </div>
             </div>
           </div>
 
           {/* 5. SECTION: ÇIKTILARDA GÖRÜNECEK BİLGİ TERCİHLERİ */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div className={`${surfaceCard} border rounded-2xl p-6 space-y-5`}>
+            <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${borderHairline}`}>
               <div className="flex items-center gap-2.5">
-                <FileText className="w-5 h-5 text-indigo-600" />
-                <h2 className="text-base font-bold text-slate-900">5. Çıktılarda Görünecek Bilgi Tercihleri</h2>
+                <FileText className="w-5 h-5 text-indigo-500" aria-hidden="true" />
+                <h2 className={`text-base font-bold ${textPrimary}`}>5. Çıktılarda Görünecek Firma Bilgileri</h2>
               </div>
-              <span className="text-xs text-slate-500 font-medium">Teklif ve sözleşme çıktıları için alan seçimi</span>
+              <span className={`text-xs font-medium ${textMuted}`}>Teklif ve sözleşme çıktıları için</span>
             </div>
 
-            <p className="text-xs text-slate-600">
-              Aşağıdaki anahtarları kullanarak resmî teklif, hakediş raporu ve sözleşme çıktılarında hangi firma bilgilerinin ve yetkililerin yer alacağını özelleştirebilirsiniz.
+            <p className={`text-xs ${textMuted}`}>
+              Resmî teklif, şartname ve sözleşme çıktılarında hangi kurumsal kimlik ve yetkili bilgilerinin görüneceğini tek noktadan belirleyin.
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {[
                 { key: 'showLogo', label: 'Kurumsal Logo' },
                 { key: 'showLegalName', label: 'Resmi Unvan' },
@@ -2102,17 +2021,19 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                 { key: 'showWebsite', label: 'Web Sitesi' },
                 { key: 'showAddress', label: 'İş Adresi' },
                 { key: 'showBankInfo', label: 'Banka & IBAN Bilgileri' },
-                { key: 'showFloorAndFacade', label: 'Kat ve Cephe Bilgisi' },
-                { key: 'showLandShareAndSerefiye', label: 'Arsa Payı & Şerefiye' },
               ].map((item) => {
-                const isChecked = (formData.printOptions?.[item.key as keyof CompanyProfilePrintOptions] !== false);
+                const isChecked = formData.printOptions?.[item.key as keyof CompanyProfilePrintOptions] !== false;
                 return (
                   <label
                     key={item.key}
                     className={`flex items-center justify-between p-3 rounded-xl border transition cursor-pointer ${
                       isChecked
-                        ? 'bg-indigo-50/50 border-indigo-200 text-slate-900'
-                        : 'bg-slate-50 border-slate-200 text-slate-400 opacity-75'
+                        ? isDark
+                          ? 'bg-indigo-950/40 border-indigo-700 text-slate-100'
+                          : 'bg-indigo-50/50 border-indigo-200 text-slate-900'
+                        : isDark
+                        ? 'bg-slate-950/50 border-slate-800 text-slate-400'
+                        : 'bg-slate-50 border-slate-200 text-slate-500'
                     }`}
                   >
                     <span className="text-xs font-semibold">{item.label}</span>
@@ -2132,15 +2053,17 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
         {/* RIGHT 1 COL: LOGO, STAMP & LIVE SIGNATURE PREVIEW */}
         <div className="space-y-6">
           {/* LOGO CARD */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <span className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Award className="w-4 h-4 text-indigo-600" aria-hidden="true" /> Kurumsal Logo
+          <div className={`${surfaceCard} border rounded-2xl p-6 space-y-4`}>
+            <div className={`flex items-center justify-between pb-2 border-b ${borderHairline}`}>
+              <span className={`text-sm font-bold flex items-center gap-2 ${textPrimary}`}>
+                <Award className="w-4 h-4 text-indigo-500" aria-hidden="true" /> Kurumsal Logo
               </span>
-              <span className="text-[11px] text-slate-500 font-medium">PNG / JPG</span>
+              <span className={`text-[11px] font-medium ${textMuted}`}>PNG / JPG</span>
             </div>
 
-            <div className="w-full h-36 border-2 border-dashed border-slate-300 rounded-xl flex items-center justify-center overflow-hidden bg-slate-50 relative group">
+            <div className={`w-full h-36 border-2 border-dashed rounded-xl flex items-center justify-center overflow-hidden relative group ${
+              isDark ? 'border-slate-700 bg-slate-950' : 'border-slate-300 bg-slate-50'
+            }`}>
               {formData.logoBase64 ? (
                 <img
                   src={formData.logoBase64}
@@ -2148,23 +2071,23 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   className="max-w-full max-h-full object-contain p-2"
                 />
               ) : (
-                <div className="text-center p-4 text-slate-400 space-y-1">
+                <div className={`text-center p-4 space-y-1 ${textMuted}`}>
                   <Building className="w-8 h-8 mx-auto stroke-1" aria-hidden="true" />
                   <p className="text-xs font-medium">Logo Yüklenmedi</p>
-                  <p className="text-[11px] text-slate-400">Teklif, sözleşme, şartname ve başlıklarda kurumsal monogram gösterilir</p>
+                  <p className="text-[11px]">Teklif, sözleşme ve başlıklarda monogram gösterilir</p>
                 </div>
               )}
             </div>
-
-            <p className="text-xs text-slate-600 leading-relaxed">
-              <strong className="text-slate-800">Tek Merkezden Yönetim:</strong> Yüklediğiniz logo; üst başlık, mobil ekran, teklif, sözleşme, şartname, şantiye takip ve PDF çıktılarının tamamında otomatik olarak kullanılır.
-            </p>
 
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => logoInputRef.current?.click()}
-                className={`flex-1 min-h-9 flex items-center justify-center gap-1.5 px-3 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg text-xs font-bold transition cursor-pointer ${focusRing}`}
+                className={`flex-1 min-h-9 flex items-center justify-center gap-1.5 px-3 py-2 border rounded-lg text-xs font-bold transition cursor-pointer ${focusRing} ${
+                  isDark
+                    ? 'bg-indigo-950/60 text-indigo-300 hover:bg-indigo-900/60 border-indigo-800'
+                    : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border-indigo-200'
+                }`}
               >
                 <Upload className="w-3.5 h-3.5" aria-hidden="true" /> Logo Yükle / Değiştir
               </button>
@@ -2176,7 +2099,11 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                     removeLogo();
                     setFormData((prev) => ({ ...prev, logoBase64: '' }));
                   }}
-                  className={`min-h-9 min-w-9 inline-flex items-center justify-center bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200 rounded-lg text-xs transition cursor-pointer ${focusRing}`}
+                  className={`min-h-9 min-w-9 inline-flex items-center justify-center border rounded-lg text-xs transition cursor-pointer ${focusRing} ${
+                    isDark
+                      ? 'bg-rose-950/50 text-rose-300 hover:bg-rose-900/60 border-rose-800'
+                      : 'bg-rose-50 text-rose-600 hover:bg-rose-100 border-rose-200'
+                  }`}
                   title="Logoyu Kaldır"
                 >
                   <Trash2 className="w-4 h-4" aria-hidden="true" />
@@ -2193,15 +2120,17 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
           </div>
 
           {/* STAMP / SIGNATURE CARD */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <span className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Stamp className="w-4 h-4 text-emerald-600" aria-hidden="true" /> Resmî Kaşe & İmza
+          <div className={`${surfaceCard} border rounded-2xl p-6 space-y-4`}>
+            <div className={`flex items-center justify-between pb-2 border-b ${borderHairline}`}>
+              <span className={`text-sm font-bold flex items-center gap-2 ${textPrimary}`}>
+                <Stamp className="w-4 h-4 text-emerald-500" aria-hidden="true" /> Resmî Kaşe & İmza
               </span>
-              <span className="text-[11px] text-slate-500 font-medium">Saydam PNG</span>
+              <span className={`text-[11px] font-medium ${textMuted}`}>Saydam PNG</span>
             </div>
 
-            <div className="w-full h-36 border-2 border-dashed border-slate-300 rounded-xl flex items-center justify-center overflow-hidden bg-slate-50 relative group">
+            <div className={`w-full h-36 border-2 border-dashed rounded-xl flex items-center justify-center overflow-hidden relative group ${
+              isDark ? 'border-slate-700 bg-slate-950' : 'border-slate-300 bg-slate-50'
+            }`}>
               {formData.stampBase64 ? (
                 <img
                   src={formData.stampBase64}
@@ -2209,10 +2138,10 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   className="max-w-full max-h-full object-contain p-2"
                 />
               ) : (
-                <div className="text-center p-4 text-slate-400 space-y-1">
+                <div className={`text-center p-4 space-y-1 ${textMuted}`}>
                   <Stamp className="w-8 h-8 mx-auto stroke-1" aria-hidden="true" />
                   <p className="text-xs font-medium">Kaşe / İmza Yüklenmedi</p>
-                  <p className="text-[11px] text-slate-400">Raporlarda imza çizgisi görünür</p>
+                  <p className="text-[11px]">Raporlarda imza çizgisi görünür</p>
                 </div>
               )}
             </div>
@@ -2221,7 +2150,11 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
               <button
                 type="button"
                 onClick={() => stampInputRef.current?.click()}
-                className={`flex-1 min-h-9 flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-lg text-xs font-bold transition cursor-pointer ${focusRing}`}
+                className={`flex-1 min-h-9 flex items-center justify-center gap-1.5 px-3 py-2 border rounded-lg text-xs font-bold transition cursor-pointer ${focusRing} ${
+                  isDark
+                    ? 'bg-emerald-950/60 text-emerald-300 hover:bg-emerald-900/60 border-emerald-800'
+                    : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-emerald-200'
+                }`}
               >
                 <Upload className="w-3.5 h-3.5" aria-hidden="true" /> Kaşe/İmza Yükle
               </button>
@@ -2233,7 +2166,11 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                     removeStamp();
                     setFormData((prev) => ({ ...prev, stampBase64: '' }));
                   }}
-                  className={`min-h-9 min-w-9 inline-flex items-center justify-center bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200 rounded-lg text-xs transition cursor-pointer ${focusRing}`}
+                  className={`min-h-9 min-w-9 inline-flex items-center justify-center border rounded-lg text-xs transition cursor-pointer ${focusRing} ${
+                    isDark
+                      ? 'bg-rose-950/50 text-rose-300 hover:bg-rose-900/60 border-rose-800'
+                      : 'bg-rose-50 text-rose-600 hover:bg-rose-100 border-rose-200'
+                  }`}
                   title="Kaşeyi Kaldır"
                 >
                   <Trash2 className="w-4 h-4" aria-hidden="true" />
@@ -2250,9 +2187,9 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
           </div>
 
           {/* LIVE SIGNATURE PREVIEW */}
-          <div className="bg-slate-900 text-white rounded-2xl p-5 shadow-sm space-y-4">
+          <div className="bg-slate-900 text-white rounded-2xl p-5 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+              <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-emerald-400" aria-hidden="true" /> Resmî Belge İmza Bloğu
               </span>
               <span className="text-[11px] text-emerald-400 font-semibold">
@@ -2274,7 +2211,7 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
               }`}>
                 {formData.printOptions?.showFirstAuthorized !== false && (
                   <div className={`text-center ${formData.printOptions?.showSecondAuthorized !== false && formData.authorizedPerson2 ? 'border-r border-slate-200 pr-2' : ''}`}>
-                    <p className="text-[10px] text-slate-500 font-bold uppercase">1. İmza / Yetkili</p>
+                    <p className="text-[10px] text-slate-500 font-bold">1. İmza / Yetkili</p>
                     <p className="font-bold text-slate-900 mt-1">{formData.authorizedPerson || 'Yetkili Adı'}</p>
                     <p className="text-[10px] text-indigo-600 font-semibold leading-tight">{formData.authorizedTitle || 'Ünvan'}</p>
                     {formData.printOptions?.showFirstAuthorizedChamber !== false && formData.authorizedChamberNo && (
@@ -2292,7 +2229,7 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
 
                 {formData.printOptions?.showSecondAuthorized !== false && formData.authorizedPerson2 && (
                   <div className="text-center pl-2">
-                    <p className="text-[10px] text-slate-500 font-bold uppercase">2. İmza / Teknik</p>
+                    <p className="text-[10px] text-slate-500 font-bold">2. İmza / Teknik</p>
                     <p className="font-bold text-slate-900 mt-1">{formData.authorizedPerson2}</p>
                     <p className="text-[10px] text-emerald-600 font-semibold leading-tight">{formData.authorizedTitle2 || 'Teknik Ünvan'}</p>
                     {formData.printOptions?.showSecondAuthorizedChamber !== false && formData.authorizedChamberNo2 && (
@@ -2305,20 +2242,6 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                 )}
               </div>
             </div>
-
-            {validationError && (
-              <div role="alert" className="p-3 bg-rose-500/20 border border-rose-400/50 rounded-lg text-[11px] text-rose-100 leading-relaxed">
-                {validationError}
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={handleSave}
-              className={`w-full min-h-10 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-2 shadow-sm cursor-pointer ${focusRing}`}
-            >
-              <Save className="w-4 h-4" aria-hidden="true" /> Tüm Değişiklikleri Kaydet
-            </button>
           </div>
         </div>
       </div>

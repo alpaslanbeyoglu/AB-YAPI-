@@ -447,7 +447,7 @@ export default function App() {
     workbenchNavNonceRef.current += 1;
     const stage6SubView =
       options?.stage6SubView ??
-      (normalized === 6 && isStage6CostFocusField(focusFieldId) ? 'cost' : undefined);
+      ((normalized === 7 || normalized === 6) && isStage6CostFocusField(focusFieldId) ? 'cost' : undefined);
     setRequestedSetupStep(normalized);
     setWorkbenchNavRequest({
       step: normalized,
@@ -467,27 +467,27 @@ export default function App() {
     switch (itemId) {
       case 'taban-alani':
         targetTab = 'kurulum';
-        setupStep = 2;
+        setupStep = 3;
         targetId = 'projectBaseAreaInput';
         break;
       case 'cikmali-taban':
         targetTab = 'kurulum';
-        setupStep = 3;
+        setupStep = 2;
         targetId = 'stage3CantileverCard';
         break;
       case 'kat-bolum':
         targetTab = 'kurulum';
-        setupStep = 3;
+        setupStep = 2;
         targetId = 'minimalFloorCountInput';
         break;
       case 'toplam-insaat':
         targetTab = 'kurulum';
-        setupStep = 3;
+        setupStep = 2;
         targetId = 'minimalFloorCountInput';
         break;
       case 'birim-satis':
         targetTab = 'kurulum';
-        setupStep = 2;
+        setupStep = 3;
         targetId = 'stage2OfferUnitPriceInput';
         break;
       case 'net-maliyet':
@@ -496,12 +496,12 @@ export default function App() {
         break;
       case 'hedef-bedel':
         targetTab = 'kurulum';
-        setupStep = 6;
+        setupStep = 7;
         targetId = 'stage6CostParamsCard';
         break;
       case 'teslim-suresi':
         targetTab = 'kurulum';
-        setupStep = 6;
+        setupStep = 7;
         targetId = 'stage6DurationSelect';
         break;
       default:
@@ -812,7 +812,10 @@ export default function App() {
       newParams.basementPurpose,
       newParams.basementShopCount || 1,
       newParams.basementCount !== undefined ? newParams.basementCount : 1,
-      newParams.basementConfig
+      newParams.basementConfig,
+      newParams.shopLocation,
+      newParams.shopArea,
+      newParams.shopBasementAnnexArea
     );
 
     const sanitizedContractorIds = (newParams.contractorFlatIds || []).filter(

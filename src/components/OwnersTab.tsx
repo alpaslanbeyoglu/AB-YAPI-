@@ -60,11 +60,23 @@ import { IstanbulRealEstateValuationModal } from './IstanbulRealEstateValuationM
 import { ConfirmModal } from './ConfirmModal';
 import { calculateFootprint } from '../utils/footprintUtils';
 import { calculateCantileverDetails } from '../utils/calculatorEngine';
+import {
+  syncLandownersAndDistributeFlats,
+  transferOwnerGrantToFlat,
+  enforceSingleGrantPerOwnerOnFlats,
+  isExplicitlyUnassignedFlat,
+  recalculateCentralLandSharesFromFlats,
+  ensureUnifiedOwnersAndFlatsSync,
+  distributeCentralLandShares,
+  updateCentralFlatLandShare,
+  updateCentralOwnerSharePercent,
+  updateUnifiedOwnerFieldOnFlat,
+} from '../utils/workflowConsistencyUtils';
 
 export const isPlaceholderOwnerName = (name?: string): boolean => {
   const trimmed = (name || '').trim();
   if (!trimmed) return true;
-  return /^(kat\s*maliki|malik|daire|bölüm|hak\s*sahibi)\s*\d*$/i.test(trimmed);
+  return /^(atanmamış|atanmamis|boş|bos|seçilmedi|secilmedi|-)$/i.test(trimmed);
 };
 
 interface OwnersTabProps {
@@ -138,6 +150,35 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     onChangeParams,
   ]);
 
+  // 2. Aşama ile 4. Aşama malik ve merkezi arsa payı kayıtlarını otomatik senkronize tut
+  useEffect(() => {
+    const contractorSet = new Set<number>(params.contractorFlatIds || []);
+    const ownerFlatsList = (params.flats || []).filter(
+      (f) => !f.isContractorShare && !contractorSet.has(f.id)
+    );
+    if (ownerFlatsList.length === 0) return;
+
+    const currentOwners = params.landowners || [];
+    const ownerIds = new Set(currentOwners.map((o) => o.id));
+    const needsOwnerSync =
+      currentOwners.length === 0 ||
+      ownerFlatsList.some(
+        (f) =>
+          !isExplicitlyUnassignedFlat(f, params.contractorFlatIds) &&
+          (!f.ownerId || !ownerIds.has(f.ownerId))
+      );
+
+    if (!needsOwnerSync) return;
+
+    const synced = ensureUnifiedOwnersAndFlatsSync(params);
+    onChangeParams({
+      ...params,
+      flats: synced.flats,
+      landowners: synced.landowners,
+      landownerCount: synced.landownerCount,
+    });
+  }, [params.flats, params.landowners, params.contractorFlatIds]);
+
   // Official Report Modal State
   const [isReportModalOpen, setIsReportModalOpen] = useState<boolean>(false);
   const [reportModalFlatId, setReportModalFlatId] = useState<number | null>(null);
@@ -173,20 +214,17 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   const [sortBy, setSortBy] = useState<SortType>('id_asc');
   const [viewMode, setViewMode] = useState<ViewMode>('table');
 
-  // Sub-tab navigation state ('list' | 'settings')
-  const [activeSubTab, setActiveSubTab] = useState<'list' | 'settings'>('list');
-
-  // States to toggle sections
-  const [isPolicyOpen, setIsPolicyOpen] = useState(true);
-  const [isStagesOpen, setIsStagesOpen] = useState(true);
-  const [isSerefiyeOpen, setIsSerefiyeOpen] = useState(true);
+  // States to toggle sections on the unified single screen
+  const [isPolicyOpen, setIsPolicyOpen] = useState(false);
+  const [isStagesOpen, setIsStagesOpen] = useState(false);
+  const [isSerefiyeOpen, setIsSerefiyeOpen] = useState(false);
   const [isOwnersGridOpen, setIsOwnersGridOpen] = useState(true);
   const [isBulkControlOpen, setIsBulkControlOpen] = useState(false);
   const [financialStabilityNotice, setFinancialStabilityNotice] = useState(true);
 
-  // Stage 7: Landowner Registry & Scenario Panel States
+  // Stage 4: Landowner Registry & Scenario Panel States
   const [isLandownerPanelOpen, setIsLandownerPanelOpen] = useState(true);
-  const [isScenarioPanelOpen, setIsScenarioPanelOpen] = useState(params.projectModel === 'contractorShare');
+  const [isScenarioPanelOpen, setIsScenarioPanelOpen] = useState(false);
   const [editingLandownerId, setEditingLandownerId] = useState<string | null>(null);
   const [isLandownerFormOpen, setIsLandownerFormOpen] = useState(false);
   const [landownerDraft, setLandownerDraft] = useState<LandownerItem>({
@@ -212,12 +250,15 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     });
   };
 
-  // Zemin + bodrum olarak tanımlanan tek ticari bölüm iki kat satırında tutulur;
-  // malik/müteahhit tahsisi iki satıra birlikte uygulanır.
+  // Zemin + bodrum eklentili tek bağımsız bölüm (hasBasementAnnex) artık tek satırda tutulur;
+  // yalnızca eski projelerde ayrı basement_shop satırı varsa eşleştirilir.
   const getConnectedShopUnitIds = (flatId: number): number[] => {
+    const targetFlat = params.flats.find((f) => f.id === flatId);
+    if (targetFlat?.hasBasementAnnex) return [flatId];
     if (params.shopLocation !== 'both' || !params.hasGroundFloorShop) return [flatId];
     const groundShops = params.flats.filter((flat) => flat.flatType === 'shop').sort((a, b) => a.id - b.id);
     const basementShops = params.flats.filter((flat) => flat.flatType === 'basement_shop').sort((a, b) => a.id - b.id);
+    if (basementShops.length === 0) return [flatId];
     const groundIndex = groundShops.findIndex((flat) => flat.id === flatId);
     const basementIndex = basementShops.findIndex((flat) => flat.id === flatId);
     const pairIndex = groundIndex >= 0 ? groundIndex : basementIndex;
@@ -227,25 +268,47 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
 
   const handleFlatChange = (idx: number, fieldOrUpdates: keyof FlatItem | Partial<FlatItem>, val?: any) => {
     const floorCount = Math.max(1, params.floorCount || 1);
-    const activeFlatId = params.flats[idx]?.id;
+    const activeFlat = params.flats[idx];
+    const activeFlatId = activeFlat?.id;
+
+    // 1. Tek tabloda malik adı veya TC düzenlendiğinde ownerId bağını koparmadan doğrudan malik kaydıyla senkron güncelle
+    if (typeof fieldOrUpdates === 'string' && (fieldOrUpdates === 'name' || fieldOrUpdates === 'tc') && activeFlatId !== undefined) {
+      const syncedOwnerEdit = updateUnifiedOwnerFieldOnFlat(
+        params,
+        activeFlatId,
+        fieldOrUpdates,
+        String(val ?? '')
+      );
+      onChangeParams({
+        ...params,
+        flats: syncedOwnerEdit.flats,
+        landowners: syncedOwnerEdit.landowners,
+      });
+      if (onCalculate) onCalculate();
+      return;
+    }
+
+    // 2. Tek tabloda bağımsız bölüm arsa payı (landShareNumerator) değiştirildiğinde malik hisseleriyle merkezi senkronize et
+    if (typeof fieldOrUpdates === 'string' && fieldOrUpdates === 'landShareNumerator' && activeFlatId !== undefined) {
+      const syncedShareEdit = updateCentralFlatLandShare(params, activeFlatId, Number(val) || 0);
+      onChangeParams({
+        ...params,
+        flats: syncedShareEdit.flats,
+        landowners: syncedShareEdit.landowners,
+      });
+      if (onCalculate) onCalculate();
+      return;
+    }
+
     const linkedIds = new Set(activeFlatId === undefined ? [] : getConnectedShopUnitIds(activeFlatId));
     const changedKeys = typeof fieldOrUpdates === 'string' ? [fieldOrUpdates] : Object.keys(fieldOrUpdates);
     const mirrorOwnerIdentity = changedKeys.some((key) => ['ownerId', 'name', 'tc'].includes(key));
-    const updatedFlats = params.flats.map((flat, i) => {
+    const rawUpdatedFlats = params.flats.map((flat, i) => {
       if (i === idx || (mirrorOwnerIdentity && linkedIds.has(flat.id))) {
-        let merged: FlatItem;
-        if (typeof fieldOrUpdates === 'string') {
-          merged = { ...flat, [fieldOrUpdates]: val };
-          if (fieldOrUpdates === 'name' && flat.ownerId) {
-            const linked = (params.landowners || []).find((o) => o.id === flat.ownerId);
-            const expectedName = linked ? (linked.companyName ? `${linked.name} (${linked.companyName})` : linked.name) : '';
-            if (val !== expectedName) {
-              merged.ownerId = undefined;
-            }
-          }
-        } else {
-          merged = { ...flat, ...fieldOrUpdates };
-        }
+        const merged: FlatItem =
+          typeof fieldOrUpdates === 'string'
+            ? { ...flat, [fieldOrUpdates]: val }
+            : { ...flat, ...fieldOrUpdates };
 
         // KURAL 1: Mansart sadece en üst katta olur!
         if (merged.flatType === 'mansard') {
@@ -254,7 +317,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             merged.description = `En Üst Kat (${floorCount}. Kat) Mansart - Ayrı Bağımsız Bölüm`;
           }
         } else if (merged.floorNumber !== undefined && merged.floorNumber < floorCount && flat.flatType === 'mansard') {
-          // Alt kata taşınırsa mimari kural gereği mansart kalamaz, konut olur
           merged.flatType = 'standard';
         }
 
@@ -262,6 +324,9 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       }
       return flat;
     });
+    const updatedFlats = mirrorOwnerIdentity
+      ? enforceSingleGrantPerOwnerOnFlats(rawUpdatedFlats, params.landowners, params.contractorFlatIds)
+      : rawUpdatedFlats;
     onChangeParams({
       ...params,
       flats: updatedFlats,
@@ -339,7 +404,48 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     if (onCalculate) onCalculate();
   };
 
+  const handleTransferGrantToFlat = (flatId: number) => {
+    const patch = transferOwnerGrantToFlat(params, flatId);
+    onChangeParams({
+      ...params,
+      ...patch,
+    });
+    setAllocationNotice(`6306 Kentsel Dönüşüm tek hibe hakkı Bölüm No ${flatId} üzerine taşındı (1 Malik = En Fazla 1 Hibe).`);
+    if (onCalculate) onCalculate();
+  };
+
+  const handleLandownerCountAndDistribute = (nextCount: number, forceRedistribute = false) => {
+    const synced = syncLandownersAndDistributeFlats(
+      {
+        ...params,
+        landownerCount: nextCount,
+      },
+      { forceAutoDistribute: forceRedistribute }
+    );
+    onChangeParams({
+      ...params,
+      landownerCount: synced.landownerCount,
+      ownerDistributionMode: synced.ownerDistributionMode,
+      landowners: synced.landowners,
+      flats: synced.flats,
+    });
+    setAllocationNotice(
+      `Toplam ${nextCount} malik için bağımsız bölümler dağıtıldı ve 6306 tek hibe kuralı (1 Malik = 1 Hibe) uygulandı.`
+    );
+    if (onCalculate) onCalculate();
+  };
+
   const handleToggleFlatGrant = (idx: number, enable: boolean) => {
+    const targetFlat = params.flats[idx];
+    if (enable && targetFlat) {
+      const patch = transferOwnerGrantToFlat(params, targetFlat.id);
+      onChangeParams({
+        ...params,
+        ...patch,
+      });
+      if (onCalculate) onCalculate();
+      return;
+    }
     const updatedFlats = params.flats.map((flat, i) => {
       if (i === idx) {
         return {
@@ -437,31 +543,23 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     if (onCalculate) onCalculate();
   };
 
-  // Auto-Presets for Land Shares (Arsa Payı KMK)
+  // Auto-Presets for Land Shares (Merkezi Arsa Payı Motoru: Hem Daire Pay/Payda hem Malik Hisse % senkron güncellenir)
   const handleApplyAutoLandShare = (mode: 'proportional' | 'equal') => {
-    const denominator = params.totalLandShareDenominator || 1000;
-    const totalFlatsArea = params.flats.reduce((sum, f) => sum + (f.area || 0), 0) || 1;
-    const flatCount = Math.max(1, params.flats.length);
-
-    const updatedFlats = params.flats.map((flat) => {
-      let numerator = 0;
-      if (mode === 'proportional') {
-        numerator = Math.round(((flat.area || 0) / totalFlatsArea) * denominator);
-      } else {
-        numerator = Math.round(denominator / flatCount);
-      }
-      return {
-        ...flat,
-        landShareNumerator: numerator,
-        landShareDenominator: denominator,
-      };
-    });
-
+    const distributed = distributeCentralLandShares(
+      params,
+      mode === 'proportional' ? 'm2' : 'equal'
+    );
     onChangeParams({
       ...params,
       enableLandShareBalancing: true,
-      flats: updatedFlats,
+      flats: distributed.flats,
+      landowners: distributed.landowners,
     });
+    setAllocationNotice(
+      mode === 'proportional'
+        ? 'Malik ve bağımsız bölüm arsa payları tek merkezden m² alanına orantılı olarak dağıtıldı.'
+        : 'Malik ve bağımsız bölüm arsa payları tek merkezden malikler arası eşit hisse olarak dağıtıldı.'
+    );
     if (onCalculate) onCalculate();
   };
 
@@ -548,7 +646,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     const ids = targetIds || selectedFlatIds;
     const isTargetAll = !targetIds && selectedFlatIds.size === 0;
 
-    const updatedFlats = params.flats.map((flat) => {
+    const rawUpdatedFlats = params.flats.map((flat) => {
       const isContractor = params.contractorFlatIds?.includes(flat.id) || flat.isContractorShare;
       if (isContractor) return flat;
       if (isTargetAll || ids.has(flat.id)) {
@@ -560,6 +658,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       }
       return flat;
     });
+    const updatedFlats = enforceSingleGrantPerOwnerOnFlats(
+      rawUpdatedFlats,
+      params.landowners,
+      params.contractorFlatIds
+    );
 
     onChangeParams({ ...params, flats: updatedFlats });
     if (onCalculate) onCalculate();
@@ -628,7 +731,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   };
 
   const handleToggleAllGrant = (enable: boolean) => {
-    const updatedFlats = params.flats.map((flat) => {
+    const rawUpdatedFlats = params.flats.map((flat) => {
       const isContractor = params.contractorFlatIds?.includes(flat.id) || flat.isContractorShare;
       return {
         ...flat,
@@ -636,6 +739,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         useTransformationCredit: isContractor ? false : (enable || !!flat.useCredit),
       };
     });
+    const updatedFlats = enforceSingleGrantPerOwnerOnFlats(
+      rawUpdatedFlats,
+      params.landowners,
+      params.contractorFlatIds
+    );
     onChangeParams({
       ...params,
       flats: updatedFlats,
@@ -662,7 +770,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
 
   // Konut (Daire) Özel Toggle'ları
   const handleToggleFlatsGrant = (enable: boolean) => {
-    const updatedFlats = params.flats.map((flat) => {
+    const rawUpdatedFlats = params.flats.map((flat) => {
       const isContractor = params.contractorFlatIds?.includes(flat.id) || flat.isContractorShare;
       if (flat.flatType === 'shop' || flat.flatType === 'basement_shop' || isContractor) return flat;
       return {
@@ -671,6 +779,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         useTransformationCredit: enable || !!flat.useCredit,
       };
     });
+    const updatedFlats = enforceSingleGrantPerOwnerOnFlats(
+      rawUpdatedFlats,
+      params.landowners,
+      params.contractorFlatIds
+    );
     onChangeParams({ ...params, flats: updatedFlats });
     if (onCalculate) onCalculate();
   };
@@ -692,7 +805,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
 
   // Dükkan (Ticari) Özel Toggle'ları
   const handleToggleShopsGrant = (enable: boolean) => {
-    const updatedFlats = params.flats.map((flat) => {
+    const rawUpdatedFlats = params.flats.map((flat) => {
       const isContractor = params.contractorFlatIds?.includes(flat.id) || flat.isContractorShare;
       if ((flat.flatType !== 'shop' && flat.flatType !== 'basement_shop') || isContractor) return flat;
       return {
@@ -701,6 +814,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         useTransformationCredit: enable || !!flat.useCredit,
       };
     });
+    const updatedFlats = enforceSingleGrantPerOwnerOnFlats(
+      rawUpdatedFlats,
+      params.landowners,
+      params.contractorFlatIds
+    );
     onChangeParams({ ...params, flats: updatedFlats });
     if (onCalculate) onCalculate();
   };
@@ -825,8 +943,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         ownerUnitsCount++;
         ownerArea += areaVal;
         ownerEstimatedVal += estVal;
-        const linkedOwnerExists = Boolean(f.ownerId && landowners.some((o) => o.id === f.ownerId));
-        if (!linkedOwnerExists && isPlaceholderOwnerName(f.name)) {
+        if (isExplicitlyUnassignedFlat(f, params.contractorFlatIds)) {
           unassignedFlatsList.push(f);
         }
       }
@@ -928,19 +1045,69 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     nextContractorIds = currentIds.filter((id) => !linkedIds.has(id));
 
     if (!targetValue) {
-      const nextFlats = params.flats.map((f) =>
+      const rawNextFlats = params.flats.map((f) =>
         linkedIds.has(f.id)
           ? {
               ...f,
               isContractorShare: false,
               ownerId: undefined,
+              name: 'Atanmamış',
             }
           : f
       );
+      const syncedShares = recalculateCentralLandSharesFromFlats({
+        ...params,
+        contractorFlatIds: nextContractorIds,
+        flats: rawNextFlats,
+      });
       onChangeParams({
         ...params,
         contractorFlatIds: nextContractorIds,
-        flats: nextFlats,
+        flats: syncedShares.flats,
+        landowners: syncedShares.landowners,
+      });
+      if (onCalculate) onCalculate();
+      return;
+    }
+
+    if (targetValue === '__NEW_OWNER__') {
+      const nextIndex = landowners.length + 1;
+      const newOwnerId = `owner_${Date.now()}`;
+      const newOwner: LandownerItem = {
+        id: newOwnerId,
+        name: `Malik ${nextIndex}`,
+        tcOrTaxNo: '',
+        phone: '',
+        landShareDenominator: defaultShareDenominator,
+        sharePercent: 0,
+        existingUnitInfo: `${nextIndex}. Hak Sahibi`,
+        specialAgreement: '',
+      };
+      const nextLandowners = [...landowners, newOwner];
+      const rawNextFlats = params.flats.map((f) =>
+        linkedIds.has(f.id)
+          ? {
+              ...f,
+              isContractorShare: false,
+              ownerId: newOwner.id,
+              name: newOwner.name,
+            }
+          : f
+      );
+      const enforced = enforceSingleGrantPerOwnerOnFlats(rawNextFlats, nextLandowners, nextContractorIds);
+      const syncedShares = recalculateCentralLandSharesFromFlats({
+        ...params,
+        contractorFlatIds: nextContractorIds,
+        flats: enforced,
+        landowners: nextLandowners,
+      });
+      onChangeParams({
+        ...params,
+        landownerCount: syncedShares.landowners.length,
+        ownerDistributionMode: 'manual',
+        contractorFlatIds: nextContractorIds,
+        flats: syncedShares.flats,
+        landowners: syncedShares.landowners,
       });
       if (onCalculate) onCalculate();
       return;
@@ -949,7 +1116,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     const targetOwner = landowners.find((o) => o.id === targetValue);
     if (!targetOwner) return;
 
-    const nextFlats = params.flats.map((f) =>
+    const rawNextFlats = params.flats.map((f) =>
       linkedIds.has(f.id)
         ? {
             ...f,
@@ -960,11 +1127,20 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           }
         : f
     );
+    const enforcedFlats = enforceSingleGrantPerOwnerOnFlats(rawNextFlats, landowners, nextContractorIds);
+    const syncedShares = recalculateCentralLandSharesFromFlats({
+      ...params,
+      contractorFlatIds: nextContractorIds,
+      flats: enforcedFlats,
+      landowners,
+    });
 
     onChangeParams({
       ...params,
+      ownerDistributionMode: 'manual',
       contractorFlatIds: nextContractorIds,
-      flats: nextFlats,
+      flats: syncedShares.flats,
+      landowners: syncedShares.landowners,
     });
     if (onCalculate) onCalculate();
   };
@@ -1052,7 +1228,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     );
 
     const displayName = savedOwner.companyName ? `${savedOwner.name} (${savedOwner.companyName})` : savedOwner.name;
-    const nextFlats = params.flats.map((f) => {
+    const rawNextFlats = params.flats.map((f) => {
       if (allowedSelectedSet.has(f.id)) {
         return {
           ...f,
@@ -1062,21 +1238,29 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           tc: savedOwner.tcOrTaxNo || f.tc || '',
         };
       }
-      // If previously assigned to this owner and unchecked in the form, release it cleanly
+      // If previously assigned to this owner and unchecked in the form, release it cleanly with standardized Malik X name
       if (f.ownerId === ownerId) {
         return {
           ...f,
           ownerId: undefined,
-          name: `Kat Maliki ${f.id}`,
+          name: `Malik ${f.id}`,
         };
       }
       return f;
     });
+    const enforcedFlats = enforceSingleGrantPerOwnerOnFlats(rawNextFlats, nextLandowners, params.contractorFlatIds);
+    const syncedShares = recalculateCentralLandSharesFromFlats({
+      ...params,
+      flats: enforcedFlats,
+      landowners: nextLandowners,
+    });
 
     onChangeParams({
       ...params,
-      landowners: nextLandowners,
-      flats: nextFlats,
+      landownerCount: syncedShares.landowners.length,
+      ownerDistributionMode: 'manual',
+      landowners: syncedShares.landowners,
+      flats: syncedShares.flats,
     });
     if (onCalculate) onCalculate();
     setIsLandownerFormOpen(false);
@@ -1092,19 +1276,25 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     if (!pendingDeleteOwner) return;
     const ownerId = pendingDeleteOwner.id;
     const nextLandowners = landowners.filter((o) => o.id !== ownerId);
-    const nextFlats = params.flats.map((f) =>
+    const rawNextFlats = params.flats.map((f) =>
       f.ownerId === ownerId
         ? {
             ...f,
             ownerId: undefined,
-            name: `Kat Maliki ${f.id}`,
+            name: `Malik ${f.id}`,
           }
         : f
     );
+    const syncedShares = recalculateCentralLandSharesFromFlats({
+      ...params,
+      flats: rawNextFlats,
+      landowners: nextLandowners,
+    });
     onChangeParams({
       ...params,
-      landowners: nextLandowners,
-      flats: nextFlats,
+      landownerCount: Math.max(1, syncedShares.landowners.length),
+      landowners: syncedShares.landowners,
+      flats: syncedShares.flats,
     });
     if (onCalculate) onCalculate();
     setPendingDeleteOwner(null);
@@ -1112,78 +1302,75 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
 
   // Sync existing named flats into Landowner registry without duplicates
   const handleSyncLandownersFromFlats = () => {
-    const existingByName = new Map<string, LandownerItem>();
-    landowners.forEach((o) => existingByName.set(o.name.trim().toLowerCase(), o));
-
-    const newOwners: LandownerItem[] = [...landowners];
-    const ownerFlatsList = params.flats.filter(
-      (f) => !(params.contractorFlatIds?.includes(f.id) || f.isContractorShare) && !isPlaceholderOwnerName(f.name)
-    );
-
-    if (ownerFlatsList.length === 0) {
-      setAllocationNotice('Mevcut bölümlerde kayıt oluşturulacak gerçek malik adı bulunamadı. "+ Yeni Malik Ekle" butonunu kullanabilirsiniz.');
-      return;
-    }
-
-    const totalOwnerArea = ownerFlatsList.reduce((s, f) => s + (f.area || 0), 0) || 1;
-    const flatOwnerIdMap = new Map<number, string>();
-
-    ownerFlatsList.forEach((f, idx) => {
-      const key = f.name.trim().toLowerCase();
-      let owner = existingByName.get(key);
-      if (!owner) {
-        const sharePct = Math.round(((f.area || 0) / totalOwnerArea) * 10000) / 100;
-        owner = {
-          id: `owner_sync_${Date.now()}_${idx}`,
-          name: f.name.trim(),
-          tcOrTaxNo: f.tc && !/^10{9}\d$/.test(f.tc) ? f.tc : undefined,
-          sharePercent: sharePct,
-          landShareNumerator: Math.round((sharePct / 100) * defaultShareDenominator),
-          landShareDenominator: defaultShareDenominator,
-        };
-        existingByName.set(key, owner);
-        newOwners.push(owner);
-      }
-      flatOwnerIdMap.set(f.id, owner.id);
-    });
-
-    const nextFlats = params.flats.map((f) => {
-      const mappedId = flatOwnerIdMap.get(f.id);
-      if (mappedId && !f.ownerId) {
-        return { ...f, ownerId: mappedId };
-      }
-      return f;
-    });
-
+    const synced = ensureUnifiedOwnersAndFlatsSync(params);
     onChangeParams({
       ...params,
-      landowners: newOwners,
-      flats: nextFlats,
+      landowners: synced.landowners,
+      flats: synced.flats,
+      landownerCount: synced.landownerCount,
     });
-    setAllocationNotice(`${newOwners.length} malik mevcut bağımsız bölüm kayıtlarıyla senkronize edildi.`);
+    setAllocationNotice(`${synced.landowners.length} malik ve bağımsız bölüm arsa payları tek merkezden senkronize edildi.`);
     if (onCalculate) onCalculate();
   };
 
-  // Normalize landowner share percentages to total 100%
+  // Normalize landowner share percentages to total 100% and sync with flats
   const handleNormalizeLandownerShares = () => {
-    if (landowners.length === 0) return;
-    const sum = landowners.reduce((s, o) => s + getOwnerSharePercent(o), 0);
-    const nextOwners = landowners.map((o) => {
-      const pct = sum > 0
-        ? Math.round(((getOwnerSharePercent(o) / sum) * 100) * 100) / 100
-        : Math.round((100 / landowners.length) * 100) / 100;
-      return {
-        ...o,
-        sharePercent: pct,
-        landShareDenominator: defaultShareDenominator,
-        landShareNumerator: Math.round((pct / 100) * defaultShareDenominator),
-      };
+    const synced = recalculateCentralLandSharesFromFlats(params);
+    onChangeParams({
+      ...params,
+      flats: synced.flats,
+      landowners: synced.landowners,
     });
+    setAllocationNotice('Malik ve bağımsız bölüm arsa payları toplam %100 olacak şekilde tek merkezden dengelendi.');
+  };
+
+  // Distribute landowner & flat shares proportionally to their assigned unit areas (m²)
+  const handleDistributeLandownerSharesByAssignedArea = () => {
+    const distributed = distributeCentralLandShares(params, 'm2');
+    onChangeParams({
+      ...params,
+      flats: distributed.flats,
+      landowners: distributed.landowners,
+    });
+    setAllocationNotice('Malik ve bağımsız bölüm arsa payları m² büyüklüğüne göre tek merkezden orantılı dağıtıldı.');
+    if (onCalculate) onCalculate();
+  };
+
+  // Distribute landowner & flat shares equally across all registered owners
+  const handleDistributeLandownerSharesEqually = () => {
+    const distributed = distributeCentralLandShares(params, 'equal');
+    onChangeParams({
+      ...params,
+      flats: distributed.flats,
+      landowners: distributed.landowners,
+    });
+    setAllocationNotice(`${distributed.landowners.length} malike eşit arsa payı dağıtıldı ve bağımsız bölümlerle eşitlendi.`);
+    if (onCalculate) onCalculate();
+  };
+
+  // Inline update for a single landowner field (sharePercent, existingUnitInfo, specialAgreement, etc.)
+  const handleInlineUpdateLandowner = (ownerId: string, partial: Partial<LandownerItem>) => {
+    if (partial.sharePercent !== undefined) {
+      const synced = updateCentralOwnerSharePercent(params, ownerId, partial.sharePercent);
+      const nextOwners = synced.landowners.map((o) => (o.id === ownerId ? { ...o, ...partial, sharePercent: o.sharePercent } : o));
+      onChangeParams({
+        ...params,
+        flats: synced.flats,
+        landowners: nextOwners,
+      });
+      if (onCalculate) onCalculate();
+      return;
+    }
+
+    const nextOwners = landowners.map((o) => (o.id === ownerId ? { ...o, ...partial } : o));
+    const nextFlats = partial.name
+      ? params.flats.map((f) => (f.ownerId === ownerId ? { ...f, name: partial.name! } : f))
+      : params.flats;
     onChangeParams({
       ...params,
       landowners: nextOwners,
+      flats: nextFlats,
     });
-    setAllocationNotice('Malik arsa hisse oranları toplam %100 olacak şekilde dengelendi.');
   };
 
   // Auto-assign contractor units to match a target percentage (clears ownerId on selected contractor units)
@@ -1191,7 +1378,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     const flats = params.flats || [];
     if (flats.length === 0) return;
     const targetArea = ((shareAudit.totalAllocatedArea || 0) * targetRate) / 100;
-    // Sort from top floor down / largest first cleanly without mutating original order
     const sortedForContractor = [...flats].sort((a, b) => {
       const floorDiff = (b.floorNumber ?? 0) - (a.floorNumber ?? 0);
       if (floorDiff !== 0) return floorDiff;
@@ -1213,7 +1399,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     }
 
     const contractorSet = new Set(selectedContractorIds);
-    const nextFlats = flats.map((f) => {
+    const rawNextFlats = flats.map((f) => {
       const isCont = contractorSet.has(f.id);
       return {
         ...f,
@@ -1221,12 +1407,18 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         ownerId: isCont ? undefined : f.ownerId,
       };
     });
+    const synced = ensureUnifiedOwnersAndFlatsSync({
+      ...params,
+      contractorFlatIds: selectedContractorIds,
+      flats: rawNextFlats,
+    });
 
     onChangeParams({
       ...params,
       contractorShareRate: targetRate,
       contractorFlatIds: selectedContractorIds,
-      flats: nextFlats,
+      flats: synced.flats,
+      landowners: synced.landowners,
     });
     setAllocationNotice(`Hedef %${targetRate} oranı için ${selectedContractorIds.length} bağımsız bölüm Müteahhit Payına atandı.`);
     if (onCalculate) onCalculate();
@@ -1237,8 +1429,14 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     return params.flats.map((flat, idx) => {
       const isContractor = !!(params.contractorFlatIds?.includes(flat.id) || flat.isContractorShare);
       const calc = results.flatResults?.find((f) => f.id === flat.id);
-      const linkedOwner = !isContractor && flat.ownerId ? landowners.find((o) => o.id === flat.ownerId) : undefined;
-      const isUnassigned = !isContractor && !linkedOwner && isPlaceholderOwnerName(flat.name);
+      const linkedOwner = !isContractor
+        ? (flat.ownerId
+            ? landowners.find((o) => o.id === flat.ownerId)
+            : landowners.find(
+                (o) => o.name.trim().toLocaleLowerCase('tr-TR') === (flat.name || '').trim().toLocaleLowerCase('tr-TR')
+              ))
+        : undefined;
+      const isUnassigned = !isContractor && isExplicitlyUnassignedFlat(flat, params.contractorFlatIds);
       return {
         flat,
         originalIndex: idx,
@@ -1283,7 +1481,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     } else if (activeFilter === 'paid') {
       list = list.filter((item) => !item.isContractor && (item.calc?.netRemainingDebt || 0) <= 0);
     } else if (activeFilter === 'withCredit') {
-      list = list.filter((item) => !item.isContractor && !!item.flat.useTransformationCredit);
+      list = list.filter(
+        (item) =>
+          !item.isContractor &&
+          ((item.calc?.usedCredit || 0) > 0 || (item.calc?.usedGrant || 0) > 0)
+      );
     }
 
     // 3. Sorting
@@ -1336,7 +1538,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     };
   }, [filteredFlats, params.flats.length]);
 
-  // CSV Export Handler
+  // CSV Export Handler (Hem 6306 Hibe hem 6306 Kredi hem de Merkezi Malik Hisse % ayrı sütunlarda dışa aktarılır)
   const handleExportCSV = () => {
     const headers = [
       'Daire No',
@@ -1348,11 +1550,13 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       'TC Kimlik No',
       'Brüt Alan (m²)',
       'Şerefiye Çarpanı',
-      'Arsa Payı (Hisse/Payda)',
+      'Tapu Arsa Payı (Pay/Payda)',
+      'Malik Arsa Hisse Oranı (%)',
       'Şerefiyeli İnşaat Katkı Payı (TL)',
       'Arsa Payı Mahsuplaşma Farkı (TL)',
       'Ödenen Peşinat (TL)',
-      'Kentsel Dönüşüm Hibesi (TL)',
+      '6306 Kentsel Dönüşüm Hibesi (TL)',
+      '6306 Kentsel Dönüşüm Kredisi (TL)',
       'Kalan Net Borç (TL)',
       'Aylık Taksit / Aşama Tutarı (TL)',
     ];
@@ -1361,6 +1565,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       const isContractor = !!f.isContractorShare;
       const flatType = (f.flatType as any) === 'duplex' ? 'Çatı Dubleksi' : (f.flatType as any) === 'mansard' ? 'Mansart' : (f.flatType as any) === 'shop' ? 'Zemin Dükkan' : (f.flatType as any) === 'basement_shop' ? 'Bodrum İşyeri' : 'Standart Daire';
       const facadeLabel = f.facade === 'guney' ? 'Güney' : f.facade === 'kuzey' ? 'Kuzey' : f.facade === 'dogu' ? 'Doğu' : f.facade === 'bati' ? 'Batı' : f.facade === 'on' ? 'Ön Cephe' : f.facade === 'arka' ? 'Arka Cephe' : 'Standart';
+      const linkedOwner = !isContractor && f.ownerId ? landowners.find((o) => o.id === f.ownerId) : undefined;
+      const ownerSharePct = linkedOwner ? getOwnerSharePercent(linkedOwner) : (f.landShareRatio || 0);
       return [
         `"Daire ${f.id}"`,
         isContractor ? '"Müteahhit Payı"' : '"Hak Sahibi"',
@@ -1372,10 +1578,12 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         f.area,
         f.serefiyeMultiplier || 1.0,
         `"${f.landShareNumerator || 0}/${f.landShareDenominator || params.totalLandShareDenominator || 1000}"`,
+        ownerSharePct,
         f.grossPay,
         f.landShareDifference || 0,
         f.downPayment,
-        f.usedCredit,
+        f.usedGrant || 0,
+        f.usedCredit || 0,
         f.netRemainingDebt,
         f.monthlyInstallment || 0,
       ];
@@ -1430,44 +1638,24 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            {onNavigateToUnits && (
-              <button
-                type="button"
-                onClick={onNavigateToUnits}
-                className="px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
-              >
-                3. Bölüm Matrisi
-              </button>
-            )}
-            {onNavigateToCost && (
-              <button
-                type="button"
-                onClick={onNavigateToCost}
-                className="px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
-              >
-                6. Maliyet
-              </button>
-            )}
-            {onCalculate && (
-              <button
-                type="button"
-                onClick={onCalculate}
-                className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs shadow-sm transition-all active:scale-95 shrink-0 cursor-pointer"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>Hesapları Güncelle</span>
-              </button>
-            )}
-            {onNavigateToOffer && (
-              <button
-                type="button"
-                onClick={onNavigateToOffer}
-                className="flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs shadow-sm transition-all cursor-pointer"
-              >
-                <span>8. Teklif & Sözleşme</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 shadow-xs transition-all cursor-pointer"
+              title="Kat Malikleri Hakediş ve Ödeme Planını Excel / CSV Olarak İndir"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Excel / CSV İndir</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleOpenReport()}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs rounded-xl border border-indigo-200 shadow-xs transition-all cursor-pointer"
+              title="Resmi A4 Kat Maliki Taahhütnamesi ve Genel Kurul Raporunu Aç"
+            >
+              <Printer className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Resmi A4 Malik Raporu</span>
+            </button>
           </div>
         </div>
 
@@ -1578,7 +1766,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setActiveSubTab('list');
                         setActiveFilter('unassigned');
                       }}
                       className="underline font-semibold text-amber-900 hover:text-indigo-700 cursor-pointer"
@@ -1612,46 +1799,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         )}
       </div>
 
-      {/* SUB-NAVBAR: Malikler & Bölüm Paylaşımı vs. Ödeme & Şerefiye Ayarları */}
-      <div className="flex items-center justify-between bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200">
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('list')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-              activeSubTab === 'list'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span>Malikler ({landowners.length}) & Bölüm Paylaşımı ({params.flats.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('settings')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-              activeSubTab === 'settings'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-            }`}
-          >
-            <Sliders className="w-4 h-4" />
-            <span>Ödeme Planı Şablonu & Şerefiye Ayarları</span>
-          </button>
-        </div>
-
-        <span className="text-[11px] font-semibold text-slate-500 hidden sm:inline-block pr-2">
-          {activeSubTab === 'list' ? 'Malik, hisse ve bölüm tahsislerini yönetin' : 'Hakediş oranları, taksit şablonu ve şerefiye çarpanları'}
-        </span>
-      </div>
-
-      {/* AYARLAR SEKMESİ (Sadece Settings seçiliyken görünür) */}
-      {activeSubTab === 'settings' && (
-        <div className="space-y-6">
-          {/* 1. PAY ORANLARI VE MALİK ÖDEME POLİTİKASI */}
-          <div className={`rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
+      {/* TEK EKRAN BİRLEŞİK DÜZEN: Ödeme & Şerefiye Politikası + Malik & Bağımsız Bölüm Paylaşımı */}
+      <div className="space-y-5">
+        {/* 1. PAY ORANLARI VE MALİK ÖDEME POLİTİKASI */}
+        <div className={`rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
         <button
           type="button"
           onClick={() => setIsPolicyOpen(!isPolicyOpen)}
@@ -1667,20 +1818,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         </button>
 
         {isPolicyOpen && (
-          <div className="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5">
-            <div>
-              <label className={`block text-xs ${labelColor} mb-1.5 font-bold`}>Proje / İş Modeli:</label>
-              <div className={`w-full text-xs px-3.5 py-2 rounded-xl border font-bold ${inputBg} flex flex-col justify-center`}>
-                <span className="text-slate-800 font-bold">
-                  {params.projectModel === 'contractorShare' ? '2. Kat Karşılığı Yapım' :
-                   params.projectModel === 'urbanTransformation' ? '3. Kentsel Dönüşüm' :
-                   params.projectModel === 'cash' ? '4. Nakit / Hakediş' :
-                   '1. Müteahhitlik Hizmeti'}
-                </span>
-                <span className="text-[9px] text-slate-400 font-normal">('0. Proje Kurulumu'ndan yönetilir)</span>
-              </div>
-            </div>
-
+          <div className="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {(params.projectModel === 'contractorService' || params.projectModel === 'cash') && (
               <div>
                 <label className={`block text-xs ${labelColor} mb-1.5 font-bold`}>Müteahhitlik Hizmet Bedeli (%):</label>
@@ -1764,7 +1902,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
               </select>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 lg:col-span-2">
               <div>
                 <label className={`block text-xs ${labelColor} mb-1.5`}>Daire Birim m² Maliyeti / Teklifi (TL):</label>
                 <input
@@ -1774,9 +1912,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                   placeholder={`Otomatik (${results.grossCostPerSqM ? results.grossCostPerSqM.toFixed(0) : '42000'} TL/m²)`}
                   className={`w-full text-xs px-3.5 py-2.5 rounded-xl border font-mono font-bold text-indigo-700 dark:text-indigo-400 ${inputBg}`}
                 />
-                <span className="text-[10px] text-slate-500 mt-1 block">
-                  Örn: Standart 42.000 TL veya müteahhit daire payından dolayı indirimli 32.000 TL
-                </span>
               </div>
               <div>
                 <label className={`block text-xs ${labelColor} mb-1.5`}>Dükkan Birim m² Maliyeti / Teklifi (TL):</label>
@@ -1788,21 +1923,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                   className={`w-full text-xs px-3.5 py-2.5 rounded-xl border font-mono font-bold text-amber-700 dark:text-amber-400 ${inputBg}`}
                   disabled={!params.hasGroundFloorShop}
                 />
-                <span className="text-[10px] text-slate-500 mt-1 block">
-                  Örn: Ticari/dükkan için özel teklif fiyatı (Örn: 30.000 TL)
-                </span>
               </div>
-            </div>
-
-            <div>
-              <label className={`block text-xs ${labelColor} mb-1.5`}>USD Dolar Kuru (₺):</label>
-              <input
-                type="number"
-                step="0.1"
-                value={params.usdRate || 36.5}
-                onChange={(e) => updateParam('usdRate', parseFloat(e.target.value) || 1)}
-                className={`w-full text-xs px-3.5 py-2.5 rounded-xl border font-mono font-bold ${inputBg}`}
-              />
             </div>
           </div>
         )}
@@ -2151,45 +2272,59 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 font-medium">
-                      {results.flatResults.map((flat) => (
-                        <tr
-                          key={flat.id}
-                          className={`hover:bg-slate-50 transition-colors ${
-                            flat.isContractorShare ? 'bg-amber-50/20 text-slate-500' : ''
-                          }`}
-                        >
-                          <td className="p-3 font-semibold text-slate-900">
-                            <div className="flex items-center gap-2">
-                              <span>Daire {flat.id} ({flat.name})</span>
-                              {(flat.flatType === 'shop' || flat.flatType === 'basement_shop') && (
-                                <span className="text-[9px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-md border border-amber-200">
-                                  {flat.flatType === 'basement_shop' ? 'BODRUM İŞYERİ' : 'DÜKKAN'}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="p-3 text-right font-mono text-slate-700">
-                            {flat.grossPay.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                          </td>
-                          <td className="p-3 text-right font-mono text-indigo-700">
-                            {flat.downPayment.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                          </td>
-                          <td className="p-3 text-right font-mono text-emerald-700 font-semibold">
-                            {flat.usedCredit > 0 ? `${flat.usedCredit.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL` : '-'}
-                          </td>
-                          <td className="p-3 text-right font-mono font-bold text-slate-900">
-                            {flat.netRemainingDebt.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                          </td>
-                          <td className="p-3 text-center font-mono text-slate-600">
-                            {flat.netRemainingDebt > 0 ? `${params.installmentCount || 12} Ay` : '-'}
-                          </td>
-                          <td className="p-3 text-right font-mono font-bold text-emerald-800 bg-emerald-50/50">
-                            {flat.netRemainingDebt > 0
-                              ? `${flat.monthlyInstallment.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL / Ay`
-                              : '0 TL'}
-                          </td>
-                        </tr>
-                      ))}
+                      {results.flatResults
+                        .filter((f) => !f.isContractorShare)
+                        .map((flat) => {
+                          const totalSupport = (flat.usedGrant || 0) + (flat.usedCredit || 0);
+                          return (
+                            <tr
+                              key={flat.id}
+                              className="hover:bg-slate-50 transition-colors"
+                            >
+                              <td className="p-3 font-semibold text-slate-900">
+                                <div className="flex items-center gap-2">
+                                  <span>Daire {flat.id} ({flat.name})</span>
+                                  {(flat.flatType === 'shop' || flat.flatType === 'basement_shop') && (
+                                    <span className="text-[9px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-md border border-amber-200">
+                                      {flat.flatType === 'basement_shop' ? 'BODRUM İŞYERİ' : 'DÜKKAN'}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="p-3 text-right font-mono text-slate-700">
+                                {flat.grossPay.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                              </td>
+                              <td className="p-3 text-right font-mono text-indigo-700">
+                                {flat.downPayment.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                              </td>
+                              <td className="p-3 text-right font-mono text-emerald-700 font-semibold">
+                                {totalSupport > 0 ? (
+                                  <div>
+                                    <div>-{totalSupport.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL</div>
+                                    <div className="text-[10px] text-slate-500 font-normal">
+                                      {(flat.usedGrant || 0) > 0 ? `Hibe: ${(flat.usedGrant || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}` : ''}
+                                      {(flat.usedGrant || 0) > 0 && (flat.usedCredit || 0) > 0 ? ' + ' : ''}
+                                      {(flat.usedCredit || 0) > 0 ? `Kredi: ${(flat.usedCredit || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}` : ''}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  '-'
+                                )}
+                              </td>
+                              <td className="p-3 text-right font-mono font-bold text-slate-900">
+                                {flat.netRemainingDebt.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                              </td>
+                              <td className="p-3 text-center font-mono text-slate-600">
+                                {flat.netRemainingDebt > 0 ? `${params.installmentCount || 12} Ay` : '-'}
+                              </td>
+                              <td className="p-3 text-right font-mono font-bold text-emerald-800 bg-emerald-50/50">
+                                {flat.netRemainingDebt > 0
+                                  ? `${flat.monthlyInstallment.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL / Ay`
+                                  : '0 TL'}
+                              </td>
+                            </tr>
+                          );
+                        })}
                     </tbody>
                   </table>
                 </div>
@@ -2225,7 +2360,9 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 font-medium">
-                      {results.flatResults.map((flat) => {
+                      {results.flatResults
+                        .filter((f) => !f.isContractorShare)
+                        .map((flat) => {
                         const interim1 = Math.round(flat.netRemainingDebt * 0.25);
                         const interim2 = Math.round(flat.netRemainingDebt * 0.15);
                         const remainingToInstallments = Math.max(0, flat.netRemainingDebt - interim1 - interim2);
@@ -2495,14 +2632,9 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           </div>
         )}
       </div>
-        </div>
-      )}
 
-      {/* MALİKLER LİSTESİ SEKMESİ (Malik Kayıt Defteri, Senaryo Karşılaştırma & Bağımsız Bölüm Paylaşımı) */}
-      {activeSubTab === 'list' && (
-        <div className="space-y-5">
-          {/* A. ARSA MALİKLERİ VE HİSSE YÖNETİMİ PANELİ */}
-          <div className={`rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
+      {/* A. ARSA MALİKLERİ VE HİSSE YÖNETİMİ KONTROL PANELİ (Aşağıdaki Birleşik Tablo İle Tek Merkezden Bağlı) */}
+      <div className={`rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
             <div className="px-6 py-4 bg-slate-50 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/60">
               <button
                 type="button"
@@ -2541,14 +2673,26 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
               </button>
 
               <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={handleSyncLandownersFromFlats}
-                  className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
-                  title="Daire tablosunda yazılmış malik isimlerinden otomatik kayıt oluştur"
-                >
-                  Bölümlerden Malik Oluştur
-                </button>
+                {landowners.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleDistributeLandownerSharesByAssignedArea}
+                      className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                      title="Her malikin tapu arsa hissesini kendisine atanan bağımsız bölümlerin toplam m² alanına göre dağıt"
+                    >
+                      Arsa Payını m²’ye Göre Dağıt
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDistributeLandownerSharesEqually}
+                      className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                      title="Tüm maliklere eşit tapu arsa payı dağıt"
+                    >
+                      Eşit Hisse Dağıt
+                    </button>
+                  </>
+                )}
                 {landowners.length > 0 && shareAudit.shareTotalMismatch && (
                   <button
                     type="button"
@@ -2579,6 +2723,62 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
 
             {isLandownerPanelOpen && (
               <div className="p-5 space-y-4">
+                {/* Toplam Malik Sayısı & Otomatik / Manuel Çoklu Bölüm Dağıtım Çubuğu */}
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/90 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
+                      <label htmlFor="stage7LandownerCountInput" className="text-xs font-bold text-slate-700 whitespace-nowrap">
+                        Toplam Malik Sayısı:
+                      </label>
+                      <input
+                        id="stage7LandownerCountInput"
+                        type="number"
+                        min={1}
+                        max={200}
+                        value={params.landownerCount ?? (landowners.length || shareAudit.ownerUnitsCount || 1)}
+                        onChange={(e) => {
+                          const val = Math.max(1, Math.min(200, parseInt(e.target.value, 10) || 1));
+                          handleLandownerCountAndDistribute(val, true);
+                        }}
+                        className="w-16 px-2 py-1 rounded-lg border border-slate-300 font-mono text-xs font-bold text-center text-slate-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleLandownerCountAndDistribute(
+                            params.landownerCount ?? (landowners.length || shareAudit.ownerUnitsCount || 1),
+                            true
+                          )
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                        title="Malik sayısına göre bağımsız bölümleri otomatik dağıt ve 6306 tek hibe kuralını uygula"
+                      >
+                        Otomatik Dağıt
+                      </button>
+                    </div>
+                    <div className="text-xs text-slate-600">
+                      <span className="font-semibold text-slate-800">{shareAudit.ownerUnitsCount} Malik Bölümü</span>
+                      <span className="mx-1.5 text-slate-300">·</span>
+                      <span className="font-semibold text-slate-800">
+                        {params.landownerCount ?? (landowners.length || shareAudit.ownerUnitsCount)} Malik
+                      </span>
+                      {shareAudit.ownerUnitsCount > (params.landownerCount ?? (landowners.length || shareAudit.ownerUnitsCount)) ? (
+                        <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">
+                          Çoklu Bölüm Seçimi Aktif (Bazı malikler 1’den fazla bölüm alıyor)
+                        </span>
+                      ) : (
+                        <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
+                          1’e 1 Otomatik Dağıtım
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-900">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <span>6306 Kuralı: Her malik sadece 1 bağımsız bölüm için hibe alabilir (ek bölümlerde yalnız kredi).</span>
+                  </div>
+                </div>
+
                 {/* Inline Malik Ekle / Düzenle Formu */}
                 {isLandownerFormOpen && (
                   <div className="p-4 rounded-2xl bg-indigo-50/40 border border-indigo-200 space-y-4">
@@ -2733,8 +2933,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                     </div>
 
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Özel Anlaşma & Açıklamalar</label>
+                      <div className="space-y-1.5">
+                        <label className="block text-[10px] font-bold text-slate-600 uppercase">Özel Anlaşma, Kira Yardımı & Şerefiye Şartları</label>
                         <input
                           type="text"
                           value={landownerDraft.specialAgreement || ''}
@@ -2742,6 +2942,28 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                           placeholder="Örn: Kira yardımı, şerefiye farkı veya ek ödeme mutabakatı..."
                           className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
                         />
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {[
+                            'Kira Yardımı + Taşınma Desteği',
+                            'Şerefiye Farkı Mahsubu',
+                            'Zemin+Bodrum Eklentili Dükkan Tahsisi',
+                            'Peşinat İndirim Mutabakatı',
+                            'Vekâleten / Mirasçı Hissesi',
+                          ].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => {
+                                const current = (landownerDraft.specialAgreement || '').trim();
+                                const next = current ? (current.includes(preset) ? current : `${current} • ${preset}`) : preset;
+                                setLandownerDraft({ ...landownerDraft, specialAgreement: next });
+                              }}
+                              className="px-2 py-0.5 rounded-md bg-white hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 border border-slate-200 text-[10px] font-semibold cursor-pointer transition-colors"
+                            >
+                              + {preset}
+                            </button>
+                          ))}
+                        </div>
                       </div>
 
                       <div>
@@ -2811,13 +3033,13 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                   </div>
                 )}
 
-                {/* Kayıtlı Malikler Tablosu / Boş Durum */}
+                {/* Kayıtlı Malikler Hızlı Özet & Düzenleme Şeridi (Ayrı İkinci Tablo Yerine Birleşik Tablo Üstü Hızlı Kartlar) */}
                 {landowners.length === 0 ? (
                   <div className="p-4 rounded-2xl bg-slate-50 border border-dashed border-slate-300 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
                     <div>
                       <strong className="text-slate-800 block">Henüz kayıtlı arsa maliki tanımlanmadı.</strong>
                       <span>
-                        Aşağıdaki tablodan daire bazlı hızlı isim girebilir veya hisse/iletişim/anlaşma takibi için malik kaydı oluşturabilirsiniz.
+                        Aşağıdaki birleşik tablodan malik bilgilerini doğrudan düzenleyebilir veya yeni malik kaydı oluşturabilirsiniz.
                       </span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -2838,131 +3060,61 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto border border-slate-200 rounded-2xl">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead>
-                        <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                          <th className="py-2.5 px-3">Malik / Şirket</th>
-                          <th className="py-2.5 px-3">İletişim</th>
-                          <th className="py-2.5 px-3 text-right">Arsa Payı & Alan</th>
-                          <th className="py-2.5 px-3">Mevcut Bölüm</th>
-                          <th className="py-2.5 px-3">Atanan Yeni Bölümler</th>
-                          <th className="py-2.5 px-3">Özel Anlaşma</th>
-                          <th className="py-2.5 px-3 text-center">İşlem</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {landowners.map((owner) => {
-                          const sharePct = getOwnerSharePercent(owner);
-                          const landShareM2 =
-                            params.landArea && params.landArea > 0
-                              ? Math.round(((params.landArea * sharePct) / 100) * 10) / 10
-                              : 0;
-                          const assignedFlats = params.flats.filter(
-                            (f) => f.ownerId === owner.id && !(params.contractorFlatIds?.includes(f.id) || f.isContractorShare)
-                          );
-                          const assignedArea = assignedFlats.reduce((s, f) => s + (f.area || 0), 0);
-
-                          return (
-                            <tr key={owner.id} className="hover:bg-slate-50/70">
-                              <td className="py-2.5 px-3">
-                                <div className="font-bold text-slate-900">{owner.name}</div>
-                                {owner.companyName && (
-                                  <div className="text-[10px] text-indigo-700 font-semibold">{owner.companyName}</div>
-                                )}
-                                {owner.tcOrTaxNo && (
-                                  <div className="text-[10px] text-slate-400 font-mono">{owner.tcOrTaxNo}</div>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3 text-[11px] text-slate-600">
-                                {owner.phone && (
-                                  <div className="flex items-center gap-1 font-mono">
-                                    <Phone className="w-3 h-3 text-slate-400" />
-                                    <span>{owner.phone}</span>
-                                  </div>
-                                )}
-                                {owner.email && (
-                                  <div className="flex items-center gap-1 text-[10px] text-slate-500">
-                                    <Mail className="w-3 h-3 text-slate-400" />
-                                    <span>{owner.email}</span>
-                                  </div>
-                                )}
-                                {!owner.phone && !owner.email && <span className="text-slate-300">—</span>}
-                              </td>
-                              <td className="py-2.5 px-3 text-right font-mono">
-                                <div className="font-bold text-slate-900">%{sharePct.toFixed(1)}</div>
-                                {owner.landShareNumerator !== undefined && owner.landShareNumerator > 0 && (
-                                  <div className="text-[10px] text-slate-500">
-                                    {owner.landShareNumerator}/{owner.landShareDenominator || defaultShareDenominator}
-                                  </div>
-                                )}
-                                {landShareM2 > 0 && (
-                                  <div className="text-[10px] font-bold text-emerald-700">{landShareM2} m² arsa</div>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3 text-[11px] text-slate-700">
-                                {owner.existingUnitInfo || <span className="text-slate-300">—</span>}
-                              </td>
-                              <td className="py-2.5 px-3">
-                                {assignedFlats.length > 0 ? (
-                                  <div className="space-y-1">
-                                    <div className="flex flex-wrap gap-1">
-                                      {assignedFlats.map((af) => (
-                                        <span
-                                          key={af.id}
-                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold font-mono"
-                                        >
-                                          No {af.id} ({Math.round(af.area)} m²)
-                                        </span>
-                                      ))}
-                                    </div>
-                                    <div className="text-[10px] text-slate-500 font-mono">
-                                      Toplam: {Math.round(assignedArea)} m²
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <span className="inline-block px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
-                                    Bölüm Atanmadı
-                                  </span>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3 text-[11px] text-slate-600 max-w-[200px]">
-                                {owner.specialAgreement || <span className="text-slate-300">—</span>}
-                              </td>
-                              <td className="py-2.5 px-3 text-center">
-                                <div className="flex items-center justify-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenEditLandowner(owner)}
-                                    aria-label={`${owner.name} kaydını düzenle`}
-                                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                                    title="Maliki Düzenle & Bölüm Ata"
-                                  >
-                                    <Edit3 className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRequestDeleteLandowner(owner.id, owner.name)}
-                                    aria-label={`${owner.name} kaydını sil`}
-                                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
-                                    title="Malik Kaydını Sil"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 px-1">
+                      <span className="font-bold text-slate-700 uppercase tracking-wider">
+                        Kayıtlı Malikler ({landowners.length}) — Tüm detaylar aşağıdaki birleşik tabloda satır bazında yönetilir:
+                      </span>
+                      <span>Malik kartına tıklayarak iletişim, özel anlaşma ve çoklu bölüm atamasını düzenleyebilirsiniz</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {landowners.map((owner) => {
+                        const sharePct = getOwnerSharePercent(owner);
+                        const assignedFlats = params.flats.filter(
+                          (f) => f.ownerId === owner.id && !(params.contractorFlatIds?.includes(f.id) || f.isContractorShare)
+                        );
+                        return (
+                          <div
+                            key={owner.id}
+                            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200 shadow-2xs text-xs hover:border-indigo-300 transition-colors"
+                          >
+                            <span className="font-bold text-slate-900">{owner.name}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono text-[10px] font-bold">
+                              {assignedFlats.length} Bölüm
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 font-mono text-[10px] font-bold">
+                              %{sharePct.toFixed(1)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditLandowner(owner)}
+                              aria-label={`${owner.name} kaydını düzenle`}
+                              className="p-1 rounded hover:bg-indigo-50 text-slate-500 hover:text-indigo-700 cursor-pointer"
+                              title="Malik Detay & Çoklu Bölüm Kartını Aç"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRequestDeleteLandowner(owner.id, owner.name)}
+                              aria-label={`${owner.name} kaydını sil`}
+                              className="p-1 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-700 cursor-pointer"
+                              title="Malik Kaydını Sil"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
             )}
           </div>
 
-          {/* B. KAT KARŞILIĞI PAYLAŞIM ÖZETİ & SENARYO KARŞILAŞTIRMA */}
+          {/* B. KAT KARŞILIĞI PAYLAŞIM ÖZETİ & SENARYO KARŞILAŞTIRMA (Yalnızca Kat Karşılığı Modelinde Gösterilir) */}
+          {params.projectModel === 'contractorShare' && (
           <div className={`rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
             <button
               type="button"
@@ -3136,6 +3288,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* 4. BAĞIMSIZ BÖLÜM PAYLAŞIM TABLOSU VE ÖDEME TAKİBİ */}
           <div className={`rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
@@ -3152,15 +3305,15 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                    4. Kat Malikleri Yönetimi & Pay Dağılımı
+                    Bağımsız Bölüm Detayları, Destek & Ödeme Planı Tablosu
                   </span>
                   <span className="text-slate-300" aria-hidden="true">·</span>
                   <span className="text-[11px] text-purple-700 font-semibold font-mono tabular-nums">
-                    {params.flats.length} Daire
+                    {params.flats.length} Bağımsız Bölüm
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Daire bazlı hak sahiplerini, hisse alanlarını, peşinat ve ödeme planlarını düzenleyin.
+                  Bölüm bazlı malik atamasını, peşinat, 6306 hibe/kredi tercihlerini ve şerefiye çarpanlarını düzenleyin.
                 </p>
               </div>
             </button>
@@ -3196,61 +3349,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                 <span>Kartlar</span>
               </button>
             </div>
-
-            {/* Kat Alanını Dairelere Eşit Dağıt */}
-            <button
-              type="button"
-              onClick={handleDistributeFloorAreasEqually}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs rounded-xl border border-emerald-200 shadow-xs transition-all active:scale-95 cursor-pointer"
-              title="Her katın brüt alanını kattaki daire sayısına (örn. 1 katta 4 daire) göre eşit olarak paylaştırır. Mansartları en üst kata yerleştirir."
-            >
-              <Equal className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Kat Alanını Eşit Paylaştır</span>
-            </button>
-
-            {/* Excel / CSV İndir */}
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 shadow-xs transition-all active:scale-95 cursor-pointer"
-              title="Kat Malikleri Hakediş ve Ödeme Planını Excel / CSV Olarak İndir"
-            >
-              <Download className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Excel / CSV</span>
-            </button>
-
-            {/* Real-time Financial Reconciliation Diagnostic Button */}
-            <button
-              type="button"
-              onClick={() => setIsDiagnosticModalOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all active:scale-95 cursor-pointer"
-              title="Teklif Proje Maliyeti ile Malik Dağılımları Arasındaki Anlık Mutabakat Denetimi"
-            >
-              <Scale className="w-3.5 h-3.5 text-purple-200" />
-              <span>🔍 Mali Mutabakat Teşhisi</span>
-            </button>
-
-            {/* Istanbul Real Estate Valuation Button */}
-            <button
-              type="button"
-              onClick={() => setIsValuationModalOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all active:scale-95 cursor-pointer"
-              title="İstanbul Emlak Piyasası İlçe, Kat, Cadde ve Cepheye Göre Satış Fiyatlama ve Değerleme Uzmanı"
-            >
-              <Building2 className="w-3.5 h-3.5 text-amber-200" />
-              <span>🏢 İstanbul Emlak Değerleme</span>
-            </button>
-
-            {/* Resmi A4 Raporu / Taahhütname */}
-            <button
-              type="button"
-              onClick={() => handleOpenReport()}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs rounded-xl border border-indigo-200 shadow-xs transition-all active:scale-95 cursor-pointer"
-              title="Resmi A4 Kat Maliki Taahhütnamesi ve Genel Kurul Raporunu Aç"
-            >
-              <Printer className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Resmi A4 Rapor</span>
-            </button>
 
             <button
               type="button"
@@ -3714,85 +3812,36 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
               </div>
               )}
 
-              {/* HAK SAHİPLERİ BRÜT M² CANLI DENETİM & UYARI PANELI */}
-              <div
-                className={`p-3.5 rounded-2xl border transition-all ${
-                  areaAudit.isOverTotal || areaAudit.zeroOrMissingFlats.length > 0
-                    ? 'bg-rose-50/70 border-rose-200 text-rose-950'
-                    : areaAudit.isHealthy
-                    ? 'bg-emerald-50/50 border-emerald-200 text-emerald-950'
-                    : 'bg-amber-50/50 border-amber-200 text-amber-950'
-                }`}
-              >
-                <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-bold uppercase tracking-wide flex items-center gap-1.5">
-                        <Scale className="w-4 h-4 text-indigo-600" aria-hidden="true" />
-                        Hak Sahipleri Brüt m² Canlı Denetimi & Metraj Dengesi
-                      </span>
-                      <span className="text-slate-300" aria-hidden="true">·</span>
-                      {areaAudit.isOverTotal ? (
-                        <span className="text-[11px] text-rose-700 font-bold flex items-center gap-1">
-                          <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-                          Kritik: Toplam Alan Aşıldı
+              {/* HAK SAHİPLERİ BRÜT M² UYARI PANELI (Yalnızca metraj aşımı veya 0 m² eksik daire varsa görünür) */}
+              {(areaAudit.isOverTotal || areaAudit.zeroOrMissingFlats.length > 0) && (
+                <div className="p-3.5 rounded-2xl border bg-rose-50/70 border-rose-200 text-rose-950 transition-all">
+                  <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold uppercase tracking-wide flex items-center gap-1.5">
+                          <AlertTriangle className="w-4 h-4 text-rose-600" aria-hidden="true" />
+                          {areaAudit.isOverTotal
+                            ? 'Kritik: Bağımsız Bölüm Brüt Alanları Toplam İnşaat Alanını Aşıyor'
+                            : `${areaAudit.zeroOrMissingFlats.length} Bağımsız Bölümün m² Bilgisi Eksik`}
                         </span>
-                      ) : areaAudit.zeroOrMissingFlats.length > 0 ? (
-                        <span className="text-[11px] text-amber-800 font-bold flex items-center gap-1">
-                          <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-                          {areaAudit.zeroOrMissingFlats.length} Dairenin m² Bilgisi Eksik
-                        </span>
-                      ) : areaAudit.isHealthy ? (
-                        <span className="text-[11px] text-emerald-700 font-bold flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          Canlı Metraj Dengeli & Uygun
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-amber-700 font-bold">
-                          Metraj İnceleniyor
-                        </span>
-                      )}
+                      </div>
+                      <p className="text-[11px] text-rose-800 font-medium">
+                        {areaAudit.isOverTotal
+                          ? `Dairelerin brüt alanları toplamı (${areaAudit.totalFlatsArea.toFixed(1)} m²), projenin toplam inşaat alanından (${areaAudit.totalConstructionArea.toFixed(1)} m²) ${Math.abs(areaAudit.difference).toFixed(1)} m² daha fazla.`
+                          : `${areaAudit.zeroOrMissingFlats.map((f) => `No ${f.id}`).join(', ')} numaralı bölümlerin m² alanı 0 veya girilmemiş.`}
+                      </p>
                     </div>
-
-                    {/* Metraj Açıklama ve Uyarı Metni */}
-                    <p className="text-[11px] text-slate-600">
-                      {areaAudit.isOverTotal ? (
-                        <span className="text-rose-700 font-semibold">
-                          Dikkat: Dairelerin brüt alanları toplamı ({areaAudit.totalFlatsArea.toFixed(1)} m²), projenin toplam inşaat alanından ({areaAudit.totalConstructionArea.toFixed(1)} m²) {Math.abs(areaAudit.difference).toFixed(1)} m² daha fazla. Lütfen bağımsız bölüm m² ölçülerini güncelleyin.
-                        </span>
-                      ) : areaAudit.zeroOrMissingFlats.length > 0 ? (
-                        <span className="text-amber-800 font-semibold">
-                          Uyarı: {areaAudit.zeroOrMissingFlats.map((f) => `No ${f.id}`).join(', ')} numaralı bölümlerin m² alanı 0 veya girilmemiş. Hesaplamaların sıhhati için lütfen alanları tamamlayın.
-                        </span>
-                      ) : (
-                        <span>
-                          Bağımsız bölümler toplamı: <strong className="tabular-nums">{areaAudit.totalFlatsArea.toLocaleString('tr-TR')} m²</strong> · Bina ortak alan payı: <strong className="tabular-nums">{areaAudit.commonArea.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} m² (%{areaAudit.commonAreaRatio.toFixed(1)})</strong> · Ortalama daire: <strong className="tabular-nums">{areaAudit.averageFlatArea.toFixed(1)} m²</strong>
-                        </span>
-                      )}
-                    </p>
-                  </div>
-
-                  {/* Hızlı Dengeleme ve Metraj Özet Rozetleri */}
-                  <div className="flex items-center gap-2 w-full lg:w-auto justify-end flex-wrap">
-                    <div className="flex items-center gap-2 text-xs font-mono bg-white px-3 py-1.5 rounded-xl border border-slate-200/80 shadow-2xs">
-                      <span className="text-slate-500 text-[10px]">Toplam Bağımsız:</span>
-                      <strong className="text-slate-900">{areaAudit.totalFlatsArea.toLocaleString('tr-TR')} m²</strong>
-                    </div>
-
-                    {(areaAudit.isOverTotal || areaAudit.zeroOrMissingFlats.length > 0) && (
-                      <button
-                        type="button"
-                        onClick={handleAutoBalanceAreas}
-                        className="flex items-center gap-1 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                        title="Tüm daire metrajlarını mimari inşaat alanına göre oransal dengele"
-                      >
-                        <Wrench className="w-3.5 h-3.5" />
-                        <span>Metrajları Otomatik Dengele</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={handleAutoBalanceAreas}
+                      className="flex items-center gap-1 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                    >
+                      <Wrench className="w-3.5 h-3.5" />
+                      <span>Metrajları Otomatik Dengele</span>
+                    </button>
                   </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* 2. FİLTRE VE ARAMA ÖZET ŞERİDİ */}
@@ -4004,15 +4053,13 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                       </th>
                       <th className="p-3 w-16 text-center">Daire</th>
                       <th className="p-3 w-24 text-center">Bölüm Tipi</th>
-                      <th className="p-3 min-w-[210px]">Tahsis Tarafı & Hak Sahibi</th>
+                      <th className="p-3 min-w-[230px]">Tahsis Tarafı & Hak Sahibi</th>
                       <th className="p-3 w-24">T.C. Kimlik</th>
                       <th className="p-3 w-20 text-right">Brüt (m²)</th>
                       {params.enableSerefiye && (
                         <th className="p-3 w-24 text-center">Şerefiye</th>
                       )}
-                      {params.enableLandShareBalancing && (
-                        <th className="p-3 w-24 text-center">Arsa Payı (KMK)</th>
-                      )}
+                      <th className="p-3 w-32 text-center">Arsa Payı & Hisse %</th>
                       <th className="p-3 w-28 text-right">Peşinat (TL)</th>
                       <th className="p-3 w-20 text-center">
                         <div className="flex flex-col items-center">
@@ -4044,9 +4091,9 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                       <tr>
                         <td
                           colSpan={
-                            10 +
+                            11 +
                             (params.enableSerefiye ? 1 : 0) +
-                            (params.enableLandShareBalancing ? 2 : 0)
+                            (params.enableLandShareBalancing ? 1 : 0)
                           }
                           className="p-8 text-center text-slate-400 font-medium"
                         >
@@ -4194,13 +4241,20 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                               </select>
                             </td>
 
-                            {/* Malik / Tahsis Seçimi & Ad Soyad (Tekil Tahsis Kuralı) */}
+                            {/* Malik / Tahsis Seçimi & Ad Soyad (Tek Tablo Birleşik Malik Yönetimi) */}
                             <td className="p-2">
                               <div className="space-y-1">
                                 <div className="flex items-center gap-1">
                                   <select
                                     value={isContractor ? '__CONTRACTOR__' : (linkedOwner?.id || '')}
-                                    onChange={(e) => handleAssignFlatTarget(flat.id, e.target.value)}
+                                    onChange={(e) => {
+                                      if (e.target.value === '__NEW_OWNER__') {
+                                        handleOpenNewLandowner();
+                                        setDraftSelectedFlatIds([flat.id]);
+                                        return;
+                                      }
+                                      handleAssignFlatTarget(flat.id, e.target.value);
+                                    }}
                                     className={`w-full text-[11px] px-2 py-1 rounded-lg border font-bold cursor-pointer ${
                                       isContractor
                                         ? 'bg-indigo-50 border-indigo-200 text-indigo-800'
@@ -4221,7 +4275,18 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                         👤 {owner.name} ({getOwnerSharePercent(owner).toFixed(1)}%)
                                       </option>
                                     ))}
+                                    <option value="__NEW_OWNER__">➕ Yeni Malik Oluştur & Ata...</option>
                                   </select>
+                                  {linkedOwner && !isContractor && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenEditLandowner(linkedOwner)}
+                                      className="p-1 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 border border-slate-200 shrink-0 cursor-pointer"
+                                      title={`${linkedOwner.name} iletişim, özel anlaşma ve çoklu bölüm kartını düzenle`}
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
                                 </div>
                                 <input
                                   type="text"
@@ -4237,6 +4302,35 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                       : 'bg-white border-slate-200 focus:border-indigo-500 text-slate-800 shadow-2xs'
                                   }`}
                                 />
+                                {linkedOwner && !isContractor && (() => {
+                                  const linkedOwnerUnitCount = params.flats.filter(
+                                    (f) =>
+                                      f.ownerId === linkedOwner.id &&
+                                      !(params.contractorFlatIds?.includes(f.id) || f.isContractorShare)
+                                  ).length;
+                                  return (
+                                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                      {linkedOwnerUnitCount > 1 && (
+                                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                          🔗 {linkedOwnerUnitCount} Bölüm
+                                        </span>
+                                      )}
+                                      {linkedOwner.phone && (
+                                        <span className="text-[9px] font-mono text-slate-500">
+                                          📞 {linkedOwner.phone}
+                                        </span>
+                                      )}
+                                      {linkedOwner.specialAgreement && (
+                                        <span
+                                          className="text-[9px] text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 truncate max-w-[170px]"
+                                          title={linkedOwner.specialAgreement}
+                                        >
+                                          📝 {linkedOwner.specialAgreement}
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
                               </div>
                             </td>
 
@@ -4278,14 +4372,19 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                   <span className="text-[10px] text-slate-400">m²</span>
                                 </div>
                                 {calc && (
-                                  <div className="text-[9px] text-slate-500 font-mono text-right leading-tight border-t border-slate-200/50 pt-1 mt-1 w-full max-w-[130px]">
+                                  <div className="text-[9px] text-slate-500 font-mono text-right leading-tight border-t border-slate-200/50 pt-1 mt-1 w-full max-w-[140px]">
+                                    {(flat.multiFloorLabel || calc.multiFloorLabel) && (
+                                      <div className="text-[9px] font-bold text-indigo-700 bg-indigo-50/80 px-1 py-0.5 rounded mb-0.5 text-right">
+                                        {flat.multiFloorLabel || calc.multiFloorLabel}
+                                      </div>
+                                    )}
                                     <div>Net: <span className="font-bold text-emerald-700">{calc.netArea} m²</span></div>
                                     <div>Ortak: <span className="font-bold text-slate-600">+{calc.commonAreaShare} m²</span></div>
-                                    <div>Balkon: <span className="font-bold text-indigo-600">{calc.balconyAreaShare > 0 ? `${calc.balconyAreaShare} m²` : 'Yok'}</span></div>
-                                    {calc.cantileverAreaShare > 0 && (
-                                      <div>Çıkma: <span className="font-bold text-amber-700">+{calc.cantileverAreaShare} m²</span></div>
-                                    )}
+                                    <div>Balkon: <span className="font-bold text-indigo-600">{calc.balconyAreaShare > 0 ? `+${calc.balconyAreaShare} m²` : 'Yok'}</span></div>
                                     <div className="font-bold text-slate-900 border-t border-dashed border-slate-200 pt-0.5 mt-0.5">Topl: {calc.totalGrossArea} m²</div>
+                                    {calc.cantileverAreaShare > 0 && (
+                                      <div className="text-[8.5px] text-amber-700/90 mt-0.5">(Çıkma dahil: {calc.cantileverAreaShare} m²)</div>
+                                    )}
                                   </div>
                                 )}
                               </div>
@@ -4325,10 +4424,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                               </td>
                             )}
 
-                            {/* Arsa Payı (KMK Hisse / Payda) - Sadece Arsa Payı Dengeleme Açıkken */}
-                            {params.enableLandShareBalancing && (
-                              <td className="p-2 text-center">
-                                <div className="flex items-center justify-center gap-1 font-mono text-xs">
+                            {/* Merkezi Arsa Payı (Bölüm KMK Pay/Payda & Malik Hisse % Çift Yönlü Bağlı) */}
+                            <td className="p-2 text-center">
+                              <div className="flex flex-col items-center gap-1 font-mono text-xs">
+                                <div className="flex items-center justify-center gap-1">
                                   <input
                                     type="number"
                                     min="0"
@@ -4340,15 +4439,41 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                         Math.max(0, parseInt(e.target.value) || 0)
                                       )
                                     }
+                                    disabled={isContractor}
                                     placeholder="0"
-                                    className="w-12 text-xs px-1 py-1 rounded-lg border text-center font-bold bg-emerald-50/60 border-emerald-300 text-emerald-950"
+                                    title="Bağımsız bölüm tapu arsa payı (Pay/Payda) — malik hisse yüzdesiyle otomatik senkronize edilir"
+                                    className={`w-12 text-xs px-1 py-1 rounded-lg border text-center font-bold ${
+                                      isContractor
+                                        ? 'bg-slate-100 text-slate-400 border-transparent'
+                                        : 'bg-emerald-50/60 border-emerald-300 text-emerald-950'
+                                    }`}
                                   />
                                   <span className="text-[10px] text-slate-400">
                                     /{flat.landShareDenominator || params.totalLandShareDenominator || 1000}
                                   </span>
                                 </div>
-                              </td>
-                            )}
+                                {!isContractor && linkedOwner && (
+                                  <div className="flex items-center justify-center gap-0.5 text-[10px]">
+                                    <span className="text-slate-400 font-sans">Malik:</span>
+                                    <input
+                                      type="number"
+                                      step="0.5"
+                                      min="0"
+                                      max="100"
+                                      value={getOwnerSharePercent(linkedOwner)}
+                                      onChange={(e) =>
+                                        handleInlineUpdateLandowner(linkedOwner.id, {
+                                          sharePercent: Math.max(0, Math.min(100, parseFloat(e.target.value) || 0)),
+                                        })
+                                      }
+                                      title={`${linkedOwner.name} toplam arsa hisse yüzdesi (%) — değiştirildiğinde malikin bağımsız bölümlerinin arsa payları otomatik güncellenir`}
+                                      className="w-12 px-1 py-0.5 rounded border border-slate-200 bg-white text-right font-mono text-[10px] font-bold text-indigo-800"
+                                    />
+                                    <span className="text-slate-500 font-bold">%</span>
+                                  </div>
+                                )}
+                              </div>
+                            </td>
 
                             {/* Peşinat TL (Inline Input) */}
                             <td className="p-2 text-right">
@@ -4379,10 +4504,13 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
 
                             {/* Hibe Checkbox & Mahsup Tutarı */}
                             <td className="p-2 text-center">
-                              <label className="inline-flex flex-col items-center justify-center cursor-pointer select-none">
+                              <div className="inline-flex flex-col items-center justify-center select-none">
                                 <input
                                   type="checkbox"
-                                  checked={flat.useGrant !== undefined ? flat.useGrant : (flat.useTransformationCredit ?? false)}
+                                  checked={
+                                    !calc?.grantBlockedByOwnerLimit &&
+                                    (flat.useGrant !== undefined ? flat.useGrant : (flat.useTransformationCredit ?? false))
+                                  }
                                   onChange={(e) => handleToggleFlatGrant(originalIndex, e.target.checked)}
                                   disabled={isContractor}
                                   className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300 disabled:opacity-40 cursor-pointer"
@@ -4391,10 +4519,24 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                   <span className="text-[9px] font-mono font-bold text-emerald-700 mt-0.5 whitespace-nowrap">
                                     -{(calc.usedGrant || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                                   </span>
+                                ) : calc?.grantBlockedByOwnerLimit ? (
+                                  <div className="flex flex-col items-center mt-0.5 gap-0.5">
+                                    <span className="text-[8px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1 rounded whitespace-nowrap">
+                                      6306: No {calc.grantUsedOnFlatId}’de
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleTransferGrantToFlat(flat.id)}
+                                      className="text-[8px] font-bold text-indigo-700 hover:text-indigo-900 underline cursor-pointer whitespace-nowrap"
+                                      title="Malikin tek hibe hakkını bu bağımsız bölüme taşı"
+                                    >
+                                      Buraya Taşı
+                                    </button>
+                                  </div>
                                 ) : (
                                   <span className="text-[9px] text-slate-300 mt-0.5">-</span>
                                 )}
-                              </label>
+                              </div>
                             </td>
 
                             {/* Kredi Checkbox & Mahsup Tutarı */}
@@ -4852,7 +4994,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                   <label className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-900 cursor-pointer select-none">
                                     <input
                                       type="checkbox"
-                                      checked={flat.useGrant !== undefined ? flat.useGrant : (flat.useTransformationCredit ?? false)}
+                                      checked={
+                                        !calc?.grantBlockedByOwnerLimit &&
+                                        (flat.useGrant !== undefined ? flat.useGrant : (flat.useTransformationCredit ?? false))
+                                      }
                                       onChange={(e) => handleToggleFlatGrant(originalIndex, e.target.checked)}
                                       className="rounded text-emerald-600 focus:ring-emerald-500 w-3.5 h-3.5 cursor-pointer"
                                       disabled={isContractor}
@@ -4862,6 +5007,20 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                   {calc && (calc.usedGrant || 0) > 0 && (
                                     <div className="text-[9px] font-mono font-bold text-emerald-700 mt-1">
                                       Mahsup: -{(calc.usedGrant || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                                    </div>
+                                  )}
+                                  {calc?.grantBlockedByOwnerLimit && (
+                                    <div className="mt-1 space-y-1">
+                                      <div className="text-[9px] font-semibold text-amber-800">
+                                        6306 Tek Hibe: No {calc.grantUsedOnFlatId}’de aktif
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTransferGrantToFlat(flat.id)}
+                                        className="px-1.5 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[9px] font-bold cursor-pointer"
+                                      >
+                                        Hibeyi Buraya Taşı
+                                      </button>
                                     </div>
                                   )}
                                 </div>
@@ -4970,9 +5129,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           </div>
         )}
       </div>
-
-        </div>
-      )}
+      </div>
 
       {/* UÇAN PANEL (MALİK DETAY VE ÖDEME TAKVİMİ SLIDE-OVER DRAWER) */}
       {selectedFlatId !== null && selectedFlatResult && (
@@ -5297,29 +5454,25 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                           <strong className="font-mono text-emerald-800">{selectedFlatResult.netArea} m²</strong>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-slate-500">Bölüm Brüt Alanı:</span>
-                          <strong className="font-mono text-slate-800">{selectedFlatResult.grossArea} m²</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Bina Ortak Alan Payı:</span>
+                          <span className="text-slate-500">Ortak Alan & Duvar Payı:</span>
                           <strong className="font-mono text-slate-800">+{selectedFlatResult.commonAreaShare} m²</strong>
                         </div>
-                        {selectedFlatResult.cantileverAreaShare > 0 && (
-                          <div className="flex justify-between">
-                            <span className="text-slate-500">Çıkma Katkısı:</span>
-                            <strong className="font-mono text-slate-800">+{selectedFlatResult.cantileverAreaShare} m²</strong>
-                          </div>
-                        )}
                         <div className="flex justify-between">
                           <span className="text-slate-500">Balkon / Teras Alanı:</span>
                           <strong className="font-mono text-slate-800">
-                            {selectedFlatResult.balconyAreaShare > 0 ? `${selectedFlatResult.balconyAreaShare} m²` : 'Yok'}
+                            {selectedFlatResult.balconyAreaShare > 0 ? `+${selectedFlatResult.balconyAreaShare} m²` : 'Yok'}
                           </strong>
                         </div>
                         <div className="flex justify-between pt-1.5 border-t border-dashed border-slate-200 font-bold text-slate-900 text-xs">
-                          <span>Genel Toplam Brüt Alan:</span>
+                          <span>Toplam Brüt Alan:</span>
                           <strong className="font-mono text-indigo-900">{selectedFlatResult.totalGrossArea} m²</strong>
                         </div>
+                        {selectedFlatResult.cantileverAreaShare > 0 && (
+                          <div className="flex justify-between text-[10px] text-amber-700 pt-0.5">
+                            <span>Çıkma Payı (Toplam Brüte Dahil):</span>
+                            <strong className="font-mono">{selectedFlatResult.cantileverAreaShare} m²</strong>
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -5378,7 +5531,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                             <label className="flex items-center gap-2 text-[10px] font-bold text-emerald-950 cursor-pointer select-none">
                               <input
                                 type="checkbox"
-                                checked={currentFlat.useGrant !== undefined ? currentFlat.useGrant : (currentFlat.useTransformationCredit ?? false)}
+                                checked={
+                                  !selectedFlatResult.grantBlockedByOwnerLimit &&
+                                  (currentFlat.useGrant !== undefined ? currentFlat.useGrant : (currentFlat.useTransformationCredit ?? false))
+                                }
                                 onChange={(e) => handleToggleFlatGrant(flatIndex, e.target.checked)}
                                 className="rounded text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer"
                                 disabled={selectedFlatResult.isContractorShare}
@@ -5388,6 +5544,19 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                             {(selectedFlatResult.usedGrant || 0) > 0 ? (
                               <div className="text-[10px] font-mono font-bold text-emerald-800 pt-1 border-t border-emerald-200/60">
                                 Mahsup: -{(selectedFlatResult.usedGrant || 0).toLocaleString('tr-TR')} TL
+                              </div>
+                            ) : selectedFlatResult.grantBlockedByOwnerLimit ? (
+                              <div className="pt-1 border-t border-amber-200/80 space-y-1">
+                                <div className="text-[10px] text-amber-900 font-semibold">
+                                  6306 Tek Hibe Kuralı: Bu malikin hibesi Bölüm No {selectedFlatResult.grantUsedOnFlatId}’de kullanılıyor.
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleTransferGrantToFlat(currentFlat.id)}
+                                  className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold cursor-pointer"
+                                >
+                                  Hibeyi Bu Bölüme Taşı
+                                </button>
                               </div>
                             ) : (
                               <div className="text-[10px] text-slate-400 font-mono pt-1">Uygulanmadı</div>
