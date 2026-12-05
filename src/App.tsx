@@ -1,20 +1,18 @@
-import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, Suspense } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, Suspense } from 'react';
 import {
   CheckCircle2,
   AlertCircle,
   Settings2,
   Menu as MenuIcon,
   Check,
-  PanelLeftClose,
-  PanelLeft,
   ShieldCheck,
   X,
 } from 'lucide-react';
 import { Header } from './components/Header';
+import { SidebarNav } from './components/SidebarNav';
 import { AdminLicenseManager } from './components/AdminLicenseManager';
 import { CompactSummaryBar } from './components/CompactSummaryBar';
 import { TabLoadingSkeleton } from './components/TabLoadingSkeleton';
-import { Logo } from './components/Logo';
 
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useFirebaseSync } from './context/FirebaseSyncContext';
@@ -65,7 +63,9 @@ import {
   TabId,
   TAB_CATEGORIES,
   isProjectStudioTab,
+  mergeSavedTabsConfig,
   resolveSidebarActiveStage,
+  serializeTabsConfig,
 } from './config/tabs';
 
 
@@ -150,17 +150,10 @@ export default function App() {
     try {
       const saved = localStorage.getItem('ab_yapi_tabs');
       if (saved) {
-        const parsed = JSON.parse(saved) as Partial<TabConfig>[];
-        // Restore icon references and enforce canonical order and category from DEFAULT_TABS
-        return DEFAULT_TABS.map(defaultTab => {
-          const savedTab = parsed.find(t => t.id === defaultTab.id);
-          return savedTab
-            ? { ...defaultTab, visible: savedTab.visible ?? defaultTab.visible, order: defaultTab.order, category: defaultTab.category, shortLabel: defaultTab.shortLabel, label: defaultTab.label }
-            : defaultTab;
-        }).sort((a, b) => a.order - b.order);
+        return mergeSavedTabsConfig(JSON.parse(saved));
       }
     } catch (e) {}
-    return DEFAULT_TABS;
+    return mergeSavedTabsConfig(null);
   });
 
   const [activeTab, setActiveTab] = useState<TabId>('profile');
@@ -179,13 +172,15 @@ export default function App() {
     return true;
   });
 
-  const toggleSidebar = () => {
-    const next = !sidebarOpen;
-    setSidebarOpen(next);
-    try {
-      localStorage.setItem('ab_yapi_sidebar', String(next));
-    } catch (e) {}
-  };
+  const toggleSidebar = useCallback(() => {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('ab_yapi_sidebar', String(next));
+      } catch (e) {}
+      return next;
+    });
+  }, []);
 
   const focusElementById = (targetId?: string) => {
     if (!targetId) return;
@@ -204,7 +199,7 @@ export default function App() {
     }, 120);
   };
 
-  const navigateToWorkbenchStage = (
+  const navigateToWorkbenchStage = useCallback((
     stage: number,
     focusFieldId?: string,
     options?: WorkbenchStageNavigationOptions
@@ -223,7 +218,7 @@ export default function App() {
       nonce: workbenchNavNonceRef.current,
     });
     setActiveTab('kurulum');
-  };
+  }, []);
 
   const handleSummaryChipNavigate = (itemId: string) => {
     let targetTab: TabId = 'kurulum';
@@ -295,10 +290,34 @@ export default function App() {
   const [appMode, setAppMode] = useState<'full' | 'lite'>('full');
 
   const handleSaveTabs = (newTabs: TabConfig[]) => {
-    setTabsConfig(newTabs);
+    const mergedTabs = mergeSavedTabsConfig(serializeTabsConfig(newTabs));
+    const serialized = serializeTabsConfig(mergedTabs);
+    const nowIso = new Date().toISOString();
+    setTabsConfig(mergedTabs);
     try {
-      localStorage.setItem('ab_yapi_tabs', JSON.stringify(newTabs));
+      localStorage.setItem('ab_yapi_tabs', JSON.stringify(serialized));
+      localStorage.setItem('ab_yapi_active_updated_at', nowIso);
     } catch (e) {}
+    lastLocalSignatureRef.current = JSON.stringify({
+      params,
+      buildingModelParams,
+      activeTab,
+      tabs: serialized,
+    });
+    if (user && isAuthInitialized && isLicensed) {
+      saveActiveStateToCloud(
+        params,
+        buildingModelParams,
+        {
+          activeTab,
+          tabsConfig: serialized,
+        },
+        nowIso
+      ).catch((err) => {
+        console.warn('Menü ayarları buluta kaydedilemedi:', err);
+      });
+    }
+    showNotification('success', 'Menü ayarları kaydedildi.');
   };
 
   const [params, setParams] = useState<ProjectParams>(() => {
@@ -740,35 +759,37 @@ export default function App() {
             if (cloudActiveTabValid(cloudActiveTab)) {
               setActiveTab(cloudActiveTab);
             }
+            let syncedTabs = tabsConfig;
             if (cloudTabsConfig) {
-              setTabsConfig(prev => {
-                const updatedTabs = prev.map(defaultTab => {
-                  const savedTab = cloudTabsConfig.find((t: any) => t.id === defaultTab.id);
-                  return savedTab ? {
-                    ...defaultTab,
-                    visible: savedTab.visible ?? defaultTab.visible,
-                    order: savedTab.order ?? defaultTab.order,
-                    label: savedTab.label ?? defaultTab.label,
-                    shortLabel: savedTab.shortLabel ?? defaultTab.shortLabel
-                  } : defaultTab;
-                }).sort((a, b) => a.order - b.order);
-                return updatedTabs;
-              });
+              syncedTabs = mergeSavedTabsConfig(cloudTabsConfig);
+              setTabsConfig(syncedTabs);
               try {
-                localStorage.setItem('ab_yapi_tabs', JSON.stringify(cloudTabsConfig));
+                localStorage.setItem('ab_yapi_tabs', JSON.stringify(serializeTabsConfig(syncedTabs)));
               } catch (e) {}
             }
-          }
 
-          const resolvedTimestamp = cloudActiveState.updatedAt || new Date().toISOString();
-          try {
-            localStorage.setItem('ab_yapi_active_updated_at', resolvedTimestamp);
-          } catch (e) {}
-          lastLocalSignatureRef.current = JSON.stringify({
-            params: nextParams,
-            buildingModelParams: nextModel,
-            activeTab: nextActiveTab,
-          });
+            const resolvedTimestamp = cloudActiveState.updatedAt || new Date().toISOString();
+            try {
+              localStorage.setItem('ab_yapi_active_updated_at', resolvedTimestamp);
+            } catch (e) {}
+            lastLocalSignatureRef.current = JSON.stringify({
+              params: nextParams,
+              buildingModelParams: nextModel,
+              activeTab: nextActiveTab,
+              tabs: serializeTabsConfig(syncedTabs),
+            });
+          } else {
+            const resolvedTimestamp = cloudActiveState.updatedAt || new Date().toISOString();
+            try {
+              localStorage.setItem('ab_yapi_active_updated_at', resolvedTimestamp);
+            } catch (e) {}
+            lastLocalSignatureRef.current = JSON.stringify({
+              params: nextParams,
+              buildingModelParams: nextModel,
+              activeTab: nextActiveTab,
+              tabs: serializeTabsConfig(tabsConfig),
+            });
+          }
         } else {
           // Local state is newer (or cloud is empty); back up local active state to cloud
           const pushTs = localUpdatedAt || new Date().toISOString();
@@ -780,13 +801,7 @@ export default function App() {
             buildingModelParams,
             {
               activeTab,
-              tabsConfig: tabsConfig.map(t => ({
-                id: t.id,
-                visible: t.visible,
-                order: t.order,
-                label: t.label,
-                shortLabel: t.shortLabel
-              }))
+              tabsConfig: serializeTabsConfig(tabsConfig)
             },
             pushTs
           ).catch(err => {
@@ -814,7 +829,8 @@ export default function App() {
 
   // High-performance debounced persistence (Local Storage & Cloud)
   useEffect(() => {
-    const currentSignature = JSON.stringify({ params, buildingModelParams, activeTab });
+    const serializedTabs = serializeTabsConfig(tabsConfig);
+    const currentSignature = JSON.stringify({ params, buildingModelParams, activeTab, tabs: serializedTabs });
     if (!lastLocalSignatureRef.current) {
       lastLocalSignatureRef.current = currentSignature;
     }
@@ -826,7 +842,7 @@ export default function App() {
       try {
         localStorage.setItem('ab_yapi_last_params', JSON.stringify(params));
         localStorage.setItem('ab_yapi_building_model', JSON.stringify(buildingModelParams));
-        localStorage.setItem('ab_yapi_tabs', JSON.stringify(tabsConfig));
+        localStorage.setItem('ab_yapi_tabs', JSON.stringify(serializedTabs));
         if (hasChanged) {
           localStorage.setItem('ab_yapi_active_updated_at', nowIso);
           lastLocalSignatureRef.current = currentSignature;
@@ -839,13 +855,7 @@ export default function App() {
           buildingModelParams,
           {
             activeTab,
-            tabsConfig: tabsConfig.map(t => ({
-              id: t.id,
-              visible: t.visible,
-              order: t.order,
-              label: t.label,
-              shortLabel: t.shortLabel
-            }))
+            tabsConfig: serializedTabs
           },
           nowIso
         ).catch(err => {
@@ -860,8 +870,9 @@ export default function App() {
   useEffect(() => {
     const flushData = () => {
       try {
-        const currentSignature = JSON.stringify({ params, buildingModelParams, activeTab });
-        const nextTabs = JSON.stringify(tabsConfig);
+        const serializedTabs = serializeTabsConfig(tabsConfig);
+        const currentSignature = JSON.stringify({ params, buildingModelParams, activeTab, tabs: serializedTabs });
+        const nextTabs = JSON.stringify(serializedTabs);
         const prevTabs = localStorage.getItem('ab_yapi_tabs');
         const hasPendingChanges =
           (Boolean(lastLocalSignatureRef.current) && currentSignature !== lastLocalSignatureRef.current) ||
@@ -1274,6 +1285,7 @@ const handleQuickSave = () => {
           params: blankParams,
           buildingModelParams: blankModel,
           activeTab: 'gecmis',
+          tabs: serializeTabsConfig(tabsConfig),
         });
         if (user && isLicensed) {
           saveActiveStateToCloud(
@@ -1281,13 +1293,7 @@ const handleQuickSave = () => {
             blankModel,
             {
               activeTab: 'gecmis',
-              tabsConfig: tabsConfig.map(t => ({
-                id: t.id,
-                visible: t.visible,
-                order: t.order,
-                label: t.label,
-                shortLabel: t.shortLabel,
-              })),
+              tabsConfig: serializeTabsConfig(tabsConfig),
             },
             deletedAt
           ).catch(() => {});
@@ -1359,26 +1365,45 @@ const handleQuickSave = () => {
   };
 
   // Group tabs by category (omit empty categories so no ghost headers appear)
-  const workbenchVisible = tabsConfig.some(tab => tab.id === 'kurulum' && tab.visible);
+  const workbenchVisible = useMemo(
+    () => tabsConfig.some(tab => tab.id === 'kurulum' && tab.visible),
+    [tabsConfig]
+  );
   const isStudioContextActive = isProjectStudioTab(activeTab);
   const activeSidebarStage = resolveSidebarActiveStage(activeTab, requestedSetupStep);
   const effectiveWorkbenchVisible = workbenchVisible || isStudioContextActive;
-  const categorizedTabs = TAB_CATEGORIES.map(cat => ({
-    ...cat,
-    tabs: tabsConfig.filter(tab => {
-      if (tab.category !== cat.id) return false;
-      if (cat.id !== 'project_studio') return tab.visible;
-      if (activeTab === 'profile') return false;
-      if (effectiveWorkbenchVisible) return tab.id === 'kurulum';
-      return tab.visible;
-    }).sort((a, b) => a.order - b.order)
-  })).filter(cat => cat.tabs.length > 0);
+  const categorizedTabs = useMemo(
+    () =>
+      TAB_CATEGORIES.map(cat => ({
+        ...cat,
+        tabs: tabsConfig.filter(tab => {
+          if (tab.category !== cat.id) return false;
+          if (cat.id !== 'project_studio') return tab.visible;
+          if (activeTab === 'profile') return false;
+          if (effectiveWorkbenchVisible) return tab.id === 'kurulum';
+          return tab.visible;
+        }).sort((a, b) => a.order - b.order)
+      })).filter(cat => cat.tabs.length > 0),
+    [tabsConfig, activeTab, effectiveWorkbenchVisible]
+  );
+
+  const handleSidebarSelectTab = useCallback((tabId: TabId) => {
+    if (tabId === 'kurulum' && activeTab !== 'kurulum') {
+      navigateToWorkbenchStage(activeSidebarStage ?? requestedSetupStep ?? 1);
+    } else {
+      setActiveTab(tabId);
+    }
+  }, [activeTab, activeSidebarStage, requestedSetupStep, navigateToWorkbenchStage]);
 
   const handleRootErrorReset = () => {
     setIsProjectTransferOpen(false);
     setIsMenuSettingsOpen(false);
     setIsAdminLicensesOpen(false);
   };
+
+  const handleOpenMenuSettings = useCallback(() => {
+    setIsMenuSettingsOpen(true);
+  }, []);
 
   // If mobile Lite mode is active, render the dedicated LiteMobileView
   if (appMode === 'lite') {
@@ -1419,138 +1444,21 @@ const handleQuickSave = () => {
       }`}
     >
       <div className="flex flex-1 relative w-full min-w-0">
-        {/* DESKTOP SIDEBAR (Hidden on mobile and automatically hidden when Project Flow Diagram is expanded) */}
-        <aside
-          className={`${
-            activeTab === 'kurulum' && isProjectFlowOpen ? 'hidden md:flex xl:hidden' : 'hidden md:flex'
-          } flex-col shrink-0 border-r transition-all duration-300 print:hidden sticky top-0 h-screen z-20 ${
-            sidebarOpen ? 'w-64' : 'w-16'
-          } ${
-            isGray ? 'bg-slate-100 border-slate-300' : 'bg-white border-slate-200/60'
-          }`}
-        >
-          {/* Sidebar Logo & Branding Header */}
-          <div className="h-16 flex items-center justify-between px-3.5 border-b border-slate-100 shrink-0 min-w-0">
-            {sidebarOpen ? (
-              <div className="flex items-center gap-2 min-w-0 flex-1 animate-fade-in pr-1 overflow-hidden">
-                <Logo size="sm" variant="compact" theme={theme} />
-              </div>
-            ) : (
-              <div className="mx-auto">
-                <Logo size="sm" variant="icon" theme={theme} />
-              </div>
-            )}
-            <button
-              onClick={toggleSidebar}
-              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors hidden md:block cursor-pointer active:scale-95 shrink-0 ml-1"
-              title={sidebarOpen ? "Menüyü Daralt" : "Menüyü Genişlet"}
-            >
-              {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeft className="w-4 h-4" />}
-            </button>
-          </div>
-
-          {/* Sidebar Menu Items (Categorized with light hiyerarsi & badges) */}
-          <div className="flex-1 overflow-y-auto py-4 px-3 space-y-5 no-scrollbar">
-            {categorizedTabs.map((cat, idx) => (
-              <div key={cat.id} className="space-y-1.5">
-                {sidebarOpen && (
-                  <div className="flex items-center justify-between px-2 pt-1 mb-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <h4 className="text-[10px] uppercase tracking-wider font-black text-slate-500">
-                        {cat.label}
-                      </h4>
-                      {cat.badge && (
-                        <span className="text-[9px] px-1.5 py-0.2 rounded-md font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200/60">
-                          {cat.badge}
-                        </span>
-                      )}
-                    </div>
-                    {idx > 0 && <div className="h-[1px] flex-1 bg-slate-200/60 ml-2" />}
-                  </div>
-                )}
-                <div className="space-y-1">
-                  {cat.tabs.map((tab) => {
-                    const Icon = tab.icon;
-                    const isActive =
-                      activeTab === tab.id ||
-                      (tab.id === 'kurulum' && isStudioContextActive);
-                    return (
-                      <React.Fragment key={tab.id}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (tab.id === 'kurulum' && activeTab !== 'kurulum') {
-                              navigateToWorkbenchStage(activeSidebarStage ?? requestedSetupStep ?? 1);
-                            } else {
-                              setActiveTab(tab.id);
-                            }
-                          }}
-                          title={tab.label}
-                          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap overflow-hidden group cursor-pointer relative ${
-                            isActive
-                              ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20 font-black scale-[1.01]'
-                              : isGray
-                              ? 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/80'
-                              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90'
-                          }`}
-                        >
-                          {isActive && (
-                            <span className="absolute left-0 top-2 bottom-2 w-1 bg-white rounded-r-full shadow-xs" />
-                          )}
-                          <Icon className={`w-4 h-4 shrink-0 transition-colors ${
-                            isActive ? 'text-white' : 'text-slate-400 group-hover:text-slate-700'
-                          }`} />
-                          {sidebarOpen && (
-                            <span className="truncate flex-1 text-left animate-fade-in font-semibold">
-                              {tab.shortLabel}
-                            </span>
-                          )}
-                          {sidebarOpen && tab.id === 'gecmis' && (
-                            <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-extrabold ${
-                              isActive ? 'bg-indigo-500 text-white' : 'bg-pink-100 text-pink-800'
-                            }`}>
-                              {archiveProjectCount}
-                            </span>
-                          )}
-                        </button>
-                        
-                        {/* Render Sub-tabs if active and sidebar is open */}
-                        {sidebarOpen && isActive && tab.subTabs && (
-                          <div className="ml-7 mt-1.5 mb-2 space-y-1 border-l-2 border-indigo-100 pl-2.5 animate-fade-in-up">
-                            {tab.subTabs.map((sub) => {
-                              const isSubActive = activeSidebarStage === sub.step;
-                              return (
-                                <button
-                                  key={sub.id}
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (sub.step) navigateToWorkbenchStage(sub.step);
-                                  }}
-                                  className={`w-full text-left py-1.5 px-2 rounded-lg text-[10px] font-bold transition-all flex items-center gap-2 ${
-                                    isSubActive
-                                      ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/50'
-                                      : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100/70'
-                                  }`}
-                                >
-                                  {isSubActive && <div className="w-1.5 h-1.5 rounded-full bg-indigo-600 animate-pulse" />}
-                                  <span className="truncate">{sub.label}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Sidebar Collapse Quick Actions Footer */}
-
-        </aside>
+        {/* DESKTOP SIDEBAR (Isolated memoized component; hidden on mobile and at xl+ when Project Flow Diagram is expanded) */}
+        <SidebarNav
+          categorizedTabs={categorizedTabs}
+          activeTab={activeTab}
+          isStudioContextActive={isStudioContextActive}
+          activeSidebarStage={activeSidebarStage}
+          sidebarOpen={sidebarOpen}
+          isHiddenForFlowDiagram={activeTab === 'kurulum' && isProjectFlowOpen}
+          theme={theme}
+          archiveProjectCount={archiveProjectCount}
+          onToggleSidebar={toggleSidebar}
+          onSelectTab={handleSidebarSelectTab}
+          onSelectWorkbenchStage={navigateToWorkbenchStage}
+          onOpenMenuSettings={handleOpenMenuSettings}
+        />
 
         {/* RIGHT CONTENT BODY COLUMN */}
         <div className="flex-1 flex flex-col min-w-0 overflow-x-clip relative">

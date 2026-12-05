@@ -1,16 +1,8 @@
 import React, { useMemo } from 'react';
 import { ProjectParams, CalculationResult, AppTheme } from '../../types';
+import { WORKBENCH_STAGES } from '../../config/tabs';
 import { evaluateWorkbenchProject, StageStatus, WorkbenchEvaluation } from './WorkbenchLiveSummary';
 import {
-  Home,
-  Compass,
-  Layers,
-  Box,
-  FileSpreadsheet,
-  DollarSign,
-  Users,
-  FileText,
-  Hammer,
   CheckCircle2,
   Clock,
   AlertCircle,
@@ -48,22 +40,7 @@ export const WorkbenchSidebar: React.FC<WorkbenchSidebarProps> = ({
     [propEvaluation, params, results, isProjectSaved]
   );
 
-  const stages: Array<{
-    id: number;
-    title: string;
-    desc: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }> = [
-    { id: 1, title: '1. Müşteri ve Proje Tanımlama', desc: 'Kimlik, adres ve proje modeli', icon: Home },
-    { id: 2, title: '2. Arsa ve İmar Analizi', desc: 'Parsel, TAKS/KAKS, imar, otopark', icon: Compass },
-    { id: 3, title: '3. Mimari Tasarım ve Yapılandırma', desc: 'Kat, cephe, daire matrisi', icon: Layers },
-    { id: 4, title: '4. 3D Tasarım ve Görselleştirme', desc: '3D model, AI render ve güneş', icon: Box },
-    { id: 5, title: '5. Teknik Şartname ve Metraj', desc: 'Şartname, keşif ve donanım', icon: FileSpreadsheet },
-    { id: 6, title: '6. Maliyet ve Fizibilite', desc: 'Bütçe, rayiç ve CFO raporu', icon: DollarSign },
-    { id: 7, title: '7. Malik Paylaşımı ve Ticari Model', desc: 'Malik CRM, pay ve destekler', icon: Users },
-    { id: 8, title: '8. Teklif ve Sözleşme', desc: 'Müşteri teklifi ve sözleşme', icon: FileText },
-    { id: 9, title: '9. Proje ve Şantiye Yönetimi', desc: 'İcra, taşeron ve arşiv', icon: Hammer },
-  ];
+  const stages = WORKBENCH_STAGES;
 
   const statusMeta: Record<StageStatus, { label: string }> = {
     completed: { label: 'Tamamlandı' },

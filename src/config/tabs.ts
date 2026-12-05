@@ -1,10 +1,8 @@
 import {
-  Calculator,
   FileText,
   FileSpreadsheet,
   ScrollText,
   BarChart3,
-  History,
   Box,
   Compass,
   Building,
@@ -13,6 +11,9 @@ import {
   Activity,
   Briefcase,
   Layers,
+  Home,
+  DollarSign,
+  Hammer,
   LucideIcon
 } from 'lucide-react';
 
@@ -25,6 +26,26 @@ export interface SubTabConfig {
   label: string;
   step?: number;
 }
+
+export interface WorkbenchStageMeta {
+  id: number;
+  subTabId: string;
+  title: string;
+  desc: string;
+  icon: LucideIcon;
+}
+
+export const WORKBENCH_STAGES: WorkbenchStageMeta[] = [
+  { id: 1, subTabId: 'step-1', title: '1. Müşteri ve Proje Tanımlama', desc: 'Kimlik, adres ve proje modeli', icon: Home },
+  { id: 2, subTabId: 'step-2', title: '2. Arsa ve İmar Analizi', desc: 'Parsel, TAKS/KAKS, imar, otopark', icon: Compass },
+  { id: 3, subTabId: 'step-3', title: '3. Mimari Tasarım ve Yapılandırma', desc: 'Kat, cephe, daire matrisi', icon: Layers },
+  { id: 4, subTabId: 'step-4', title: '4. 3D Tasarım ve Görselleştirme', desc: '3D model, AI render ve güneş', icon: Box },
+  { id: 5, subTabId: 'step-5', title: '5. Teknik Şartname ve Metraj', desc: 'Şartname, keşif ve donanım', icon: FileSpreadsheet },
+  { id: 6, subTabId: 'step-6', title: '6. Maliyet ve Fizibilite', desc: 'Bütçe, rayiç ve CFO raporu', icon: DollarSign },
+  { id: 7, subTabId: 'step-7', title: '7. Malik Paylaşımı ve Ticari Model', desc: 'Malik CRM, pay ve destekler', icon: Users },
+  { id: 8, subTabId: 'step-8', title: '8. Teklif ve Sözleşme', desc: 'Müşteri teklifi ve sözleşme', icon: FileText },
+  { id: 9, subTabId: 'step-9', title: '9. Proje ve Şantiye Yönetimi', desc: 'İcra, taşeron ve arşiv', icon: Hammer },
+];
 
 export interface TabConfig {
   id: TabId;
@@ -57,17 +78,11 @@ export const DEFAULT_TABS: TabConfig[] = [
     visible: false, 
     order: 3,
     category: 'project_studio',
-    subTabs: [
-      { id: 'step-1', label: '1. Müşteri ve Proje Tanımlama', step: 1 },
-      { id: 'step-2', label: '2. Arsa ve İmar Analizi', step: 2 },
-      { id: 'step-3', label: '3. Mimari Tasarım ve Yapılandırma', step: 3 },
-      { id: 'step-4', label: '4. 3D Tasarım ve Görselleştirme', step: 4 },
-      { id: 'step-5', label: '5. Teknik Şartname ve Metraj', step: 5 },
-      { id: 'step-6', label: '6. Maliyet ve Fizibilite', step: 6 },
-      { id: 'step-7', label: '7. Malik Paylaşımı ve Ticari Model', step: 7 },
-      { id: 'step-8', label: '8. Teklif ve Sözleşme', step: 8 },
-      { id: 'step-9', label: '9. Proje ve Şantiye Yönetimi', step: 9 },
-    ]
+    subTabs: WORKBENCH_STAGES.map((stage) => ({
+      id: stage.subTabId,
+      label: stage.title,
+      step: stage.id,
+    })),
   },
   { id: 'model', label: '3D Tasarım ve Görselleştirme', shortLabel: '3D Tasarım', icon: Box, visible: false, order: 4, category: 'project_studio' },
   { id: 'sartname', label: 'Teknik Şartname & Standartlar', shortLabel: 'Teknik Şartname', icon: FileSpreadsheet, visible: false, order: 5, category: 'project_studio' },
@@ -100,4 +115,83 @@ export function resolveSidebarActiveStage(activeTab: TabId, requestedSetupStep?:
   }
   return STANDALONE_TAB_TO_WORKBENCH_STAGE[activeTab] ?? null;
 }
+
+export interface SerializedTabConfig {
+  id: TabId;
+  visible: boolean;
+  order: number;
+  label: string;
+  shortLabel: string;
+}
+
+const LEGACY_WORKBENCH_LABELS = new Set([
+  '1. Proje Çalışma Masası',
+  '1. Çalışma Masası',
+]);
+
+export function serializeTabsConfig(tabs: readonly TabConfig[]): SerializedTabConfig[] {
+  return tabs.map((tab, index) => ({
+    id: tab.id,
+    visible: Boolean(tab.visible),
+    order: typeof tab.order === 'number' && Number.isFinite(tab.order) ? tab.order : index,
+    label: tab.label,
+    shortLabel: tab.shortLabel,
+  }));
+}
+
+export function mergeSavedTabsConfig(savedTabs: unknown): TabConfig[] {
+  if (!Array.isArray(savedTabs)) {
+    return DEFAULT_TABS.map((tab, index) => ({ ...tab, order: index }));
+  }
+
+  const byId = new Map<string, Partial<SerializedTabConfig>>();
+  for (const item of savedTabs) {
+    if (item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string') {
+      byId.set((item as { id: string }).id, item as Partial<SerializedTabConfig>);
+    }
+  }
+
+  const merged = DEFAULT_TABS.map((defaultTab, defaultIndex) => {
+    const saved = byId.get(defaultTab.id);
+    if (!saved) {
+      return { ...defaultTab, order: defaultIndex };
+    }
+
+    const rawLabel = typeof saved.label === 'string' ? saved.label.trim().slice(0, 120) : '';
+    const rawShortLabel = typeof saved.shortLabel === 'string' ? saved.shortLabel.trim().slice(0, 60) : '';
+
+    const normalizedLabel =
+      rawLabel && !(defaultTab.id === 'kurulum' && LEGACY_WORKBENCH_LABELS.has(rawLabel))
+        ? rawLabel
+        : defaultTab.label;
+    const normalizedShortLabel =
+      rawShortLabel && !(defaultTab.id === 'kurulum' && LEGACY_WORKBENCH_LABELS.has(rawShortLabel))
+        ? rawShortLabel
+        : defaultTab.shortLabel;
+
+    return {
+      ...defaultTab,
+      visible: typeof saved.visible === 'boolean' ? saved.visible : defaultTab.visible,
+      order: typeof saved.order === 'number' && Number.isFinite(saved.order) ? saved.order : defaultIndex,
+      label: normalizedLabel,
+      shortLabel: normalizedShortLabel,
+    };
+  });
+
+  const defaultOrderById = new Map<TabId, number>(DEFAULT_TABS.map((t, idx) => [t.id, idx]));
+  merged.sort((a, b) => {
+    if (a.order !== b.order) return a.order - b.order;
+    return (defaultOrderById.get(a.id) ?? 0) - (defaultOrderById.get(b.id) ?? 0);
+  });
+
+  // Safety guard: ensure at least one core navigation tab stays visible
+  const hasVisibleCore = merged.some((tab) => tab.category === 'contractor_core' && tab.visible);
+  if (!hasVisibleCore) {
+    const profileTab = merged.find((tab) => tab.id === 'profile');
+    if (profileTab) profileTab.visible = true;
+  }
+
+  return merged.map((tab, index) => ({ ...tab, order: index }));
+}
+
 
