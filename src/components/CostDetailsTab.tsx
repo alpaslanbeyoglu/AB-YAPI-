@@ -31,6 +31,9 @@ import {
   ShieldCheck,
   FileSpreadsheet,
   Car,
+  Pencil,
+  Check,
+  RotateCcw,
 } from 'lucide-react';
 import { ProjectParams, CalculationResult, AppTheme } from '../types';
 import { getSteelTypeName, getConcreteGradeName } from '../utils/calculatorEngine';
@@ -43,6 +46,17 @@ import {
 import { DEFAULT_PARAMS as BASE_COSTS } from '../utils/calculatorEngine';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
 import { getConcreteBasePrice, getReinforcementBasePrice } from '../utils/companyPrices';
+import {
+  buildCompanyProfilePricePatch,
+  buildCompanyProfilePriceResetPatch,
+  computeEffectiveUnitPriceFromBase,
+  getCommodityPriceSpec,
+  getCurrentBasePriceForItem,
+  getSavedCompanyPriceForItem,
+  parsePriceInput,
+} from '../utils/commodityPricePersistence';
+import { printHtmlContent } from '../utils/pdfExport';
+import { escapeHtml } from '../utils/cfoAndReportHelpers';
 
 interface CostDetailsTabProps {
   params: ProjectParams;
@@ -81,7 +95,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
   onCalculate,
   viewMode = 'full',
 }) => {
-  const { profile: companyProfile } = useCompanyProfile();
+  const { profile: companyProfile, updateProfile: updateCompanyProfile } = useCompanyProfile();
   const updateParam = <K extends keyof ProjectParams>(key: K, value: ProjectParams[K]) => {
     if (onChangeParams) {
       onChangeParams({
@@ -121,8 +135,130 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
   const isTakeoffOnly = viewMode === 'takeoff';
   const isCostOnly = viewMode === 'cost';
 
+  // Inline commodity card persistent price editing state
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [editingPriceDraft, setEditingPriceDraft] = useState<string>('');
+  const [saveToCompanyCatalog, setSaveToCompanyCatalog] = useState<boolean>(true);
+  const [editingError, setEditingError] = useState<string | null>(null);
+  const [savedFeedback, setSavedFeedback] = useState<{ itemId: string; message: string } | null>(null);
+
+  useEffect(() => {
+    if (!savedFeedback) return;
+    const timer = window.setTimeout(() => setSavedFeedback(null), 2800);
+    return () => window.clearTimeout(timer);
+  }, [savedFeedback]);
+
+  const startEditingCard = (itemId: string) => {
+    const spec = getCommodityPriceSpec(itemId);
+    if (!spec) return;
+    const currentBase = getCurrentBasePriceForItem(itemId, params, results);
+    setEditingCardId(itemId);
+    setEditingPriceDraft(String(currentBase));
+    setSaveToCompanyCatalog(Boolean(spec.companyPriceKey));
+    setEditingError(null);
+  };
+
+  const cancelEditingCard = () => {
+    setEditingCardId(null);
+    setEditingPriceDraft('');
+    setEditingError(null);
+  };
+
+  const handleSaveCardPrice = (itemId: string) => {
+    const spec = getCommodityPriceSpec(itemId);
+    if (!spec) return;
+    const parsed = parsePriceInput(editingPriceDraft);
+    if (parsed === null) {
+      setEditingError('Lütfen 0 veya üzeri geçerli bir fiyat girin.');
+      return;
+    }
+    if (spec.requiresPositiveValue && parsed <= 0) {
+      setEditingError('Bu kalem için 0 TL’den büyük bir birim fiyat girin (varsayılana dönmek için Varsayılan butonunu kullanın).');
+      return;
+    }
+
+    if (onChangeParams) {
+      onChangeParams({
+        ...params,
+        [spec.paramKey]: parsed,
+      });
+    }
+
+    let persistedToCompany = false;
+    if (saveToCompanyCatalog && spec.companyPriceKey) {
+      const profilePatch = buildCompanyProfilePricePatch(companyProfile, spec, parsed, params);
+      if (profilePatch) {
+        updateCompanyProfile(profilePatch);
+        persistedToCompany = true;
+      }
+    }
+
+    setEditingCardId(null);
+    setEditingPriceDraft('');
+    setEditingError(null);
+    setSavedFeedback({
+      itemId,
+      message: persistedToCompany
+        ? 'Kalıcı firma fiyatı ve proje güncellendi'
+        : 'Proje birim fiyatı kaydedildi',
+    });
+  };
+
+  const handleResetCardPrice = (itemId: string) => {
+    const spec = getCommodityPriceSpec(itemId);
+    if (!spec) return;
+
+    const resetParamValue =
+      itemId === 't5' ||
+      itemId === 't6' ||
+      itemId === 't7' ||
+      itemId === 't8' ||
+      itemId === 't9' ||
+      itemId === 't9b' ||
+      itemId === 't10' ||
+      itemId === 't11' ||
+      itemId === 't12' ||
+      itemId === 'i8'
+        ? undefined
+        : spec.defaultValue;
+
+    if (onChangeParams) {
+      onChangeParams({
+        ...params,
+        [spec.paramKey]: resetParamValue,
+      });
+    }
+
+    if (spec.companyPriceKey) {
+      const resetPatch = buildCompanyProfilePriceResetPatch(companyProfile, spec, params);
+      if (resetPatch) {
+        updateCompanyProfile(resetPatch);
+      }
+    }
+
+    setEditingCardId(null);
+    setEditingPriceDraft('');
+    setEditingError(null);
+    setSavedFeedback({
+      itemId,
+      message: 'Sistem varsayılan fiyatına dönüldü',
+    });
+  };
+
+  const handleApplySavedCompanyPrice = (itemId: string, amountTry: number) => {
+    const spec = getCommodityPriceSpec(itemId);
+    if (!spec || !onChangeParams) return;
+    onChangeParams({
+      ...params,
+      [spec.paramKey]: amountTry,
+    });
+    setSavedFeedback({
+      itemId,
+      message: 'Kayıtlı firma fiyatı projeye uygulandı',
+    });
+  };
+
   // Simulation states
-  const [simBase, setSimBase] = useState<number>(0);
   const [simFx, setSimFx] = useState<number>(10);
   const [simMat, setSimMat] = useState<number>(15);
   const [simLab, setSimLab] = useState<number>(20);
@@ -130,8 +266,39 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
   const donutSvgRef = useRef<SVGSVGElement>(null);
   const stackedSvgRef = useRef<SVGSVGElement>(null);
 
-  const isLight = theme === 'light';
+  const isDark = theme === 'dark';
   const isGray = theme === 'gray';
+
+  const cardSurface = isDark
+    ? 'bg-slate-900 border-slate-700 text-slate-100'
+    : isGray
+    ? 'bg-slate-100 border-slate-300 text-slate-900'
+    : 'bg-white border-slate-200 text-slate-900';
+
+  const subSurface = isDark
+    ? 'bg-slate-800/80 border-slate-700 text-slate-200'
+    : isGray
+    ? 'bg-white border-slate-300 text-slate-800'
+    : 'bg-slate-50 border-slate-200 text-slate-800';
+
+  const dividerBorder = isDark ? 'border-slate-700' : 'border-slate-200/80';
+  const headingText = isDark ? 'text-white' : 'text-slate-900';
+  const bodyText = isDark ? 'text-slate-300' : 'text-slate-700';
+  const mutedText = isDark ? 'text-slate-400' : 'text-slate-500';
+  const segmentedBg = isDark
+    ? 'bg-slate-800 border-slate-700'
+    : isGray
+    ? 'bg-slate-200/90 border-slate-300'
+    : 'bg-slate-100 border-slate-200';
+  const segmentedActive = isDark
+    ? 'bg-slate-700 text-white shadow-xs'
+    : 'bg-white text-indigo-700 shadow-xs';
+  const segmentedInactive = isDark
+    ? 'text-slate-300 hover:text-white'
+    : 'text-slate-600 hover:text-slate-900';
+  const inputSurface = isDark
+    ? 'bg-slate-800 border-slate-700 text-slate-100 placeholder:text-slate-400 focus:bg-slate-800'
+    : 'bg-slate-50 border-slate-300 text-slate-800 placeholder:text-slate-400 focus:bg-white';
 
   // Currency multiplier
   const effectiveUsdRate = params.usdRate > 0 ? params.usdRate : BASE_COSTS.usdRate;
@@ -140,7 +307,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
 
   // Extract variables with boundary protection
   const totalArea = Math.max(10, results.totalArea || 100);
-  const flatCount = Math.max(1, params.flatCount || 10);
+  const flatCount = Math.max(1, results.flatCount || params.flatCount || 10);
   const multiplier = Math.max(0.1, params.costMultiplier || 1);
   const activeKabaTypeMult = params.quality === 'luxury' ? 1.15 : params.quality === 'premium' ? 1.08 : 1.0;
   const activeInceTypeMult = params.quality === 'luxury' ? 1.25 : params.quality === 'premium' ? 1.12 : 1.0;
@@ -611,11 +778,6 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
       : []),
   ];
 
-  // Update simBase once totalSum is known
-  useEffect(() => {
-    setSimBase(totalSum);
-  }, [totalSum]);
-
   // Filtered items based on active filter category and search query
   const filteredItems = useMemo(() => {
     return materialItems.filter((item) => {
@@ -669,7 +831,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
         .append('path')
         .attr('d', arc as any)
         .attr('fill', (d) => d.data.color)
-        .attr('stroke', '#ffffff')
+        .attr('stroke', isDark ? '#0f172a' : '#ffffff')
         .attr('stroke-width', 2.5)
         .style('cursor', 'pointer')
         .style('transition', 'all 0.2s ease');
@@ -759,20 +921,22 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
         .on('mouseleave', () => setHoveredData(null));
 
       // Y-Axis
-      g.append('g')
+      const yAxisGroup = g.append('g')
         .call(
           d3.axisLeft(y).tickFormat((d) => {
             const str = d.toString();
             return str.length > 14 ? str.substring(0, 13) + '…' : str;
           })
-        )
-        .selectAll('text')
+        );
+      yAxisGroup.selectAll('text')
         .style('font-size', '10px')
         .style('font-weight', '600')
-        .style('fill', '#475569');
+        .style('fill', isDark ? '#cbd5e1' : '#475569');
+      yAxisGroup.selectAll('path, line')
+        .style('stroke', isDark ? '#475569' : '#cbd5e1');
 
       // X-Axis
-      g.append('g')
+      const xAxisGroup = g.append('g')
         .attr('transform', `translate(0,${height})`)
         .call(
           d3.axisBottom(x).ticks(4).tickFormat((d) => {
@@ -783,12 +947,14 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               ? `${(num / 1000).toFixed(0)}K`
               : `${num}`;
           })
-        )
-        .selectAll('text')
+        );
+      xAxisGroup.selectAll('text')
         .style('font-size', '9px')
-        .style('fill', '#64748b');
+        .style('fill', isDark ? '#94a3b8' : '#64748b');
+      xAxisGroup.selectAll('path, line')
+        .style('stroke', isDark ? '#475569' : '#cbd5e1');
     }
-  }, [activeChart, costGroups, totalSum, rate]);
+  }, [activeChart, costGroups, totalSum, rate, isDark]);
 
   // Export to CSV
   const handleExportCsv = () => {
@@ -813,6 +979,73 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  // Clean A4 print export without app chrome
+  const handlePrintCostTable = () => {
+    const compTitle = escapeHtml(companyProfile?.companyName || 'AB YAPI');
+    const projectAddr = escapeHtml(params.projectAddress || 'Proje Adresi Belirtilmedi');
+    const calcDate = escapeHtml(results.calculatedAt || new Date().toLocaleDateString('tr-TR'));
+    const rowsHtml = filteredItems
+      .map((item) => {
+        const share = totalSum > 0 ? (item.total / totalSum) * 100 : 0;
+        return `<tr>
+          <td style="padding:7px;border:1px solid #cbd5e1;font-family:monospace;">${escapeHtml(item.id.toUpperCase())}</td>
+          <td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(getCategoryName(item.category))}</td>
+          <td style="padding:7px;border:1px solid #cbd5e1;font-weight:600;">${escapeHtml(item.name)}</td>
+          <td style="padding:7px;border:1px solid #cbd5e1;text-align:right;font-variant-numeric:tabular-nums;">${item.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} ${escapeHtml(item.unit)}</td>
+          <td style="padding:7px;border:1px solid #cbd5e1;text-align:right;font-variant-numeric:tabular-nums;">${sym}${(item.unitPrice * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</td>
+          <td style="padding:7px;border:1px solid #cbd5e1;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;">${sym}${(item.total * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</td>
+          <td style="padding:7px;border:1px solid #cbd5e1;text-align:right;font-variant-numeric:tabular-nums;">%${share.toFixed(1)}</td>
+        </tr>`;
+      })
+      .join('');
+
+    const html = `<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <title>${compTitle} - Maliyet ve Metraj Cetveli</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; font-size: 12px; line-height: 1.5; }
+    h1 { font-size: 16px; margin: 0 0 4px; }
+    .meta { color: #475569; font-size: 11px; margin-bottom: 14px; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    th { background: #1e293b; color: #ffffff; padding: 8px 7px; border: 1px solid #334155; text-align: left; }
+    .num { text-align: right; }
+    tfoot td { background: #f1f5f9; font-weight: 700; padding: 9px 7px; border: 1px solid #94a3b8; }
+  </style>
+</head>
+<body>
+  <h1>${compTitle} — İnşaat Maliyet ve Metraj Cetveli (${currency})</h1>
+  <div class="meta">Proje: ${projectAddr} · Tarih: ${calcDate} · Toplam Alan: ${totalArea.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} m² · Kur: ${effectiveUsdRate.toFixed(2)} TL/$</div>
+  <table>
+    <thead>
+      <tr>
+        <th>Kod</th>
+        <th>Grup</th>
+        <th>İmalat Kalemi</th>
+        <th class="num">Metraj</th>
+        <th class="num">Birim Fiyat</th>
+        <th class="num">Toplam Tutar</th>
+        <th class="num">Pay</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+    <tfoot>
+      <tr>
+        <td colspan="5">Kârsız İnşaat İmalat Cetveli Genel Toplamı</td>
+        <td class="num">${sym}${(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</td>
+        <td class="num">%100,0</td>
+      </tr>
+    </tfoot>
+  </table>
+</body>
+</html>`;
+
+    printHtmlContent(html, `${companyProfile?.companyName || 'AB_YAPI'}_Maliyet_Metraj_Cetveli`);
   };
 
   const getCategoryBadgeClass = (category: string) => {
@@ -857,26 +1090,19 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
       {!isTakeoffOnly && (
       <>
       {/* 1. TOP HEADER & METRIC BANNER */}
-      <div
-        className={`p-6 rounded-2xl border ${
-          isGray ? 'bg-slate-100 border-slate-300' : 'bg-white border-slate-200'
-        } shadow-sm`}
-      >
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-100">
+      <div className={`p-6 rounded-2xl border shadow-xs ${cardSurface}`}>
+        <div className={`flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b ${dividerBorder}`}>
           <div>
             <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-xl bg-indigo-600 text-white shadow-xs">
-                <Calculator className="w-5 h-5" />
+              <div className="p-2 rounded-xl bg-indigo-600 text-white shadow-xs shrink-0">
+                <Calculator className="w-5 h-5" aria-hidden="true" />
               </div>
               <div>
-                <h2 className="text-lg font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
-                  Maliyet & Metraj Detay Analizi
-                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    Proje fiyatları
-                  </span>
+                <h2 className={`text-lg font-bold tracking-tight ${headingText}`}>
+                  Maliyet &amp; Metraj Detay Analizi
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Tüm kaba inşaat (beton, demir, tuğla, kalıp), ince işler, tesisat ve resmi harçların şeffaf metraj dökümü.
+                <p className={`text-xs mt-0.5 ${mutedText}`}>
+                  Proje baz fiyatları ile kaba inşaat, ince işler, tesisat ve resmi harçların şeffaf metraj dökümü.
                 </p>
               </div>
             </div>
@@ -885,13 +1111,14 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
           {/* Action Buttons: Currency, Rayiç Ayarları, PDF, CSV */}
           <div className="flex flex-wrap items-center gap-2">
             {/* Currency Toggle */}
-            <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+            <div className={`flex items-center p-1 rounded-xl border ${segmentedBg}`} role="group" aria-label="Para birimi seçimi">
               <button
                 type="button"
                 id="btn-currency-tl"
+                aria-pressed={currency === 'TL'}
                 onClick={() => setCurrency('TL')}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  currency === 'TL' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                className={`min-h-9 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                  currency === 'TL' ? segmentedActive : segmentedInactive
                 }`}
               >
                 ₺ Türk Lirası
@@ -899,9 +1126,10 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               <button
                 type="button"
                 id="btn-currency-usd"
+                aria-pressed={currency === 'USD'}
                 onClick={() => setCurrency('USD')}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  currency === 'USD' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                className={`min-h-9 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap font-mono tabular-nums transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                  currency === 'USD' ? segmentedActive : segmentedInactive
                 }`}
               >
                 $ USD ({effectiveUsdRate.toFixed(2)})
@@ -912,16 +1140,23 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             <button
               type="button"
               id="btn-toggle-cost-settings"
+              aria-expanded={isCostSettingsOpen}
               onClick={() => setIsCostSettingsOpen(!isCostSettingsOpen)}
-              className={`flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
+              className={`min-h-10 flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                 isCostSettingsOpen
                   ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                  : isDark
+                  ? 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
                   : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
               }`}
             >
-              <Settings2 className="w-4 h-4" />
+              <Settings2 className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Birim Fiyatları Düzenle</span>
-              {isCostSettingsOpen ? <ChevronUp className="w-3.5 h-3.5 ml-0.5" /> : <ChevronDown className="w-3.5 h-3.5 ml-0.5" />}
+              {isCostSettingsOpen ? (
+                <ChevronUp className="w-3.5 h-3.5 ml-0.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 ml-0.5 shrink-0" aria-hidden="true" />
+              )}
             </button>
 
             {/* CSV Export */}
@@ -929,10 +1164,14 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               type="button"
               id="btn-export-csv"
               onClick={handleExportCsv}
-              className="flex items-center gap-1.5 px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold cursor-pointer transition-colors"
+              className={`min-h-10 flex items-center gap-1.5 px-3 py-2 border rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                isDark
+                  ? 'bg-emerald-950/50 hover:bg-emerald-900/60 text-emerald-300 border-emerald-700'
+                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
+              }`}
               title="Metraj cetvelini Excel / CSV olarak indir"
             >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+              <FileSpreadsheet className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Excel / CSV İndir</span>
             </button>
 
@@ -940,11 +1179,15 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             <button
               type="button"
               id="btn-print-report"
-              onClick={() => window.print()}
-              className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold cursor-pointer transition-colors"
+              onClick={handlePrintCostTable}
+              className={`min-h-10 flex items-center gap-1.5 px-3 py-2 border rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                isDark
+                  ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+              }`}
               title="A4 formatında yazdır veya PDF kaydet"
             >
-              <Printer className="w-4 h-4 text-slate-600" />
+              <Printer className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Yazdır / PDF</span>
             </button>
           </div>
@@ -1024,20 +1267,24 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
           </div>
         </div>
 
-        <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+        <div className={`mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border px-4 py-3 ${subSurface}`}>
           <div className="min-w-0">
-            <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Bu projede kullanılan baz fiyatlar</div>
-            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-700">
-              <span>Beton <strong className="font-mono">{(params.priceConcrete ?? 3850).toLocaleString('tr-TR')} ₺/m³</strong></span>
-              <span>Demir <strong className="font-mono">{(params.priceSteel ?? 36200).toLocaleString('tr-TR')} ₺/ton</strong></span>
-              <span>Kur <strong className="font-mono">{effectiveUsdRate.toLocaleString('tr-TR')} ₺/$</strong></span>
+            <div className={`text-[11px] font-semibold ${mutedText}`}>Bu projede kullanılan baz fiyatlar</div>
+            <div className={`mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs ${bodyText}`}>
+              <span>Beton <strong className="font-mono tabular-nums">{(params.priceConcrete ?? 3850).toLocaleString('tr-TR')} ₺/m³</strong></span>
+              <span>Demir <strong className="font-mono tabular-nums">{(params.priceSteel ?? 36200).toLocaleString('tr-TR')} ₺/ton</strong></span>
+              <span>Kur <strong className="font-mono tabular-nums">{effectiveUsdRate.toLocaleString('tr-TR')} ₺/$</strong></span>
             </div>
-            <p className="mt-1 text-[10px] text-slate-500">Bu değerler bu projenin maliyet hesabında kullanılır; kaynak fiyat listesi ve diğer kalemler düzenleme panelindedir.</p>
+            <p className={`mt-1 text-[11px] ${mutedText}`}>Bu değerler bu projenin maliyet hesabında kullanılır; kaynak fiyat listesi ve diğer kalemler düzenleme panelindedir.</p>
           </div>
           <button
             type="button"
             onClick={() => setIsCostSettingsOpen(true)}
-            className="shrink-0 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-50"
+            className={`min-h-9 shrink-0 rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+              isDark
+                ? 'border-indigo-500/40 bg-slate-900 text-indigo-300 hover:bg-slate-800'
+                : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
+            }`}
           >
             Baz fiyatları düzenle
           </button>
@@ -1107,29 +1354,31 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               </button>
               <button
                 type="button"
+                aria-pressed={activeSettingsTab === 'guvence'}
                 onClick={() => setActiveSettingsTab('guvence')}
-                className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  activeSettingsTab === 'guvence' ? 'bg-rose-600 text-white shadow-xs' : 'text-rose-600 hover:text-rose-900 hover:bg-rose-50'
+                className={`min-h-9 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+                  activeSettingsTab === 'guvence' ? 'bg-rose-600 text-white shadow-xs' : 'text-rose-700 hover:text-rose-900 hover:bg-rose-50'
                 }`}
               >
-                🛡️ Güvence & Risk (Zemin/Enflasyon)
+                Güvence &amp; Risk (Zemin/Enflasyon)
               </button>
             </div>
           </div>
 
           {/* Form Fields by Tab */}
-          <div className="bg-white p-4 rounded-xl border border-indigo-100 shadow-xs">
+          <div className="bg-white p-4 rounded-xl border border-indigo-100 shadow-xs text-slate-900">
             {activeSettingsTab === 'kaba' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div className="col-span-1 sm:col-span-2 lg:col-span-4 flex items-center gap-2 mb-2">
                   <input
+                    id="chk-total-labor-price"
                     type="checkbox"
                     checked={!!params.useTotalLaborPrice}
                     onChange={(e) => updateParam('useTotalLaborPrice', e.target.checked)}
                     className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded"
                   />
-                  <label className="text-xs font-bold text-slate-700">
-                    Kalıp, Demir, Beton ve Duvar İşçiliğini "Toplam Birim Fiyat" olarak gir
+                  <label htmlFor="chk-total-labor-price" className="text-xs font-semibold text-slate-700 cursor-pointer">
+                    Kalıp, Demir, Beton ve Duvar İşçiliğini &ldquo;Toplam Birim Fiyat&rdquo; olarak gir
                   </label>
                 </div>
                 {params.useTotalLaborPrice && (
@@ -1141,7 +1390,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                       type="number"
                       value={params.totalLaborUnitPrice ?? 1100}
                       onChange={(e) => updateParam('totalLaborUnitPrice', Math.max(0, Number(e.target.value) || 0))}
-                      className="w-full px-3 py-2 border border-indigo-500 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                      className="w-full px-3 py-2 border border-indigo-500 rounded-lg text-xs font-bold font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                   </div>
                 )}
@@ -1150,19 +1399,19 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
                       <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                        🧱 Hazır Beton Sınıfı Seçimi
+                        Hazır Beton Sınıfı Seçimi
                       </label>
                       <select
                         value={params.concreteGrade || 'c30_37'}
                         onChange={(e) => changeConcreteGrade(e.target.value as NonNullable<ProjectParams['concreteGrade']>)}
-                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-white text-slate-800 focus:outline-none focus:border-indigo-600"
+                        className="w-full min-h-9 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       >
                         <option value="c30_37">C30/37 Hazır Beton (TBDY 2018 Yasal Asgari)</option>
                         <option value="c35_45">C35/45 Yüksek Dayanımlı Kentsel Dönüşüm Betonu</option>
-                        <option value="c40_50">C40/50 Özel Deprem & Perde Betonu</option>
+                        <option value="c40_50">C40/50 Özel Deprem &amp; Perde Betonu</option>
                         <option value="c50_60">C50/60 Ultra Yüksek Dayanımlı Beton</option>
                         <option value="c25_30">C25/30 Standart Yapı Betonu</option>
-                        <option value="custom">✏️ Özel Beton Tanımla...</option>
+                        <option value="custom">Özel Beton Tanımla...</option>
                       </select>
                     </div>
 
@@ -1174,7 +1423,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                         type="number"
                         value={params.priceConcrete ?? 3850}
                         onChange={(e) => updateParam('priceConcrete', Math.max(0, Number(e.target.value) || 0))}
-                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                        className="w-full min-h-9 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                     </div>
                   </div>
@@ -1189,7 +1438,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                         value={params.customConcreteGradeName || ''}
                         onChange={(e) => updateParam('customConcreteGradeName', e.target.value)}
                         placeholder="Örn: C45/55 Sülfata Dayanıklı Özel Sismik Beton"
-                        className="w-full px-2.5 py-1.5 border border-indigo-400 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-950 focus:outline-none"
+                        className="w-full min-h-9 px-2.5 py-1.5 border border-indigo-400 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-950 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                     </div>
                   )}
@@ -1200,20 +1449,20 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
                       <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                        ⛓️ İnşaat Demiri / Donatı Çeliği Seçimi
+                        İnşaat Demiri / Donatı Çeliği Seçimi
                       </label>
                       <select
                         value={params.steelType || 's420_nervurlu'}
                         onChange={(e) => changeReinforcementType(e.target.value as NonNullable<ProjectParams['steelType']>)}
-                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-white text-slate-800 focus:outline-none focus:border-indigo-600"
+                        className="w-full min-h-9 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       >
                         <option value="s420_nervurlu">S420 / B450C Nervürlü İnşaat Demiri (Q8-Q32 Standart)</option>
                         <option value="b500c_nervurlu">B500C / S500 Yüksek Süneklikli Deprem Çeliği</option>
                         <option value="hasir_celik">Q Tipi Çelik Hasır Mesh Donatısı (B500A)</option>
                         <option value="epoxy_coated">Epoksi Kaplamalı Korozyon Korumalı Donatı</option>
                         <option value="stainless">316L Paslanmaz Çelik İnşaat Donatısı</option>
-                        <option value="st37_flat">ST37 / S235 Yapısal Çelik Profil & Karkas</option>
-                        <option value="custom">✏️ Özel Çelik Malzemesi Tanımla...</option>
+                        <option value="st37_flat">ST37 / S235 Yapısal Çelik Profil &amp; Karkas</option>
+                        <option value="custom">Özel Çelik Malzemesi Tanımla...</option>
                       </select>
                     </div>
 
@@ -1691,44 +1940,44 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
       )}
 
       {/* 3. CANLI PİYASA GİRDİLERİ & BÜTÇE SAPMA SİMÜLATÖRÜ */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="w-full">
         {/* Bütçe & Enflasyon Simülatörü */}
         <div
-          className={`p-5 rounded-2xl border ${
-            isGray ? 'bg-slate-100 border-slate-300' : 'bg-white border-slate-200'
-          } shadow-sm transition-all duration-200 flex flex-col justify-between`}
+          className={`p-5 rounded-2xl border shadow-xs transition-colors flex flex-col justify-between ${cardSurface}`}
         >
           {/* Header & Toggle Button */}
-          <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+          <div className={`flex flex-wrap items-center justify-between gap-3 pb-3 border-b ${dividerBorder}`}>
             <button
               type="button"
+              aria-expanded={isSimulatorOpen}
               onClick={() => setIsSimulatorOpen(!isSimulatorOpen)}
-              className="flex items-center gap-2 text-left cursor-pointer group select-none"
-              title={isSimulatorOpen ? 'Simülatörü Kapat' : 'Simülatörü Aç'}
+              className="flex items-center gap-2.5 text-left cursor-pointer group select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
             >
-              <div className="p-1.5 rounded-lg bg-amber-50 text-amber-600 group-hover:bg-amber-100 transition-colors">
-                <TrendingUp className="w-4 h-4" />
+              <div className="p-2 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                <TrendingUp className="w-4 h-4" aria-hidden="true" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-slate-800 group-hover:text-indigo-600 transition-colors flex items-center gap-1.5">
-                  <span>Bütçe & Sapma Simülatörü</span>
+                <h3 className={`text-sm font-bold group-hover:text-indigo-500 transition-colors ${headingText}`}>
+                  Bütçe &amp; Sapma Simülatörü
                 </h3>
-                <span className="text-[10px] text-slate-400 block font-medium">
-                  {isSimulatorOpen ? 'Fiyat risk simülasyonu açık' : 'Kapalı (Tıklayarak açın)'}
+                <span className={`text-[11px] block font-medium ${mutedText}`}>
+                  {isSimulatorOpen ? 'Fiyat risk simülasyonu açık' : 'Kapalı · Tıklayarak açın'}
                 </span>
               </div>
             </button>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2.5">
               {(() => {
                 const deltaRate = (simFx * 0.2 + simMat * 0.55 + simLab * 0.25) / 100;
                 const hasDeviation = simFx > 0 || simMat > 0 || simLab > 0;
                 return (
                   <span
-                    className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${
+                    className={`text-xs font-mono tabular-nums font-bold ${
                       hasDeviation
-                        ? 'bg-rose-50 text-rose-700 border-rose-200'
-                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                        ? isDark
+                          ? 'text-rose-400'
+                          : 'text-rose-700'
+                        : mutedText
                     }`}
                   >
                     {hasDeviation ? `+${(deltaRate * 100).toFixed(1)}% Sapma` : '%0 Standart'}
@@ -1737,131 +1986,153 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               })()}
               <button
                 type="button"
+                aria-expanded={isSimulatorOpen}
+                aria-label={isSimulatorOpen ? 'Bütçe simülatörünü daralt' : 'Bütçe simülatörünü genişlet'}
                 onClick={() => setIsSimulatorOpen(!isSimulatorOpen)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-                title={isSimulatorOpen ? 'Simülatörü Kapat' : 'Simülatörü Aç'}
+                className={`min-h-9 min-w-9 flex items-center justify-center rounded-lg border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                  isDark
+                    ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
+                    : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+                }`}
               >
                 {isSimulatorOpen ? (
-                  <ChevronUp className="w-4 h-4 text-slate-600" />
+                  <ChevronUp className="w-4 h-4" aria-hidden="true" />
                 ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-600" />
+                  <ChevronDown className="w-4 h-4" aria-hidden="true" />
                 )}
               </button>
             </div>
           </div>
 
           {isSimulatorOpen ? (
-            <div className="space-y-3 pt-3 animate-fade-in">
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                Döviz, malzeme veya işçilik fiyatlarındaki olası artışların projenize etkisini test edin.
-              </p>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-4 animate-fade-in">
+              <div className="lg:col-span-7 space-y-3.5">
+                <p className={`text-xs leading-relaxed ${mutedText}`}>
+                  Döviz, malzeme veya işçilik fiyatlarındaki olası artışların projenize etkisini test edin.
+                </p>
 
-              {/* Hızlı Senaryo Butonları */}
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[9px] font-bold uppercase text-slate-400 mr-1">Ön Tanım:</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSimFx(0);
-                    setSimMat(0);
-                    setSimLab(0);
-                  }}
-                  className="px-2 py-0.5 text-[10px] font-bold rounded bg-slate-100 hover:bg-slate-200 text-slate-600 transition-colors cursor-pointer"
-                >
-                  Sıfırla (%0)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSimFx(5);
-                    setSimMat(5);
-                    setSimLab(5);
-                  }}
-                  className="px-2 py-0.5 text-[10px] font-bold rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition-colors cursor-pointer"
-                >
-                  +%5
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSimFx(15);
-                    setSimMat(15);
-                    setSimLab(15);
-                  }}
-                  className="px-2 py-0.5 text-[10px] font-bold rounded bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-200 transition-colors cursor-pointer"
-                >
-                  +%15
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSimFx(30);
-                    setSimMat(35);
-                    setSimLab(25);
-                  }}
-                  className="px-2 py-0.5 text-[10px] font-bold rounded bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 transition-colors cursor-pointer"
-                >
-                  +%30 Enflasyon
-                </button>
-              </div>
+                {/* Hızlı Senaryo Butonları */}
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className={`text-xs font-semibold mr-1 ${mutedText}`}>Ön Tanım:</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSimFx(0);
+                      setSimMat(0);
+                      setSimLab(0);
+                    }}
+                    className={`min-h-9 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                      isDark
+                        ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    Sıfırla (%0)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSimFx(5);
+                      setSimMat(5);
+                      setSimLab(5);
+                    }}
+                    className="min-h-9 px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                  >
+                    +%5
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSimFx(15);
+                      setSimMat(15);
+                      setSimLab(15);
+                    }}
+                    className="min-h-9 px-3 py-1.5 text-xs font-semibold rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-900 border border-orange-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                  >
+                    +%15
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSimFx(30);
+                      setSimMat(35);
+                      setSimLab(25);
+                    }}
+                    className="min-h-9 px-3 py-1.5 text-xs font-semibold rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                  >
+                    +%30 Enflasyon
+                  </button>
+                </div>
 
-              <div className="grid grid-cols-3 gap-2 pt-1">
-                <div>
-                  <label className="block text-[9px] font-semibold text-slate-500 uppercase mb-1">Döviz (%)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="500"
-                    value={simFx}
-                    onChange={(e) => setSimFx(Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[9px] font-semibold text-slate-500 uppercase mb-1">Malzeme (%)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="500"
-                    value={simMat}
-                    onChange={(e) => setSimMat(Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[9px] font-semibold text-slate-500 uppercase mb-1">İşçilik (%)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="500"
-                    value={simLab}
-                    onChange={(e) => setSimLab(Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-500"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                  <div>
+                    <label htmlFor="sim-input-fx" className={`block text-xs font-semibold mb-1 ${bodyText}`}>
+                      Döviz Artışı (%)
+                    </label>
+                    <input
+                      id="sim-input-fx"
+                      type="number"
+                      min="0"
+                      max="500"
+                      value={simFx}
+                      onChange={(e) => setSimFx(Math.max(0, Number(e.target.value) || 0))}
+                      className={`w-full min-h-10 px-3 py-2 border rounded-lg text-xs font-bold font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500 ${inputSurface}`}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="sim-input-mat" className={`block text-xs font-semibold mb-1 ${bodyText}`}>
+                      Malzeme Artışı (%)
+                    </label>
+                    <input
+                      id="sim-input-mat"
+                      type="number"
+                      min="0"
+                      max="500"
+                      value={simMat}
+                      onChange={(e) => setSimMat(Math.max(0, Number(e.target.value) || 0))}
+                      className={`w-full min-h-10 px-3 py-2 border rounded-lg text-xs font-bold font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500 ${inputSurface}`}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="sim-input-lab" className={`block text-xs font-semibold mb-1 ${bodyText}`}>
+                      İşçilik Artışı (%)
+                    </label>
+                    <input
+                      id="sim-input-lab"
+                      type="number"
+                      min="0"
+                      max="500"
+                      value={simLab}
+                      onChange={(e) => setSimLab(Math.max(0, Number(e.target.value) || 0))}
+                      className={`w-full min-h-10 px-3 py-2 border rounded-lg text-xs font-bold font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500 ${inputSurface}`}
+                    />
+                  </div>
                 </div>
               </div>
 
               {/* Simulation Output */}
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1.5">
+              <div className={`lg:col-span-5 p-4 rounded-xl border flex flex-col justify-center space-y-2.5 ${subSurface}`}>
                 {(() => {
                   const deltaRate = (simFx * 0.2 + simMat * 0.55 + simLab * 0.25) / 100;
                   const newSimTotal = totalSum * (1 + deltaRate);
                   const diffVal = newSimTotal - totalSum;
                   return (
                     <>
-                      <div className="flex justify-between items-center text-[10px] text-slate-500">
-                        <span>Ağırlıklı Sapma Oranı:</span>
-                        <span className="font-bold text-rose-600 font-mono">+{(deltaRate * 100).toFixed(2)}%</span>
+                      <div className={`flex justify-between items-center text-xs ${mutedText}`}>
+                        <span>Ağırlıklı Sapma Oranı</span>
+                        <span className={`font-bold font-mono tabular-nums ${isDark ? 'text-rose-400' : 'text-rose-700'}`}>
+                          +{(deltaRate * 100).toFixed(2)}%
+                        </span>
                       </div>
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="font-bold text-slate-700">Yeni Tahmini Bütçe:</span>
-                        <span className="font-extrabold text-indigo-700 font-mono">
+                      <div className="flex justify-between items-center text-sm">
+                        <span className={`font-semibold ${bodyText}`}>Yeni Tahmini Bütçe</span>
+                        <span className={`font-bold font-mono tabular-nums ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
                           {sym}{(newSimTotal * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                         </span>
                       </div>
-                      <div className="flex justify-between items-center text-[10px] pt-1 border-t border-slate-200 text-slate-400">
-                        <span>Öngörülen Risk Farkı:</span>
-                        <span className="font-bold text-rose-600 font-mono">
+                      <div className={`flex justify-between items-center text-xs pt-2 border-t ${dividerBorder} ${mutedText}`}>
+                        <span>Öngörülen Risk Farkı</span>
+                        <span className={`font-bold font-mono tabular-nums ${isDark ? 'text-rose-400' : 'text-rose-700'}`}>
                           +{sym}{(diffVal * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                         </span>
                       </div>
@@ -1871,14 +2142,16 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               </div>
             </div>
           ) : (
-            <div className="py-2 flex items-center justify-between text-xs text-slate-500">
-              <span className="text-[11px]">Simülasyon parametrelerini görüntülemek için açın.</span>
+            <div className={`pt-3 flex items-center justify-between gap-3 text-xs ${mutedText}`}>
+              <span>Döviz, malzeme ve işçilik artış senaryolarını test etmek için açın.</span>
               <button
                 type="button"
                 onClick={() => setIsSimulatorOpen(true)}
-                className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 underline cursor-pointer"
+                className={`min-h-9 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                  isDark ? 'text-indigo-300 hover:bg-slate-800' : 'text-indigo-700 hover:bg-indigo-50'
+                }`}
               >
-                Genişlet
+                Simülatörü Aç
               </button>
             </div>
           )}
@@ -1888,72 +2161,100 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
       {/* 4. D3 GRAFİK KIRILIMI (DONUT & STACKED BAR) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Grafik Alanı */}
-        <div
-          className={`lg:col-span-7 p-5 rounded-2xl border ${
-            isGray ? 'bg-slate-100 border-slate-300' : 'bg-white border-slate-200'
-          } shadow-sm flex flex-col`}
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3 mb-3">
+        <div className={`lg:col-span-7 p-5 rounded-2xl border shadow-xs flex flex-col ${cardSurface}`}>
+          <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-3 mb-3 ${dividerBorder}`}>
             <div>
-              <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-indigo-500" />
+              <h3 className={`text-sm font-bold flex items-center gap-2 ${headingText}`}>
+                <Layers className="w-4 h-4 text-indigo-500" aria-hidden="true" />
                 İmalat Gruplarına Göre Maliyet Dağılımı
               </h3>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Dilimlerin üzerine tıklayarak ilgili imalat grubunun metraj cetvelini filtreleyebilirsiniz.
+              <p className={`text-[11px] mt-0.5 ${mutedText}`}>
+                Dilimlerin veya grup satırlarının üzerine tıklayarak ilgili imalat grubunun metraj cetvelini filtreleyebilirsiniz.
               </p>
             </div>
 
             {/* Toggle chart type */}
-            <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 self-start sm:self-auto">
+            <div className={`flex items-center gap-1 p-1 rounded-xl border self-start sm:self-auto ${segmentedBg}`} role="group" aria-label="Grafik türü">
               <button
                 type="button"
+                aria-pressed={activeChart === 'donut'}
                 onClick={() => setActiveChart('donut')}
-                className={`px-2.5 py-1 text-[10px] font-bold rounded cursor-pointer ${
-                  activeChart === 'donut' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-500'
+                className={`min-h-8 px-2.5 py-1 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                  activeChart === 'donut' ? segmentedActive : segmentedInactive
                 }`}
               >
-                İmalat Kırılımı (Donut)
+                İmalat Kırılımı
               </button>
               <button
                 type="button"
+                aria-pressed={activeChart === 'stacked'}
                 onClick={() => setActiveChart('stacked')}
-                className={`px-2.5 py-1 text-[10px] font-bold rounded cursor-pointer ${
-                  activeChart === 'stacked' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-500'
+                className={`min-h-8 px-2.5 py-1 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                  activeChart === 'stacked' ? segmentedActive : segmentedInactive
                 }`}
               >
-                Malzeme vs İşçilik (Stacked)
+                Malzeme / İşçilik
               </button>
             </div>
           </div>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-6 py-2 min-h-[300px]">
             {/* SVG Container */}
-            <div className="relative w-64 h-64 shrink-0 flex items-center justify-center">
-              <svg ref={activeChart === 'donut' ? donutSvgRef : stackedSvgRef} className="w-full h-full" />
+            <div className="relative w-64 shrink-0 flex flex-col items-center justify-center">
+              <div className="relative w-64 h-64 flex items-center justify-center">
+                <svg
+                  ref={activeChart === 'donut' ? donutSvgRef : stackedSvgRef}
+                  className="w-full h-full"
+                  role="img"
+                  aria-label={activeChart === 'donut' ? 'İmalat grupları maliyet dağılım grafiği' : 'Malzeme ve işçilik yığılmış çubuk grafiği'}
+                />
 
-              {/* Dynamic Center Tooltip for Donut */}
-              {activeChart === 'donut' && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-6">
+                {/* Dynamic Center Tooltip for Donut */}
+                {activeChart === 'donut' && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-6">
+                    {hoveredData ? (
+                      <>
+                        <span className={`text-[11px] font-semibold line-clamp-1 ${mutedText}`}>{hoveredData.label}</span>
+                        <span className={`text-sm font-bold font-mono tabular-nums tracking-tight mt-0.5 ${headingText}`}>
+                          {sym}
+                          {hoveredData.value.toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+                        </span>
+                        <span className={`text-xs font-semibold font-mono tabular-nums mt-0.5 ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                          %{hoveredData.percent.toFixed(1)}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className={`text-[10px] font-semibold uppercase tracking-wider ${mutedText}`}>Toplam Bütçe</span>
+                        <span className={`text-base font-bold tracking-tight mt-1 font-mono tabular-nums ${headingText}`}>
+                          {sym}
+                          {(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+                        </span>
+                        <span className={`text-[10px] font-semibold mt-0.5 ${isDark ? 'text-indigo-300' : 'text-indigo-600'}`}>%100 İmalat Payı</span>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Dynamic Hover Readout for Stacked Chart */}
+              {activeChart === 'stacked' && (
+                <div className={`mt-2 w-full px-3 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${subSurface}`}>
                   {hoveredData ? (
                     <>
-                      <span className="text-[10px] font-bold text-slate-400 line-clamp-1">{hoveredData.label}</span>
-                      <span className="text-sm font-black text-slate-900 tracking-tight mt-0.5">
-                        {sym}
-                        {hoveredData.value.toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-                      </span>
-                      <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full mt-1 border border-indigo-100">
-                        %{hoveredData.percent.toFixed(1)}
+                      <span className="font-semibold truncate">{hoveredData.label}</span>
+                      <span className="font-mono tabular-nums font-bold shrink-0">
+                        {sym}{hoveredData.value.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} (%{hoveredData.percent.toFixed(1)})
                       </span>
                     </>
                   ) : (
                     <>
-                      <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Toplam Bütçe</span>
-                      <span className="text-base font-extrabold text-slate-900 tracking-tight mt-1 font-mono">
-                        {sym}
-                        {(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+                      <span className={`flex items-center gap-1.5 ${mutedText}`}>
+                        <span className="w-2.5 h-2.5 rounded-xs bg-blue-500 inline-block" /> Malzeme
                       </span>
-                      <span className="text-[9px] text-indigo-500 font-bold mt-0.5">%100 İmalat Payı</span>
+                      <span className={`flex items-center gap-1.5 ${mutedText}`}>
+                        <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 inline-block" /> İşçilik
+                      </span>
                     </>
                   )}
                 </div>
@@ -1964,34 +2265,41 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             <div className="flex-1 w-full flex flex-col gap-2">
               {costGroups.map((group) => {
                 const percent = totalSum > 0 ? (group.total / totalSum) * 100 : 0;
+                const isSelected = filterCategory === group.key;
                 return (
-                  <div
+                  <button
                     key={group.key}
-                    onClick={() => setFilterCategory(filterCategory === group.key ? 'all' : group.key)}
-                    className={`p-2.5 rounded-xl border transition-all cursor-pointer text-xs flex items-center justify-between ${
-                      filterCategory === group.key
-                        ? 'border-indigo-500 bg-indigo-50/50 shadow-xs'
-                        : 'border-slate-100 hover:border-slate-300 bg-slate-50/50'
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setFilterCategory(isSelected ? 'all' : group.key)}
+                    className={`w-full text-left p-3 rounded-xl border transition-colors cursor-pointer text-xs flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                      isSelected
+                        ? isDark
+                          ? 'border-indigo-500 bg-indigo-950/50'
+                          : 'border-indigo-500 bg-indigo-50/70'
+                        : isDark
+                        ? 'border-slate-700 hover:border-slate-600 bg-slate-800/60'
+                        : 'border-slate-200/80 hover:border-slate-300 bg-slate-50/60'
                     }`}
                   >
-                    <div className="flex items-center gap-2">
-                      <div className="w-3 h-3 rounded-md shrink-0" style={{ backgroundColor: group.color }} />
-                      <div>
-                        <span className="font-bold text-slate-800 block text-[11px]">{group.name}</span>
-                        <span className="text-[10px] text-slate-400">
-                          Malzeme: %{group.total > 0 ? Math.round((group.material / group.total) * 100) : 0} | İşçilik: %
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-3 h-3 rounded-sm shrink-0" style={{ backgroundColor: group.color }} aria-hidden="true" />
+                      <div className="min-w-0">
+                        <span className={`font-semibold block text-xs truncate ${headingText}`}>{group.name}</span>
+                        <span className={`text-[11px] font-mono tabular-nums ${mutedText}`}>
+                          Malzeme %{group.total > 0 ? Math.round((group.material / group.total) * 100) : 0} · İşçilik %
                           {group.total > 0 ? Math.round((group.labor / group.total) * 100) : 0}
                         </span>
                       </div>
                     </div>
-                    <div className="text-right">
-                      <span className="font-extrabold text-slate-900 block font-mono text-xs">
+                    <div className="text-right shrink-0">
+                      <span className={`font-bold block font-mono tabular-nums text-xs ${headingText}`}>
                         {sym}
                         {(group.total * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                       </span>
-                      <span className="text-[10px] font-semibold text-slate-500">%{percent.toFixed(1)}</span>
+                      <span className={`text-[11px] font-semibold font-mono tabular-nums ${mutedText}`}>%{percent.toFixed(1)}</span>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -2000,14 +2308,10 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
 
         {/* Sağ Taraf: Malzeme vs İşçilik Detay Kırılımı */}
         <div className="lg:col-span-5 flex flex-col gap-4">
-          <div
-            className={`p-5 rounded-2xl border ${
-              isGray ? 'bg-slate-100 border-slate-300' : 'bg-white border-slate-200'
-            } shadow-sm flex-1 flex flex-col justify-between`}
-          >
+          <div className={`p-5 rounded-2xl border shadow-xs flex-1 flex flex-col justify-between ${cardSurface}`}>
             <div>
-              <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2 border-b border-slate-100 pb-3 mb-3.5">
-                <Briefcase className="w-4 h-4 text-indigo-500" />
+              <h3 className={`text-sm font-bold flex items-center gap-2 border-b pb-3 mb-3.5 ${dividerBorder} ${headingText}`}>
+                <Briefcase className="w-4 h-4 text-indigo-500" aria-hidden="true" />
                 İşçilik vs Malzeme Şantiye Dengesi
               </h3>
 
@@ -2095,25 +2399,18 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
       </div>
 
       {/* 5. CANLI EMTİA VE NESNE ARAMA MOTORU */}
-      <div
-        className={`p-5 rounded-2xl border ${
-          isGray ? 'bg-slate-100 border-slate-300' : 'bg-white border-slate-200'
-        } shadow-sm space-y-4`}
-      >
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+      <div className={`p-5 rounded-2xl border shadow-xs space-y-4 ${cardSurface}`}>
+        <div className={`flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b ${dividerBorder}`}>
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-indigo-600 text-white shadow-xs">
-              <Search className="w-4 h-4" />
+            <div className="p-2 rounded-xl bg-indigo-600 text-white shadow-xs shrink-0">
+              <Search className="w-4 h-4" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                Emtia, Kalem ve Malzeme Arama Motoru
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                  Anlık Filtreleme
-                </span>
+              <h3 className={`text-sm font-bold ${headingText}`}>
+                Emtia, Kalem ve Malzeme Arama
               </h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Aramak istediğiniz kalemi (beton, demir, tuğla, kalıp, boya, pvc, mutfak, asansör, sgk vb.) yazın veya hızlı etiketleri kullanın.
+              <p className={`text-xs mt-0.5 ${mutedText}`}>
+                Aramak istediğiniz kalemi (beton, demir, tuğla, kalıp, boya, pvc, mutfak, asansör, sgk vb.) yazın veya hızlı filtreleri kullanın; kart üzerinden güncel birim fiyatı kalıcı olarak girebilirsiniz.
               </p>
             </div>
           </div>
@@ -2122,9 +2419,9 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition-colors cursor-pointer self-start md:self-auto"
+              className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition-colors cursor-pointer self-start md:self-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Aramayı Temizle</span>
             </button>
           )}
@@ -2133,29 +2430,31 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
         {/* Search input & tags */}
         <div className="space-y-2.5">
           <div className="relative">
-            <Search className="w-4 h-4 text-indigo-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-indigo-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             <input
               type="text"
               id="input-commodity-search"
+              aria-label="Emtia, malzeme veya işçilik kalemi ara"
               placeholder="Emtia veya nesne adı yazın (Örn: Beton, Demir, Tuğla, Kalıp, Asansör, PVC, Mutfak, SGK...)"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full text-xs font-medium pl-10 pr-10 py-2.5 bg-slate-50 focus:bg-white border border-slate-300 focus:border-indigo-600 rounded-xl outline-none shadow-xs transition-all text-slate-800 placeholder-slate-400"
+              className={`w-full min-h-10 text-xs font-medium pl-10 pr-10 py-2.5 border focus:border-indigo-500 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 transition-colors ${inputSurface}`}
             />
             {searchQuery && (
               <button
                 type="button"
+                aria-label="Aramayı temizle"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5"
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[10px] font-bold text-slate-400 flex items-center gap-1 mr-1">
-              <Tag className="w-3 h-3 text-slate-400" />
+            <span className={`text-xs font-semibold flex items-center gap-1 mr-1 ${mutedText}`}>
+              <Tag className="w-3.5 h-3.5" aria-hidden="true" />
               Hızlı Seç:
             </span>
             {[
@@ -2179,11 +2478,14 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                 <button
                   key={tag}
                   type="button"
+                  aria-pressed={isTagActive}
                   onClick={() => setSearchQuery(isTagActive ? '' : tag)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-all cursor-pointer ${
+                  className={`min-h-8 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                     isTagActive
                       ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                      : 'bg-white hover:bg-indigo-50 text-slate-600 border-slate-200'
+                      : isDark
+                      ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                      : 'bg-white hover:bg-indigo-50 text-slate-700 border-slate-200'
                   }`}
                 >
                   {tag}
@@ -2196,16 +2498,22 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
         {/* Live Search Value Spotlight Cards */}
         {searchQuery.trim().length > 0 && (
           <div className="space-y-3 pt-2">
-            <div className="flex items-center justify-between bg-indigo-50/70 border border-indigo-200 rounded-xl px-3.5 py-2">
-              <span className="text-xs font-bold text-indigo-950 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-indigo-600" />
+            <div
+              className={`flex items-center justify-between rounded-xl px-3.5 py-2 border ${
+                isDark
+                  ? 'bg-indigo-950/40 border-indigo-800/80'
+                  : 'bg-indigo-50/70 border-indigo-200'
+              }`}
+            >
+              <span className={`text-xs font-bold flex items-center gap-2 ${isDark ? 'text-indigo-200' : 'text-indigo-950'}`}>
+                <Sparkles className={`w-4 h-4 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} aria-hidden="true" />
                 <span>
                   "{searchQuery}" için <strong>{filteredItems.length}</strong> kalem bulundu
                 </span>
               </span>
-              <span className="text-xs font-bold text-indigo-900 font-mono">
+              <span className={`text-xs font-bold font-mono tabular-nums ${isDark ? 'text-indigo-200' : 'text-indigo-900'}`}>
                 Toplam Tutar:{' '}
-                <span className="text-sm font-black text-indigo-700">
+                <span className={`text-sm font-black ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
                   {sym}
                   {(filteredItems.reduce((sum, item) => sum + item.total, 0) * rate).toLocaleString('tr-TR', {
                     maximumFractionDigits: 0,
@@ -2215,17 +2523,65 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             </div>
 
             {filteredItems.length === 0 ? (
-              <div className="p-6 text-center bg-slate-50 rounded-xl border border-slate-200 text-slate-500 text-xs">
+              <div
+                className={`p-6 text-center rounded-xl border text-xs ${
+                  isDark
+                    ? 'bg-slate-800/60 border-slate-700 text-slate-400'
+                    : 'bg-slate-50 border-slate-200 text-slate-500'
+                }`}
+              >
                 "{searchQuery}" ile eşleşen bir malzeme veya işçilik kalemi bulunamadı.
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {filteredItems.map((item) => {
                   const sharePercent = totalSum > 0 ? (item.total / totalSum) * 100 : 0;
+                  const priceSpec = getCommodityPriceSpec(item.id);
+                  const canEditPrice = Boolean(priceSpec && onChangeParams);
+                  const isEditing = editingCardId === item.id;
+                  const currentBasePrice = priceSpec ? getCurrentBasePriceForItem(item.id, params, results) : 0;
+                  const savedCompanyPrice = priceSpec
+                    ? getSavedCompanyPriceForItem(item.id, companyProfile, params)
+                    : null;
+                  const isCompanyPriceSynced =
+                    savedCompanyPrice !== null && Math.abs(savedCompanyPrice.amount - currentBasePrice) < 0.01;
+                  const hasCustomOrSavedOverride = Boolean(
+                    priceSpec &&
+                      (savedCompanyPrice !== null || Math.abs(currentBasePrice - priceSpec.defaultValue) > 0.01)
+                  );
+
+                  const cardFactors = {
+                    kabaFactor: activeKabaTypeMult * multiplier,
+                    inceFactor: activeInceTypeMult * multiplier,
+                    multiplier,
+                  };
+                  const parsedDraft = isEditing ? parsePriceInput(editingPriceDraft) : null;
+                  const previewEffectiveUnitPrice =
+                    isEditing && priceSpec && parsedDraft !== null
+                      ? computeEffectiveUnitPriceFromBase(priceSpec, parsedDraft, cardFactors)
+                      : item.unitPrice;
+                  const previewTotal =
+                    isEditing && parsedDraft !== null
+                      ? Math.round(previewEffectiveUnitPrice * item.quantity * 100) / 100
+                      : item.total;
+                  const hasFactorEffect = Boolean(
+                    priceSpec &&
+                      parsedDraft !== null &&
+                      Math.abs(previewEffectiveUnitPrice - parsedDraft) > 0.01
+                  );
+
                   return (
                     <div
                       key={item.id}
-                      className="p-4 bg-white rounded-2xl border-2 border-indigo-200 shadow-xs hover:border-indigo-600 transition-all space-y-2.5"
+                      className={`p-4 rounded-2xl border-2 shadow-xs transition-all space-y-2.5 ${
+                        isEditing
+                          ? isDark
+                            ? 'bg-slate-900 border-indigo-500 ring-2 ring-indigo-500/20'
+                            : 'bg-white border-indigo-600 ring-2 ring-indigo-500/15'
+                          : isDark
+                          ? 'bg-slate-900 border-slate-700 hover:border-indigo-500'
+                          : 'bg-white border-indigo-200 hover:border-indigo-600'
+                      }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -2239,36 +2595,234 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                             </span>
                             <span className="text-[10px] font-mono text-slate-400 font-bold">{item.id.toUpperCase()}</span>
                           </div>
-                          <h4 className="text-xs font-bold text-slate-900 leading-tight">{item.name}</h4>
+                          <h4 className={`text-xs font-bold leading-tight ${headingText}`}>{item.name}</h4>
                         </div>
-                        <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md shrink-0">
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 tabular-nums ${
+                            isDark ? 'text-indigo-300 bg-indigo-950/70' : 'text-indigo-700 bg-indigo-50'
+                          }`}
+                        >
                           %{sharePercent.toFixed(1)} Pay
                         </span>
                       </div>
 
                       <div className="p-3 bg-slate-900 text-white rounded-xl shadow-xs">
                         <span className="text-[9px] font-bold tracking-wider text-slate-400 uppercase block">
-                          Toplam Gider Tutarı
+                          {isEditing && parsedDraft !== null ? 'Yeni Toplam Gider Tutarı (Önizleme)' : 'Toplam Gider Tutarı'}
                         </span>
-                        <div className="text-base font-black text-amber-400 font-mono mt-0.5">
-                          {sym}{(item.total * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+                        <div className="text-base font-black text-amber-400 font-mono tabular-nums mt-0.5">
+                          {sym}{(previewTotal * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2 text-[11px]">
-                        <div className="p-2 bg-slate-50 rounded-lg border border-slate-200/80">
-                          <span className="text-[10px] text-slate-400 block">Birim Fiyat:</span>
-                          <span className="font-bold text-slate-800 font-mono">
-                            {sym}{(item.unitPrice * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} / {item.unit}
-                          </span>
+                      {isEditing && priceSpec ? (
+                        <div
+                          className={`p-3 rounded-xl border space-y-2.5 ${
+                            isDark
+                              ? 'bg-slate-800/80 border-slate-700'
+                              : 'bg-indigo-50/40 border-indigo-200/80'
+                          }`}
+                        >
+                          <div className="space-y-1">
+                            <label
+                              htmlFor={`commodity-price-input-${item.id}`}
+                              className={`block text-[11px] font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}
+                            >
+                              {priceSpec.commercialRatio !== undefined
+                                ? 'Konut Baz Birim Fiyatı (₺)'
+                                : `Güncel Birim Fiyat (₺ / ${item.unit})`}
+                            </label>
+                            <div className="relative">
+                              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
+                                ₺
+                              </span>
+                              <input
+                                id={`commodity-price-input-${item.id}`}
+                                type="text"
+                                inputMode="decimal"
+                                autoFocus
+                                value={editingPriceDraft}
+                                onChange={(e) => {
+                                  setEditingPriceDraft(e.target.value);
+                                  if (editingError) setEditingError(null);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleSaveCardPrice(item.id);
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    cancelEditingCard();
+                                  }
+                                }}
+                                placeholder={String(currentBasePrice)}
+                                className={`w-full min-h-9 pl-7 pr-3 py-1.5 text-xs font-bold font-mono tabular-nums rounded-lg border outline-none focus:ring-2 focus:ring-indigo-500 ${
+                                  isDark
+                                    ? 'bg-slate-950 border-slate-600 text-white focus:border-indigo-400'
+                                    : 'bg-white border-slate-300 text-slate-900 focus:border-indigo-600'
+                                }`}
+                              />
+                            </div>
+                            {priceSpec.note && (
+                              <p className={`text-[10px] leading-snug ${mutedText}`}>{priceSpec.note}</p>
+                            )}
+                            {hasFactorEffect && (
+                              <p className={`text-[10px] font-mono tabular-nums ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                                Katsayı sonrası etkin birim: ₺{previewEffectiveUnitPrice.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} / {item.unit}
+                              </p>
+                            )}
+                            {currency === 'USD' && (
+                              <p className={`text-[10px] ${mutedText}`}>
+                                Fiyat TL cinsinden kaydedilir, USD görünümü güncel kurla çevrilir.
+                              </p>
+                            )}
+                            {editingError && (
+                              <p className="text-[11px] font-semibold text-rose-600" role="alert">
+                                {editingError}
+                              </p>
+                            )}
+                          </div>
+
+                          {priceSpec.companyPriceKey ? (
+                            <label
+                              className={`flex items-start gap-2 text-[11px] cursor-pointer select-none ${
+                                isDark ? 'text-slate-300' : 'text-slate-700'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={saveToCompanyCatalog}
+                                onChange={(e) => setSaveToCompanyCatalog(e.target.checked)}
+                                className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                              />
+                              <span className="leading-snug">
+                                Kalıcı firma fiyatı olarak kaydet <span className={mutedText}>(yeni projelerde otomatik gelir)</span>
+                              </span>
+                            </label>
+                          ) : (
+                            <p className={`text-[10px] ${mutedText}`}>
+                              Bu proje için kalıcı olarak kaydedilir.
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleSaveCardPrice(item.id)}
+                              className="min-h-8 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                            >
+                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>{saveToCompanyCatalog && priceSpec.companyPriceKey ? 'Kalıcı Kaydet' : 'Kaydet'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={cancelEditingCard}
+                              className={`min-h-8 inline-flex items-center justify-center px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${
+                                isDark
+                                  ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
+                                  : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              İptal
+                            </button>
+                            {hasCustomOrSavedOverride && (
+                              <button
+                                type="button"
+                                onClick={() => handleResetCardPrice(item.id)}
+                                title="Sistem varsayılan fiyatına dön ve kalıcı kaydı temizle"
+                                className={`min-h-8 ml-auto inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                                  isDark
+                                    ? 'text-amber-300 hover:bg-amber-950/60'
+                                    : 'text-amber-700 hover:bg-amber-50'
+                                }`}
+                              >
+                                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                                <span>Varsayılan</span>
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <div className="p-2 bg-slate-50 rounded-lg border border-slate-200/80">
-                          <span className="text-[10px] text-slate-400 block">Hesaplanan Metraj:</span>
-                          <span className="font-bold text-slate-800 font-mono">
-                            {item.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} {item.unit}
-                          </span>
-                        </div>
-                      </div>
+                      ) : (
+                        <>
+                          <div className="grid grid-cols-2 gap-2 text-[11px]">
+                            <div
+                              className={`p-2 rounded-lg border ${
+                                isDark
+                                  ? 'bg-slate-800/80 border-slate-700'
+                                  : 'bg-slate-50 border-slate-200/80'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className={`text-[10px] ${mutedText}`}>Birim Fiyat:</span>
+                                {canEditPrice && (
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditingCard(item.id)}
+                                    aria-label={`${item.name} birim fiyatını düzenle`}
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                                      isDark
+                                        ? 'text-indigo-300 hover:bg-indigo-950/70'
+                                        : 'text-indigo-600 hover:bg-indigo-100/80'
+                                    }`}
+                                  >
+                                    <Pencil className="w-2.5 h-2.5" aria-hidden="true" />
+                                    <span>Düzenle</span>
+                                  </button>
+                                )}
+                              </div>
+                              <span className={`font-bold font-mono tabular-nums block mt-0.5 ${headingText}`}>
+                                {sym}{(item.unitPrice * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} / {item.unit}
+                              </span>
+                            </div>
+                            <div
+                              className={`p-2 rounded-lg border ${
+                                isDark
+                                  ? 'bg-slate-800/80 border-slate-700'
+                                  : 'bg-slate-50 border-slate-200/80'
+                              }`}
+                            >
+                              <span className={`text-[10px] block ${mutedText}`}>Hesaplanan Metraj:</span>
+                              <span className={`font-bold font-mono tabular-nums block mt-0.5 ${headingText}`}>
+                                {item.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} {item.unit}
+                              </span>
+                            </div>
+                          </div>
+
+                          {savedFeedback?.itemId === item.id ? (
+                            <div
+                              className={`flex items-center gap-1.5 text-[11px] font-semibold ${
+                                isDark ? 'text-emerald-400' : 'text-emerald-700'
+                              }`}
+                              role="status"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>{savedFeedback.message}</span>
+                            </div>
+                          ) : savedCompanyPrice && isCompanyPriceSynced ? (
+                            <div className={`flex items-center justify-between gap-2 text-[10px] ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                              <span className="inline-flex items-center gap-1 font-medium">
+                                <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                Kalıcı firma fiyatı aktif{savedCompanyPrice.month ? ` (${savedCompanyPrice.month})` : ''}
+                              </span>
+                            </div>
+                          ) : savedCompanyPrice && !isCompanyPriceSynced && canEditPrice ? (
+                            <div className="flex items-center justify-between gap-2 pt-0.5">
+                              <span className={`text-[10px] ${mutedText}`}>
+                                Kayıtlı firma fiyatı: <strong className="font-mono">₺{savedCompanyPrice.amount.toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</strong>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleApplySavedCompanyPrice(item.id, savedCompanyPrice.amount)}
+                                className={`text-[10px] font-semibold underline underline-offset-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded ${
+                                  isDark ? 'text-indigo-300 hover:text-indigo-200' : 'text-indigo-600 hover:text-indigo-800'
+                                }`}
+                              >
+                                Uygula
+                              </button>
+                            </div>
+                          ) : null}
+                        </>
+                      )}
                     </div>
                   );
                 })}
@@ -2281,15 +2835,20 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
       )}
 
       {isCostOnly && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-          <div className="text-slate-600">
-            <strong className="text-slate-900">Metraj & Keşif Cetveli ({materialItems.length} kalem):</strong>{' '}
+        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs ${subSurface}`}>
+          <div className={bodyText}>
+            <strong className={headingText}>Metraj &amp; Keşif Cetveli ({materialItems.length} kalem):</strong>{' '}
             5. Aşama (Teknik Şartname ve Metraj) ile aynı hesaplama motorundan beslenir.
           </div>
           <button
             type="button"
+            aria-expanded={showTakeoffInCostView}
             onClick={() => setShowTakeoffInCostView((prev) => !prev)}
-            className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 font-semibold transition-colors cursor-pointer shrink-0"
+            className={`min-h-9 px-3 py-1.5 rounded-lg border font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+              isDark
+                ? 'bg-slate-900 hover:bg-slate-700 text-slate-100 border-slate-700'
+                : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300'
+            }`}
           >
             {showTakeoffInCostView ? 'Metraj Cetvelini Gizle' : 'Metraj Cetvelini Burada Göster'}
           </button>
@@ -2298,18 +2857,14 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
 
       {/* 6. İNŞAAT MALZEME METRAJ VE İMALAT CETVELİ TABLOSU */}
       {(!isCostOnly || showTakeoffInCostView) && (
-      <div
-        className={`p-5 rounded-2xl border ${
-          isGray ? 'bg-slate-100 border-slate-300' : 'bg-white border-slate-200'
-        } shadow-sm`}
-      >
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4 pb-4 border-b border-slate-100">
+      <div className={`p-5 rounded-2xl border shadow-xs ${cardSurface}`}>
+        <div className={`flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4 pb-4 border-b ${dividerBorder}`}>
           <div>
-            <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-              <Package className="w-4 h-4 text-indigo-600" />
+            <h3 className={`text-sm font-bold flex items-center gap-2 ${headingText}`}>
+              <Package className="w-4 h-4 text-indigo-500" aria-hidden="true" />
               İnşaat Malzeme Metraj ve İmalat Cetveli
             </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
+            <p className={`text-xs mt-0.5 ${mutedText}`}>
               Hesaplama motorundan türetilen net metrajlar, birim fiyatlar ve toplam maliyet dökümleri.
             </p>
           </div>
@@ -2317,21 +2872,23 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             {isTakeoffOnly && (
               <>
-                <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+                <div className={`flex items-center p-1 rounded-xl border ${segmentedBg}`} role="group" aria-label="Para birimi">
                   <button
                     type="button"
+                    aria-pressed={currency === 'TL'}
                     onClick={() => setCurrency('TL')}
-                    className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                      currency === 'TL' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    className={`min-h-8 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                      currency === 'TL' ? segmentedActive : segmentedInactive
                     }`}
                   >
                     ₺ TL
                   </button>
                   <button
                     type="button"
+                    aria-pressed={currency === 'USD'}
                     onClick={() => setCurrency('USD')}
-                    className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                      currency === 'USD' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    className={`min-h-8 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                      currency === 'USD' ? segmentedActive : segmentedInactive
                     }`}
                   >
                     $ USD
@@ -2340,80 +2897,54 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                 <button
                   type="button"
                   onClick={handleExportCsv}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold cursor-pointer transition-colors"
+                  className={`min-h-9 flex items-center gap-1.5 px-3 py-1.5 border rounded-xl text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                    isDark
+                      ? 'bg-emerald-950/50 hover:bg-emerald-900/60 text-emerald-300 border-emerald-700'
+                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
+                  }`}
                   title="Metraj cetvelini Excel / CSV olarak indir"
                 >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+                  <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Excel / CSV</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold cursor-pointer transition-colors"
+                  onClick={handlePrintCostTable}
+                  className={`min-h-9 flex items-center gap-1.5 px-3 py-1.5 border rounded-xl text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                    isDark
+                      ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+                  }`}
                   title="A4 formatında yazdır veya PDF kaydet"
                 >
-                  <Printer className="w-3.5 h-3.5 text-slate-600" />
+                  <Printer className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Yazdır / PDF</span>
                 </button>
               </>
             )}
 
           {/* Category Filter Tabs */}
-          <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
-            <button
-              type="button"
-              onClick={() => setFilterCategory('all')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                filterCategory === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Hepsi ({materialItems.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterCategory('kaba')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                filterCategory === 'kaba' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-indigo-700'
-              }`}
-            >
-              Kaba İnşaat
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterCategory('ince')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                filterCategory === 'ince' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600 hover:text-emerald-700'
-              }`}
-            >
-              İnce İşçilik
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterCategory('tesisat')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                filterCategory === 'tesisat' ? 'bg-white text-amber-700 shadow-xs' : 'text-slate-600 hover:text-amber-700'
-              }`}
-            >
-              Mekanik/Elektrik
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterCategory('resmi')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                filterCategory === 'resmi' ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600 hover:text-purple-700'
-              }`}
-            >
-              Resmi/SGK
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterCategory('ortak')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                filterCategory === 'ortak' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-indigo-700'
-              }`}
-            >
-              Ortak Gider
-            </button>
+          <div className={`flex flex-wrap items-center gap-1 p-1 rounded-xl border ${segmentedBg}`} role="group" aria-label="İmalat grubu filtresi">
+            {([
+              ['all', `Hepsi (${materialItems.length})`],
+              ['kaba', 'Kaba İnşaat'],
+              ['ince', 'İnce İşçilik'],
+              ['tesisat', 'Mekanik/Elektrik'],
+              ['resmi', 'Resmi/SGK'],
+              ['ortak', 'Ortak Gider'],
+            ] as const).map(([catKey, catLabel]) => (
+              <button
+                key={catKey}
+                type="button"
+                aria-pressed={filterCategory === catKey}
+                onClick={() => setFilterCategory(catKey)}
+                className={`min-h-8 px-3 py-1 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                  filterCategory === catKey ? segmentedActive : segmentedInactive
+                }`}
+              >
+                {catLabel}
+              </button>
+            ))}
           </div>
           </div>
         </div>
@@ -2422,11 +2953,11 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-slate-200 text-slate-400 font-semibold uppercase tracking-wider text-[10px]">
+              <tr className={`border-b font-semibold uppercase tracking-wider text-[10px] ${dividerBorder} ${mutedText}`}>
                 <th className="py-3 px-3 w-12">Kod</th>
-                <th className="py-3 px-3">İmalat Kalemi & Açıklaması</th>
-                <th className="py-3 px-3">Miktar / Metraj</th>
-                <th className="py-3 px-3">Birim Fiyat</th>
+                <th className="py-3 px-3">İmalat Kalemi &amp; Açıklaması</th>
+                <th className="py-3 px-3 text-right">Miktar / Metraj</th>
+                <th className="py-3 px-3 text-right">Birim Fiyat</th>
                 <th className="py-3 px-3 text-right">Toplam Tutar</th>
                 <th className="py-3 px-3 text-right">Maliyet Payı</th>
               </tr>
@@ -2434,7 +2965,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             <tbody>
               {filteredItems.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400 font-medium">
+                  <td colSpan={6} className={`py-8 text-center font-medium ${mutedText}`}>
                     Filtreye uygun metraj kalemi bulunamadı.
                   </td>
                 </tr>
@@ -2444,44 +2975,42 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                   return (
                     <tr
                       key={item.id}
-                      className={`border-b border-slate-100 hover:bg-indigo-50/20 transition-colors ${
-                        index % 2 === 1 ? 'bg-slate-50/40' : ''
+                      className={`border-b transition-colors ${
+                        isDark
+                          ? `border-slate-800 hover:bg-slate-800/70 ${index % 2 === 1 ? 'bg-slate-800/30' : ''}`
+                          : `border-slate-100 hover:bg-indigo-50/20 ${index % 2 === 1 ? 'bg-slate-50/40' : ''}`
                       }`}
                     >
-                      <td className="py-3 px-3 font-mono font-bold text-slate-400 text-[11px]">
+                      <td className={`py-3 px-3 font-mono tabular-nums font-bold text-[11px] ${mutedText}`}>
                         {item.id.toUpperCase()}
                       </td>
 
                       <td className="py-3 px-3">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`text-[9px] px-2 py-0.5 rounded-full border ${getCategoryBadgeClass(
-                              item.category
-                            )} font-bold shrink-0`}
-                          >
-                            {getCategoryName(item.category)}
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className={`text-[11px] font-semibold ${mutedText}`}>
+                            {getCategoryName(item.category)} ·
                           </span>
-                          <span className="font-bold text-slate-800 text-xs">{item.name}</span>
+                          <span className={`font-semibold text-xs ${headingText}`}>{item.name}</span>
                         </div>
                       </td>
 
-                      <td className="py-3 px-3 font-semibold text-slate-700 font-mono">
+                      <td className={`py-3 px-3 text-right font-semibold font-mono tabular-nums ${bodyText}`}>
                         {item.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} {item.unit}
                       </td>
 
-                      <td className="py-3 px-3 font-medium text-slate-600 font-mono">
+                      <td className={`py-3 px-3 text-right font-medium font-mono tabular-nums ${mutedText}`}>
                         {sym}
                         {(item.unitPrice * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                       </td>
 
-                      <td className="py-3 px-3 text-right font-black text-slate-900 font-mono text-xs">
+                      <td className={`py-3 px-3 text-right font-bold font-mono tabular-nums text-xs ${headingText}`}>
                         {sym}
                         {(item.total * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                       </td>
 
                       <td className="py-3 px-3 text-right">
                         <div className="flex items-center justify-end gap-2">
-                          <div className="w-12 bg-slate-100 h-2 rounded-full overflow-hidden shrink-0">
+                          <div className={`w-12 h-2 rounded-full overflow-hidden shrink-0 ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
                             <div
                               className="h-full rounded-full transition-all"
                               style={{
@@ -2497,7 +3026,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                               }}
                             />
                           </div>
-                          <span className="font-bold text-slate-600 text-[10px] w-9 font-mono">
+                          <span className={`font-bold text-[11px] w-11 font-mono tabular-nums ${bodyText}`}>
                             %{sharePercent.toFixed(1)}
                           </span>
                         </div>
@@ -2513,11 +3042,11 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                 <td className="py-3.5 px-3" colSpan={3}>
                   Kârsız İnşaat İmalat Cetveli Genel Toplamı
                 </td>
-                <td className="py-3.5 px-3 text-right font-black font-mono text-amber-400">
+                <td className="py-3.5 px-3 text-right font-bold font-mono tabular-nums text-amber-400">
                   {sym}
                   {(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                 </td>
-                <td className="py-3.5 px-3 rounded-r-xl text-right font-mono text-indigo-200">%100.0</td>
+                <td className="py-3.5 px-3 rounded-r-xl text-right font-mono tabular-nums text-indigo-200">%100.0</td>
               </tr>
             </tfoot>
           </table>

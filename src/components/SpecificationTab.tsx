@@ -1,5 +1,5 @@
-import React, { useState, useRef } from 'react';
-import { CheckCircle2, AlertCircle, Sparkles, ShieldCheck, FileText, FileSpreadsheet, Compass, Check, Copy, Search, X } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { CheckCircle2, ShieldCheck, FileText, FileSpreadsheet, Copy, Search, X } from 'lucide-react';
 import { ProjectParams, CalculationResult, AppTheme } from '../types';
 import { exportElementToPdf, printHtmlContent } from '../utils/pdfExport';
 import { PrintAndPdfButtons } from './PrintAndPdfButtons';
@@ -11,6 +11,12 @@ import {
   formatSpecificationUnitLabels,
   SPECIFICATION_EMPTY_COMFORT_MESSAGE,
 } from '../utils/workflowConsistencyUtils';
+import {
+  getCantileverDirectionLabel,
+  getFloorAreaDistributionSummary,
+  getSpecificationFlatConsentStatus,
+  resolveCompanyStampSrc,
+} from '../utils/cfoAndReportHelpers';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
 
 const structuralMaterialsClause = 'Beton ve donatı çeliği, ilgili taşıyıcı eleman için onaylı statik projede belirtilen malzeme sınıflarına uygun olarak kullanılacaktır.';
@@ -29,9 +35,19 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
   const { profile } = useCompanyProfile();
   const [activeTab, setActiveTab] = useState<'common' | 'project'>('project');
   const [searchQuery, setSearchQuery] = useState('');
-  const [copiedStatus, setCopiedStatus] = useState(false);
+  const [copiedStatus, setCopiedStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const specContainerRef = useRef<HTMLDivElement>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const isDark = theme === 'dark';
   const isGray = theme === 'gray';
 
   // Boundary checks for mathematical metrics to prevent negative or NaN values
@@ -39,9 +55,7 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
   const safeTotalArea = Math.max(0, results.totalArea || 0);
   const safeFlatCount = Math.max(0, results.flatCount || 0);
   const safeShopCount = Math.max(0, params.shopCount || 0);
-  const safeMonths = Math.max(1, results.finalMonths || 12);
   const safeFloorCount = Math.max(1, params.floorCount || 1);
-  const safeBasementCount = Math.max(0, params.basementCount ?? 1);
   const safeAddress = params.projectAddress?.trim() || 'İstanbul (Adres Belirtilmemiş)';
 
   // Authorizations print toggles
@@ -51,16 +65,17 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
   const showSecondAuthChamber = profile.printOptions?.showSecondAuthorizedChamber !== false && !!(profile.authorizedChamberNo2 || profile.authorizedChamber2);
 
   const companyLegalName = profile.legalName || profile.companyName || 'AB YAPI MÜTEAHHİTLİK';
+  const companyStampSrc = resolveCompanyStampSrc(profile);
 
-  const specTitle = "KENTSEL DÖNÜŞÜM ORTAK TEKNİK ŞARTNAMESİ";
-
-  const projectTitle = "PROJEYE ÖZEL KENTSEL DÖNÜŞÜM YAPIM ŞARTNAMESİ";
+  const specTitle = 'KENTSEL DÖNÜŞÜM ORTAK TEKNİK ŞARTNAMESİ';
+  const projectTitle = 'PROJEYE ÖZEL KENTSEL DÖNÜŞÜM YAPIM ŞARTNAMESİ';
 
   const currentRoof = getRoofInfo(params.roofType);
   const currentRoom = getRoomTypeDescription(params.roomType);
   const selectedComfortFeatures = getSelectedSpecificationComfortFeatures(params, results);
   const basementSummary = formatSpecificationBasementSummary(params);
-  const totalUnitsDisplay = results.unitBreakdown?.detailedLabel || (params.hasGroundFloorShop 
+  const floorDistributionSummary = getFloorAreaDistributionSummary(params, results);
+  const totalUnitsDisplay = results.unitBreakdown?.detailedLabel || (params.hasGroundFloorShop
     ? `${safeFlatCount + (safeShopCount || 1)} Adet, ${safeFlatCount} Daire, ${safeShopCount || 1} Dükkan`
     : `${safeFlatCount} Adet, ${safeFlatCount} Daire, 0 Dükkan`);
 
@@ -78,18 +93,49 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
   const handlePrint = () => {
     const html = generateSpecHtml();
     const safeName = profile.companyName.replace(/[^a-zA-Z0-9çÇğĞıİöÖşŞüÜ]/g, '_');
-    const docTitle = activeTab === 'common' 
-      ? `${safeName}_Ortak_Teknik_Sartname` 
+    const docTitle = activeTab === 'common'
+      ? `${safeName}_Ortak_Teknik_Sartname`
       : `${safeName}_Projeye_Ozel_Sartname_${safeAddress}`;
     printHtmlContent(html, docTitle);
   };
 
-  const handleCopyToClipboard = () => {
+  const handleCopyToClipboard = async () => {
     if (!specContainerRef.current) return;
     const textContent = specContainerRef.current.innerText;
-    navigator.clipboard.writeText(textContent);
-    setCopiedStatus(true);
-    setTimeout(() => setCopiedStatus(false), 2500);
+    let copied = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(textContent);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+
+    if (!copied) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = textContent;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        copied = false;
+      }
+    }
+
+    setCopiedStatus(copied ? 'copied' : 'error');
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedStatus('idle');
+      copyTimerRef.current = null;
+    }, 2500);
   };
 
   // Helper to highlight search keywords dynamically
@@ -143,16 +189,31 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
     return '<!DOCTYPE html>' + output.documentElement.outerHTML;
   };
 
-  const cardBg = isGray
-    ? 'bg-slate-100 border-slate-300 text-slate-900 shadow-sm'
-    : 'bg-white border-slate-200 text-slate-900 shadow-sm';
+  const controlsBarBg = isDark
+    ? 'bg-slate-900 border-slate-700 text-slate-100 shadow-xs'
+    : isGray
+    ? 'bg-slate-100 border-slate-300 text-slate-900 shadow-xs'
+    : 'bg-white border-slate-200 text-slate-900 shadow-xs';
+
+  const controlsTitle = isDark ? 'text-white' : 'text-slate-900';
+  const controlsMuted = isDark ? 'text-slate-400' : 'text-slate-500';
+  const controlsDivider = isDark ? 'border-slate-700' : 'border-slate-200/80';
+  const tabSwitchContainer = isDark
+    ? 'bg-slate-800 border-slate-700'
+    : isGray
+    ? 'bg-slate-200/90 border-slate-300'
+    : 'bg-slate-200/70 border-slate-300/80';
+
+  const searchInputClass = isDark
+    ? 'border-slate-700 bg-slate-800 text-slate-100 placeholder:text-slate-400 focus:bg-slate-800'
+    : 'border-slate-300 bg-slate-50 text-slate-900 placeholder:text-slate-400 focus:bg-white';
 
   const renderSignatureBlock = () => (
     <div className="grid grid-cols-2 gap-8 pt-8 px-4 text-xs text-slate-700 border-t border-slate-200">
       <div className="text-center border-r border-dashed border-slate-300 pr-4">
         <p className="font-bold mb-10 text-slate-900">KAT MALİKLERİ ONAYI</p>
-        <div className="h-10 border-b border-slate-300 mx-8 mb-2"></div>
-        <p className="text-slate-400 text-[10px]">Tarih: {new Date().toLocaleDateString('tr-TR')}</p>
+        <div className="h-10 border-b border-slate-300 mx-8 mb-2" />
+        <p className="text-slate-500 text-[10px] font-mono tabular-nums">Tarih: {new Date().toLocaleDateString('tr-TR')}</p>
       </div>
 
       <div className="text-center pl-4 relative">
@@ -162,11 +223,12 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
         </p>
 
         <div className="flex items-center justify-center gap-4 min-h-[45px] relative my-1">
-          {profile.stampUrl && (
+          {companyStampSrc && (
             <img
-              src={profile.stampUrl}
-              alt="Kaşe/İmza"
-              className="max-h-12 object-contain absolute opacity-80 z-10 pointer-events-none"
+              src={companyStampSrc}
+              alt="Firma Kaşe ve İmza"
+              referrerPolicy="no-referrer"
+              className="max-h-12 object-contain absolute opacity-85 z-10 pointer-events-none"
             />
           )}
           {showFirstAuth && profile.authorizedPerson && (
@@ -189,23 +251,22 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
           )}
         </div>
 
-        <div className="h-6 border-b border-slate-300 mx-8 mb-2"></div>
-        <p className="text-slate-400 text-[10px]">Tarih: {new Date().toLocaleDateString('tr-TR')}</p>
+        <div className="h-6 border-b border-slate-300 mx-8 mb-2" />
+        <p className="text-slate-500 text-[10px] font-mono tabular-nums">Tarih: {new Date().toLocaleDateString('tr-TR')}</p>
       </div>
     </div>
   );
 
   return (
     <div className="space-y-6">
-      
       {/* Top Controls Bar */}
-      <div className={`p-5 rounded-3xl border print:hidden shadow-sm space-y-4 ${cardBg}`}>
+      <div className={`p-5 rounded-2xl border print:hidden space-y-4 ${controlsBarBg}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h3 className="font-semibold text-sm text-slate-900">
+            <h3 className={`font-semibold text-sm ${controlsTitle}`}>
               {activeTab === 'common' ? 'Ortak Teknik Şartname Belgesi' : 'Projeye Özel Teknik Şartname'}
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className={`text-xs mt-0.5 ${controlsMuted}`}>
               {activeTab === 'common'
                 ? 'Kentsel dönüşüm bina yapımında esnek ve standart teknik kriterler şartnamesi'
                 : 'Projenin geometrik, metraj ve mühendislik detaylarını içeren dinamik şartname'}
@@ -214,29 +275,37 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
 
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Tab Switcher */}
-            <div className="flex bg-slate-200/80 p-1 rounded-xl border border-slate-300 mr-2">
+            <div className={`flex p-1 rounded-xl border ${tabSwitchContainer}`} role="group" aria-label="Şartname türü seçimi">
               <button
                 type="button"
+                aria-pressed={activeTab === 'common'}
                 onClick={() => setActiveTab('common')}
-                className={`flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                className={`min-h-9 flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                   activeTab === 'common'
-                    ? 'bg-white text-indigo-700 shadow-sm'
+                    ? isDark
+                      ? 'bg-slate-700 text-white shadow-xs'
+                      : 'bg-white text-indigo-700 shadow-xs'
+                    : isDark
+                    ? 'text-slate-300 hover:text-white'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <FileText className="w-3.5 h-3.5" />
+                <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>Ortak Şartname</span>
               </button>
               <button
                 type="button"
+                aria-pressed={activeTab === 'project'}
                 onClick={() => setActiveTab('project')}
-                className={`flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                className={`min-h-9 flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                   activeTab === 'project'
-                    ? 'bg-indigo-600 text-white shadow-sm'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : isDark
+                    ? 'text-slate-300 hover:text-white'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>Projeye Özel Şartname</span>
               </button>
             </div>
@@ -244,14 +313,28 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
             <button
               type="button"
               onClick={handleCopyToClipboard}
-              className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold shadow-sm border transition-all active:scale-95 cursor-pointer ${
-                copiedStatus
+              className={`min-h-10 flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold shadow-xs border whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                copiedStatus === 'copied'
                   ? 'bg-emerald-600 text-white border-emerald-600'
+                  : copiedStatus === 'error'
+                  ? 'bg-rose-600 text-white border-rose-600'
+                  : isDark
+                  ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
                   : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
               }`}
             >
-              {copiedStatus ? <CheckCircle2 className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-              <span>{copiedStatus ? 'Metin Kopyalandı!' : 'Metni Kopyala'}</span>
+              {copiedStatus === 'copied' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {copiedStatus === 'copied'
+                  ? 'Metin Kopyalandı'
+                  : copiedStatus === 'error'
+                  ? 'Kopyalanamadı'
+                  : 'Metni Kopyala'}
+              </span>
             </button>
 
             <PrintAndPdfButtons
@@ -265,29 +348,31 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
         </div>
 
         {/* Search Bar */}
-        <div className="flex items-center gap-3 pt-2 border-t border-slate-200/80">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        <div className={`flex flex-wrap items-center gap-3 pt-3 border-t ${controlsDivider}`}>
+          <div className="relative flex-1 min-w-[220px] max-w-md">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Şartnamede ara (örn: beton, asansör, mantolama, çatı, seramik, radon)..."
-              className="w-full text-xs pl-9 pr-8 py-2 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
+              aria-label="Teknik şartname metninde ara"
+              placeholder="Şartnamede ara (örn: beton, asansör, mantolama, çatı, seramik)..."
+              className={`w-full min-h-10 text-xs pl-9 pr-9 py-2 rounded-xl border focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors ${searchInputClass}`}
             />
             {searchQuery && (
               <button
                 type="button"
+                aria-label="Arama metnini temizle"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
           {searchQuery && (
-            <span className="text-[11px] text-slate-500 font-medium">
-              Kelime Vurgulama Aktif
+            <span className={`text-xs font-medium ${controlsMuted}`} role="status">
+              Kelime vurgulama aktif
             </span>
           )}
         </div>
@@ -297,12 +382,12 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
       <div ref={specContainerRef}>
       {activeTab === 'common' ? (
         /* COMMON SPECIFICATION DOCUMENT */
-        <div className="bg-white border border-slate-200 rounded-3xl shadow-md p-6 sm:p-10 text-xs leading-relaxed text-slate-800 print:border-none print:shadow-none print:p-0">
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-6 sm:p-10 text-xs leading-relaxed text-slate-800 print:border-none print:shadow-none print:p-0">
           
           {/* Corporate Header Bar */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-b border-slate-200 pb-5 mb-6 print:border-slate-300">
             <div className="flex items-center gap-3">
-              <Logo size="lg" variant="full" theme={theme} />
+              <Logo size="lg" variant="full" theme="light" />
             </div>
             <div className="text-center sm:text-right">
               <h2 className="text-base sm:text-lg font-bold text-slate-900 uppercase tracking-wide">
@@ -334,13 +419,13 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
                     <li>{highlightText('Zemin etütleri ruhsat aşamasında yetkili zemin mekaniği firmalarına yaptırılarak ilgili belediyeye onaylattırılacaktır.')}</li>
                     <li>{highlightText('Statik hesaplamalar; zemin emniyet gerilmeleri ve yürürlükteki Deprem Yönetmeliği esas alınarak hazırlanacaktır.')}</li>
                   </ul>
-                  <div className="bg-indigo-50/30 border border-slate-200 border-l-4 border-l-indigo-600 rounded-xl p-3 text-[11px] text-slate-800 leading-relaxed mt-2">
+                  <div className="bg-indigo-50/40 border border-indigo-200/80 rounded-xl p-3 text-[11px] text-slate-800 leading-relaxed mt-2">
                     <span className="font-bold text-indigo-900">{highlightText('Proje Çeşitliliği / Esneklik:')}</span> {highlightText('Parsel oturum alanına ve zemin sınıfına (Z1-Z5) bağlı olarak temel tipi (Radye Jeneral, İyileştirmeli veya projeye göre gerekli görüldüğünde kuyu temel sistemleri) statik gerekler doğrultusunda farklılık gösterebilir.')}
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <h4 className="font-bold text-slate-900 border-l-2 border-indigo-600 pl-2.5 text-xs">
+                  <h4 className="font-bold text-slate-900 text-xs">
                     {highlightText('Betonarme Taşıyıcı Sistem ve Malzemeler')}
                   </h4>
                   <ul className="list-disc pl-5 space-y-1 text-slate-600">
@@ -351,7 +436,7 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <h4 className="font-bold text-slate-900 border-l-2 border-indigo-600 pl-2.5 text-xs">
+                  <h4 className="font-bold text-slate-900 text-xs">
                     {highlightText('Su Yalıtımı ve Drenaj Sistemleri')}
                   </h4>
                   <ul className="list-disc pl-5 space-y-1 text-slate-600">
@@ -364,7 +449,7 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
 
             {/* SECTION 02 */}
             <div className="space-y-4">
-              <h3 className="font-extrabold text-indigo-955 text-xs sm:text-sm border-b-2 border-slate-200 pb-1.5 uppercase tracking-wide flex items-center gap-1.5">
+              <h3 className="font-extrabold text-indigo-950 text-xs sm:text-sm border-b-2 border-slate-200 pb-1.5 uppercase tracking-wide flex items-center gap-1.5">
                 <span className="text-indigo-600 font-mono">02.</span> {highlightText('DUVARLAR VE ÇATI İMALAT ÇEŞİTLİLİKLERİ')}
               </h3>
               
@@ -506,9 +591,9 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
             </div>
 
             {/* Kurumsal Onay */}
-            <div className="p-4 bg-slate-50 border border-slate-200 border-l-4 border-l-slate-500 rounded-xl text-[11px] text-slate-700 leading-relaxed mt-6">
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-700 leading-relaxed mt-6">
               <span className="font-bold text-slate-800 flex items-center gap-1.5 mb-1">
-                <ShieldCheck className="w-4 h-4 text-slate-600" />
+                <ShieldCheck className="w-4 h-4 text-slate-600" aria-hidden="true" />
                 Kurumsal Onay:
               </span>
               İşbu Teknik Şartname, {profile.companyName} kentsel dönüşüm projelerinde uygulanacak asgari kalite standartlarını ve parsele özel projeye göre şekillenebilecek esnek yapısal çeşitlilikleri resmi olarak belirlemektedir.
@@ -520,12 +605,12 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
         </div>
       ) : (
         /* PROJECT-SPECIFIC DYNAMIC SPECIFICATION */
-        <div className="bg-white border border-slate-200 rounded-3xl shadow-md p-6 sm:p-10 text-xs leading-relaxed text-slate-800 print:border-none print:shadow-none print:p-0">
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-6 sm:p-10 text-xs leading-relaxed text-slate-800 print:border-none print:shadow-none print:p-0">
           
           {/* Corporate Header Bar */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-b border-slate-200 pb-5 mb-6 print:border-slate-300">
             <div className="flex items-center gap-3">
-              <Logo size="lg" variant="full" theme={theme} />
+              <Logo size="lg" variant="full" theme="light" />
             </div>
             <div className="text-center sm:text-right">
               <h2 className="text-base sm:text-lg font-bold text-slate-900 uppercase tracking-wide">
@@ -569,13 +654,13 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
                     {safeTotalArea.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²
                   </p>
                 </div>
-                <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-1">
-                  <span className="block text-[10px] font-bold text-slate-400 uppercase">Kat Yapısı & Dağılımı</span>
+                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
+                  <span className="block text-[10px] font-bold text-slate-500 uppercase">Kat Yapısı &amp; Dağılımı</span>
                   <p className="text-xs font-semibold text-slate-800">
                     {results.floorStructure?.detailedLabel || `${safeFloorCount} Katlı Yapı`}
                   </p>
-                  <p className="text-[10px] text-slate-500 font-medium">
-                    Katta {params.flatsPerFloor || 2} Bağımsız Bölüm (Kat alanı eşit paylaşımlı){params.roofType === 'mansard' ? ' • En üst katta mansart çatı bağımsız bölümleri' : ''}
+                  <p className="text-[11px] text-slate-600 font-medium">
+                    {highlightText(floorDistributionSummary)}
                   </p>
                 </div>
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-1">
@@ -623,12 +708,12 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
                     </p>
                   </div>
                   {params.hasCantilever && (
-                    <div className="text-right">
-                      <span className="inline-block px-2.5 py-1 bg-indigo-100 text-indigo-700 font-semibold rounded-lg text-[10px] font-mono">
-                        Derinlik: {Math.max(0, params.cantileverDepth || 0)}m
+                    <div className="text-right shrink-0">
+                      <span className="block text-xs font-semibold text-indigo-700 font-mono tabular-nums">
+                        Derinlik: {Math.max(0, params.cantileverDepth || 0)} m
                       </span>
-                      <span className="block text-[10px] text-slate-500 mt-1 uppercase">
-                        Yön: {params.cantileverDirection === 'front_back' ? 'Ön-Arka' : params.cantileverDirection === 'front' ? 'Ön Cephe' : 'Ayrık / Tüm Cepheler'}
+                      <span className="block text-[11px] text-slate-600 mt-0.5">
+                        Yön: {getCantileverDirectionLabel(params.cantileverDirection)}
                       </span>
                     </div>
                   )}
@@ -716,25 +801,29 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
                     {results.flatResults.map((flat) => {
                       const { floorText, unitTitle, unitTypeBadge } =
                         formatSpecificationUnitLabels(flat, params.flatsPerFloor || 2);
+                      const consentStatus = getSpecificationFlatConsentStatus(flat);
 
                       return (
                         <tr key={flat.id} className="hover:bg-slate-50/50">
                           <td className="p-3 font-semibold text-slate-900">
                             <div>{unitTitle}</div>
-                            <div className="text-[10px] text-slate-500 font-normal">{floorText}</div>
+                            <div className="text-[11px] text-slate-500 font-normal">{floorText}</div>
                           </td>
                           <td className="p-3 font-medium text-slate-900">{highlightText(flat.name)}</td>
-                          <td className="p-3 font-mono text-slate-500">{highlightText(flat.tc)}</td>
-                          <td className="p-3 text-slate-600 font-medium">
-                            <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 border border-slate-200">
-                              {unitTypeBadge}
-                            </span>
-                          </td>
-                          <td className="p-3 text-right font-semibold font-mono">{Math.max(0, flat.area || 0)} m²</td>
+                          <td className="p-3 font-mono tabular-nums text-slate-600">{highlightText(flat.tc)}</td>
+                          <td className="p-3 text-slate-700 font-medium">{unitTypeBadge}</td>
+                          <td className="p-3 text-right font-semibold font-mono tabular-nums">{Math.max(0, flat.area || 0)} m²</td>
                           <td className="p-3 text-center">
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded-full text-[10px] font-semibold border border-emerald-200">
-                              <Check className="w-3 h-3" />
-                              Muvafakat Var
+                            <span
+                              className={`text-[11px] font-semibold ${
+                                consentStatus.kind === 'ready'
+                                  ? 'text-emerald-700'
+                                  : consentStatus.kind === 'contractor'
+                                  ? 'text-indigo-700'
+                                  : 'text-amber-700'
+                              }`}
+                            >
+                              {consentStatus.label}
                             </span>
                           </td>
                         </tr>

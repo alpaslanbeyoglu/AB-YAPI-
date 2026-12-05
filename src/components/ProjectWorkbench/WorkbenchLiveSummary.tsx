@@ -589,9 +589,21 @@ export const WorkbenchLiveSummary: React.FC<WorkbenchLiveSummaryProps> = ({
   evaluation: propEvaluation,
   onSelectStage,
 }) => {
+  const [showAllIssues, setShowAllIssues] = React.useState(false);
+
+  const isDark = theme === 'dark';
   const isGray = theme === 'gray';
-  const bgCard = isGray ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200/90 shadow-xs';
-  const textTitle = isGray ? 'text-gray-100' : 'text-slate-900';
+  const bgCard = isDark
+    ? 'bg-slate-900 border-slate-800'
+    : isGray
+    ? 'bg-white border-slate-300'
+    : 'bg-white border-slate-200/90 shadow-xs';
+  const textTitle = isDark ? 'text-slate-100' : 'text-slate-900';
+  const textMuted = isDark ? 'text-slate-400' : 'text-slate-500';
+  const dividerClass = isDark ? 'border-slate-800' : isGray ? 'border-slate-300' : 'border-slate-100';
+  const focusRingClass = isDark
+    ? 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1 focus-visible:ring-offset-slate-900'
+    : 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1';
 
   const evaluation = useMemo(
     () => propEvaluation || evaluateWorkbenchProject(params, results, isProjectSaved),
@@ -614,19 +626,25 @@ export const WorkbenchLiveSummary: React.FC<WorkbenchLiveSummaryProps> = ({
     params.landArea && params.landArea > 0 ? totalArea / params.landArea : 0;
 
   const criticalCount = evaluation.issues.filter((i) => i.severity === 'critical').length;
+  const visibleIssues = showAllIssues ? evaluation.issues : evaluation.issues.slice(0, 6);
+  const hiddenIssueCount = Math.max(0, evaluation.issues.length - 6);
 
   return (
-    <div className={`${bgCard} rounded-2xl p-4 border shadow-xs space-y-3.5`}>
+    <div className={`${bgCard} rounded-2xl p-4 border space-y-3.5`}>
       {/* Başlık & Hazırlık Durumu */}
-      <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+      <div className={`flex items-center justify-between border-b pb-2.5 ${dividerClass}`}>
         <h3 className={`text-xs font-black uppercase tracking-wider ${textTitle} flex items-center gap-1.5`}>
-          <BarChart3 className="w-4 h-4 text-indigo-600" />
+          <BarChart3 className={`w-4 h-4 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
           Karar Özeti
         </h3>
         <span
-          className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+          className={`text-[11px] font-bold px-2 py-0.5 rounded-md border tabular-nums ${
             evaluation.isOfferReady
-              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              ? isDark
+                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              : isDark
+              ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
               : 'bg-rose-50 text-rose-700 border-rose-200'
           }`}
         >
@@ -636,18 +654,21 @@ export const WorkbenchLiveSummary: React.FC<WorkbenchLiveSummaryProps> = ({
 
       {/* Zorunlu vs İsteğe Bağlı Tamamlanma Çubuğu */}
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between text-[11px]">
-          <span className="font-bold text-slate-700">
-            Zorunlu Veriler: <strong className="font-mono text-indigo-700">%{evaluation.requiredPercent}</strong>
-            <span className="text-slate-400 font-normal ml-1">
+        <div className="flex items-center justify-between text-[11px] tabular-nums">
+          <span className={`font-bold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+            Zorunlu Veriler:{' '}
+            <strong className={`font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+              %{evaluation.requiredPercent}
+            </strong>
+            <span className={`${textMuted} font-normal ml-1`}>
               ({evaluation.requiredCompleted}/{evaluation.requiredTotal})
             </span>
           </span>
-          <span className="text-[10px] font-semibold text-slate-500">
+          <span className={`text-[11px] font-semibold ${textMuted}`}>
             Detay: {evaluation.optionalCompleted}/{evaluation.optionalTotal}
           </span>
         </div>
-        <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+        <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
           <div
             className={`h-full rounded-full transition-all duration-300 ${
               evaluation.isOfferReady ? 'bg-emerald-500' : 'bg-indigo-600'
@@ -658,37 +679,43 @@ export const WorkbenchLiveSummary: React.FC<WorkbenchLiveSummaryProps> = ({
       </div>
 
       {/* Finansal Karar Bloğu */}
-      <div className="p-3.5 rounded-xl bg-gradient-to-br from-indigo-50/90 to-slate-50 border border-indigo-200/80 space-y-2.5">
+      <div
+        className={`p-3.5 rounded-xl border space-y-2.5 tabular-nums ${
+          isDark
+            ? 'bg-slate-800/80 border-indigo-500/30'
+            : 'bg-indigo-50/50 border-indigo-200/80'
+        }`}
+      >
         <div className="flex items-baseline justify-between gap-2">
           <div>
-            <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+            <div className={`text-[11px] font-bold uppercase tracking-wider ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
               Hedef Teklif Bedeli
             </div>
-            <div className="text-lg font-black font-mono text-indigo-950 leading-tight mt-0.5">
+            <div className={`text-lg font-black font-mono leading-tight mt-0.5 ${isDark ? 'text-white' : 'text-indigo-950'}`}>
               {grandTotal > 0 ? `${Math.round(grandTotal).toLocaleString('tr-TR')} ₺` : '0 ₺'}
             </div>
           </div>
           <div className="text-right shrink-0">
-            <div className="text-[10px] text-slate-500 font-semibold">Birim m²</div>
-            <div className="text-xs font-black font-mono text-indigo-700">
+            <div className={`text-[11px] font-semibold ${textMuted}`}>Birim m²</div>
+            <div className={`text-xs font-black font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
               {Math.round(grossCostPerSqM).toLocaleString('tr-TR')} ₺
             </div>
           </div>
         </div>
 
-        <div className="pt-2 border-t border-indigo-200/60 space-y-1.5 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-slate-600 font-medium">Net Yapım Maliyeti</span>
-            <span className="font-mono font-bold text-slate-900">
+        <div className={`pt-2 border-t space-y-1.5 text-xs ${isDark ? 'border-slate-700' : 'border-indigo-200/60'}`}>
+          <div className="flex items-center justify-between gap-2">
+            <span className={`font-medium ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>Net Yapım Maliyeti</span>
+            <span className={`font-mono font-bold ${textTitle}`}>
               {Math.round(subTotalCost).toLocaleString('tr-TR')} ₺
-              <span className="text-[10px] text-slate-400 font-normal ml-1">
+              <span className={`text-[11px] font-normal ml-1 ${textMuted}`}>
                 ({Math.round(netCostPerSqM).toLocaleString('tr-TR')} ₺/m²)
               </span>
             </span>
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-slate-600 font-medium">Müteahhit Kâr Payı</span>
-            <span className="font-mono font-bold text-emerald-700">
+          <div className="flex items-center justify-between gap-2">
+            <span className={`font-medium ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>Müteahhit Kâr Payı</span>
+            <span className={`font-mono font-bold ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
               {Math.round(profitAmount).toLocaleString('tr-TR')} ₺
             </span>
           </div>
@@ -696,24 +723,30 @@ export const WorkbenchLiveSummary: React.FC<WorkbenchLiveSummaryProps> = ({
       </div>
 
       {/* Fiziksel & İmar Özeti */}
-      <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-50/80 border border-slate-200/70 text-xs">
+      <div
+        className={`grid grid-cols-2 gap-2.5 p-3 rounded-xl border text-xs tabular-nums ${
+          isDark
+            ? 'bg-slate-950/60 border-slate-800'
+            : 'bg-slate-50/80 border-slate-200/70'
+        }`}
+      >
         <div>
-          <div className="text-[10px] font-semibold text-slate-500">Toplam İnşaat</div>
-          <div className="font-mono font-black text-slate-900">
+          <div className={`text-[11px] font-semibold ${textMuted}`}>Toplam İnşaat</div>
+          <div className={`font-mono font-black ${textTitle}`}>
             {Math.round(totalArea).toLocaleString('tr-TR')} m²
           </div>
         </div>
         <div>
-          <div className="text-[10px] font-semibold text-slate-500">Bağımsız Bölüm</div>
-          <div className="font-mono font-black text-slate-900">{flatCount} Adet</div>
+          <div className={`text-[11px] font-semibold ${textMuted}`}>Bağımsız Bölüm</div>
+          <div className={`font-mono font-black ${textTitle}`}>{flatCount} Adet</div>
         </div>
         <div>
-          <div className="text-[10px] font-semibold text-slate-500">Teslim Süresi</div>
-          <div className="font-mono font-black text-slate-900">{finalMonths} Ay</div>
+          <div className={`text-[11px] font-semibold ${textMuted}`}>Teslim Süresi</div>
+          <div className={`font-mono font-black ${textTitle}`}>{finalMonths} Ay</div>
         </div>
         <div>
-          <div className="text-[10px] font-semibold text-slate-500">TAKS / Emsal</div>
-          <div className="font-mono font-black text-slate-900">
+          <div className={`text-[11px] font-semibold ${textMuted}`}>TAKS / Emsal</div>
+          <div className={`font-mono font-black ${textTitle}`}>
             {params.landArea && params.landArea > 0
               ? `%${taksPercent.toFixed(0)} / ${kaksRatio.toFixed(2)}`
               : '—'}
@@ -722,50 +755,66 @@ export const WorkbenchLiveSummary: React.FC<WorkbenchLiveSummaryProps> = ({
       </div>
 
       {/* Tek Merkezli Akıllı Proje Kontrolleri (Tıklanabilir Yönlendirme) */}
-      <div className="space-y-2 pt-2 border-t border-slate-100">
-        <div className="text-[11px] font-bold text-slate-700 flex items-center justify-between">
+      <div className={`space-y-2 pt-2.5 border-t ${dividerClass}`}>
+        <div className={`text-xs font-bold flex items-center justify-between ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
           <span className="flex items-center gap-1.5">
             <ShieldAlert className="w-3.5 h-3.5 text-amber-500" />
             Akıllı Proje Kontrolü
           </span>
           {evaluation.issues.length > 0 && (
-            <span className="text-[10px] text-slate-400 font-medium">Alana git</span>
+            <span className={`text-[11px] font-medium tabular-nums ${textMuted}`}>
+              {evaluation.issues.length} kontrol
+            </span>
           )}
         </div>
 
         {evaluation.issues.length === 0 ? (
-          <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <div
+            className={`p-2.5 rounded-xl border text-xs flex items-center gap-2 ${
+              isDark
+                ? 'bg-emerald-500/15 text-emerald-200 border-emerald-500/30'
+                : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+            }`}
+          >
+            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
             <span>Zorunlu alanlar ve imar sınırları tutarlı.</span>
           </div>
         ) : (
           <div className="space-y-1.5">
-            {evaluation.issues.slice(0, 6).map((item) => {
+            {visibleIssues.map((item) => {
               const isCritical = item.severity === 'critical';
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => onSelectStage?.(item.stage, item.focusFieldId)}
-                  className={`w-full text-left p-2 rounded-lg border text-[11px] flex items-center justify-between gap-2 transition-colors cursor-pointer group ${
+                  className={`w-full min-h-10 text-left p-2.5 rounded-lg border text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer group ${focusRingClass} ${
                     isCritical
-                      ? 'bg-rose-50/80 hover:bg-rose-100/80 text-rose-950 border-rose-200'
+                      ? isDark
+                        ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-200 border-rose-500/30'
+                        : 'bg-rose-50/80 hover:bg-rose-100/80 text-rose-950 border-rose-200'
+                      : isDark
+                      ? 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 border-amber-500/30'
                       : 'bg-amber-50/90 hover:bg-amber-100/80 text-amber-950 border-amber-200'
                   }`}
                 >
                   <span className="flex items-start gap-1.5 min-w-0">
                     {isCritical ? (
-                      <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                      <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
                     ) : (
-                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
                     )}
                     <span className="leading-snug">{item.message}</span>
                   </span>
                   <span
-                    className={`text-[10px] font-bold bg-white px-1.5 py-0.5 rounded border shrink-0 ${
+                    className={`text-[11px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${
                       isCritical
-                        ? 'text-rose-700 border-rose-200 group-hover:border-rose-400'
-                        : 'text-amber-700 border-amber-200 group-hover:border-amber-400'
+                        ? isDark
+                          ? 'bg-slate-900 text-rose-300 border-rose-500/40'
+                          : 'bg-white text-rose-700 border-rose-200 group-hover:border-rose-400'
+                        : isDark
+                        ? 'bg-slate-900 text-amber-300 border-amber-500/40'
+                        : 'bg-white text-amber-700 border-amber-200 group-hover:border-amber-400'
                     }`}
                   >
                     {item.stageLabel} →
@@ -773,6 +822,22 @@ export const WorkbenchLiveSummary: React.FC<WorkbenchLiveSummaryProps> = ({
                 </button>
               );
             })}
+
+            {hiddenIssueCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowAllIssues((prev) => !prev)}
+                className={`w-full min-h-9 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${focusRingClass} ${
+                  isDark
+                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                }`}
+              >
+                {showAllIssues
+                  ? 'Daha az göster'
+                  : `+${hiddenIssueCount} kontrol daha göster`}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -782,9 +847,11 @@ export const WorkbenchLiveSummary: React.FC<WorkbenchLiveSummaryProps> = ({
         <button
           type="button"
           onClick={() => onSelectStage(8, undefined, { stage8SubView: 'offer' })}
-          className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-between transition-all cursor-pointer active:scale-98 ${
+          className={`w-full min-h-10 py-2.5 px-3.5 rounded-xl text-xs font-bold flex items-center justify-between transition-colors cursor-pointer ${focusRingClass} ${
             evaluation.isOfferReady
-              ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm shadow-indigo-600/20'
+              ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+              : isDark
+              ? 'bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700'
               : 'bg-slate-900 hover:bg-slate-800 text-white'
           }`}
         >

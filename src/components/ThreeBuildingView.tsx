@@ -40,6 +40,15 @@ import {
 import { BuildingModelParams, CameraPresetType, FacadeStyleType, LightingPresetType } from '../types';
 import { calculateFootprint, generateFacadeConfigs, getPolygonEdges, getPolygonBounds, isPointInPolygon, getPolygonCentroid, buildQuadrilateralPolygon, resolveThreeBuildingFootprint } from '../utils/footprintUtils';
 import { getFacadeStyleConfig, WALL_COLOR_PRESETS, ROOF_COLOR_PRESETS, ACCENT_COLOR_PRESETS, FRAME_COLOR_PRESETS } from '../utils/buildingModelUtils';
+import {
+  getRectangularInteriorBounds,
+  clampInteriorRect2D,
+  isRectInsideBounds2D,
+  clampLobbySpan,
+  clampFacadeElementSpan,
+  computeEntranceStepsLayout,
+  insetPolygon2D,
+} from '../utils/buildingGeometryClamp';
 import { PhotorealisticRenderModal } from './PhotorealisticRenderModal';
 
 // Safe geometry constructors to completely prevent any NaN/null/zero bounding sphere errors in Three.js
@@ -651,8 +660,9 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
   const effectiveSurfaceRotation = surfaceRotation !== undefined ? surfaceRotation : (params.surfaceRotation !== undefined ? params.surfaceRotation : (buildingRotation || params.buildingRotation || 0));
 
+  const isDark = theme === 'dark';
   const isGray = theme === 'gray';
-  const isLight = !isGray;
+  const isLight = !isGray && !isDark;
 
   const isNightScene = (!solarMode && lightingMode === 'night') || (solarMode && sunAltitude <= 0);
   const effectiveWireframe = !presentationMode && isWireframe;
@@ -1264,6 +1274,9 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
       floorBaseYs.push(heightOffset + explodeOffset);
     }
 
+    // Stable ground-floor polygon bounds so cantilevered upper floors expand outward instead of shifting backward
+    const basePolyBounds = isCustomPoly && activePolyPts ? getPolygonBounds(activePolyPts) : null;
+
     for (let f = 0; f < totalFloors; f++) {
       const isBasement = f < B;
       const floorIndex = f - B; // 0 = Ground floor, 1 = 1st floor...
@@ -1304,9 +1317,8 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         ? (isCantileverFloor ? createOffsetPolygon(activePolyPts, (i) => getFacadeCantilever(i)) : activePolyPts)
         : null;
 
-      if (isCustomPoly && currentFloorPts) {
-        const bounds = getPolygonBounds(currentFloorPts);
-        const shape = createShapeFromPolygon(currentFloorPts, bounds.centerX, bounds.centerY);
+      if (isCustomPoly && currentFloorPts && basePolyBounds) {
+        const shape = createShapeFromPolygon(currentFloorPts, basePolyBounds.centerX, basePolyBounds.centerY);
 
         slabGeo = new THREE.ExtrudeGeometry(shape, { depth: slabThickness, bevelEnabled: false });
         slabMesh = new THREE.Mesh(slabGeo, isShopFloor ? commercialFloorMat : slabMaterial);
@@ -1325,9 +1337,8 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
       // Under-slab Cantilever Soffit (Konsol Altı Kaplama) on 1st Floor
       if (hasCantilever && floorIndex === 1) {
-        if (isCustomPoly && currentFloorPts) {
-          const bounds = getPolygonBounds(currentFloorPts);
-          const cShape = createShapeFromPolygon(currentFloorPts, bounds.centerX, bounds.centerY);
+        if (isCustomPoly && currentFloorPts && basePolyBounds) {
+          const cShape = createShapeFromPolygon(currentFloorPts, basePolyBounds.centerX, basePolyBounds.centerY);
           const soffitGeo = new THREE.ExtrudeGeometry(cShape, { depth: 0.08, bevelEnabled: false });
           const soffitMesh = new THREE.Mesh(soffitGeo, soffitMaterial);
           soffitMesh.rotation.x = Math.PI / 2;
@@ -1383,7 +1394,7 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           const j = (i + 1) % nPts;
           signedArea += (activePolyPts[i].x * activePolyPts[j].y - activePolyPts[j].x * activePolyPts[i].y);
         }
-        const isCW = signedArea > 0;
+        const isCCW = signedArea > 0;
 
         // A. Corner Structural Columns along true inward angle bisector
         activePolyPts.forEach((p: any, i: number) => {
@@ -1393,17 +1404,17 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           const pPrev = activePolyPts[(i - 1 + nPts) % nPts];
           const pNext = activePolyPts[(i + 1) % nPts];
 
-          // Edge 1 vector & inward normal
+          // Edge 1 vector & true inward normal (opposite of outward normal)
           const dx1 = p.x - pPrev.x, dy1 = p.y - pPrev.y;
           const l1 = Math.sqrt(dx1 * dx1 + dy1 * dy1) || 1;
-          const inN1X = isCW ? dy1 / l1 : -dy1 / l1;
-          const inN1Z = isCW ? -dx1 / l1 : dx1 / l1;
+          const inN1X = isCCW ? -dy1 / l1 : dy1 / l1;
+          const inN1Z = isCCW ? dx1 / l1 : -dx1 / l1;
 
-          // Edge 2 vector & inward normal
+          // Edge 2 vector & true inward normal
           const dx2 = pNext.x - p.x, dy2 = pNext.y - p.y;
           const l2 = Math.sqrt(dx2 * dx2 + dy2 * dy2) || 1;
-          const inN2X = isCW ? dy2 / l2 : -dy2 / l2;
-          const inN2Z = isCW ? -dx2 / l2 : dx2 / l2;
+          const inN2X = isCCW ? -dy2 / l2 : dy2 / l2;
+          const inN2Z = isCCW ? dx2 / l2 : -dx2 / l2;
 
           // Bisector vector
           let bisectX = (inN1X + inN2X) / 2;
@@ -1511,51 +1522,58 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
       const buildingCentroidX = isCustomPoly && activePolyPts && bounds ? (getPolygonCentroid(activePolyPts).x - bounds.centerX) : 0;
       const buildingCentroidZ = isCustomPoly && activePolyPts && bounds ? (getPolygonCentroid(activePolyPts).y - bounds.centerY) : floorCenterZ;
 
+      const elevCountTarget = Math.max(0, Math.min(3, params.elevatorCount ?? 1));
+      const interiorBounds = getRectangularInteriorBounds(floorW, floorD, floorCenterX, floorCenterZ, 0.24);
+
       // Iteratively shrink core and shift towards building centroid if it overflows
-      for (let scaleIter = 0; scaleIter < 12; scaleIter++) {
-        const minX = safeCoreCenterX - safeSW - 0.4;
-        const maxX = safeCoreCenterX + safeSW / 2 + safeEW + 0.4;
+      for (let scaleIter = 0; scaleIter < 16; scaleIter++) {
+        const elevSpanX = elevCountTarget > 0
+          ? 0.3 + elevCountTarget * safeEW * 1.15 + 0.25
+          : 0.2;
+        const minX = safeCoreCenterX - safeSW / 2 - 0.25;
+        const maxX = safeCoreCenterX + safeSW / 2 + elevSpanX;
         const minZ = safeCoreCenterZ - Math.max(safeSD, safeED) / 2 - safeHallDist;
         const maxZ = safeCoreCenterZ + Math.max(safeSD, safeED) / 2 + safeHallDist;
 
         // Check 4 corners of bounds
-        const c1 = isPointInsideFootprint(minX, minZ, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.22);
-        const c2 = isPointInsideFootprint(maxX, minZ, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.22);
-        const c3 = isPointInsideFootprint(minX, maxZ, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.22);
-        const c4 = isPointInsideFootprint(maxX, maxZ, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.22);
+        const c1 = isPointInsideFootprint(minX, minZ, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.24);
+        const c2 = isPointInsideFootprint(maxX, minZ, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.24);
+        const c3 = isPointInsideFootprint(minX, maxZ, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.24);
+        const c4 = isPointInsideFootprint(maxX, maxZ, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.24);
 
         if (c1 && c2 && c3 && c4) {
           break; // Fitting perfectly!
         }
 
         // Shift towards safe centroid
-        safeCoreCenterX = safeCoreCenterX * 0.75 + buildingCentroidX * 0.25;
-        safeCoreCenterZ = safeCoreCenterZ * 0.75 + buildingCentroidZ * 0.25;
+        safeCoreCenterX = safeCoreCenterX * 0.72 + buildingCentroidX * 0.28;
+        safeCoreCenterZ = safeCoreCenterZ * 0.72 + buildingCentroidZ * 0.28;
 
         // Shrink dimensions safely
-        safeSW = Math.max(minSW, safeSW * 0.9);
-        safeSD = Math.max(minSD, safeSD * 0.9);
-        safeEW = Math.max(minEW, safeEW * 0.9);
-        safeED = Math.max(minED, safeED * 0.9);
-        safeHallDist = Math.max(minHall, safeHallDist * 0.9);
+        safeSW = Math.max(minSW, safeSW * 0.88);
+        safeSD = Math.max(minSD, safeSD * 0.88);
+        safeEW = Math.max(minEW, safeEW * 0.88);
+        safeED = Math.max(minED, safeED * 0.88);
+        safeHallDist = Math.max(minHall, safeHallDist * 0.88);
       }
 
       // 4. INTERIOR ROOMS & PARTITION WALLS (İç Mekan & Bölmeler)
       if (isShopFloor) {
         // COMMERCIAL SHOP INTERIOR (ZEMİN KAT TİCARİ MAĞAZA / DÜKKAN İÇİ)
         if (!isCustomPoly) {
-          const shopFloorGeo = safeBox(floorW - 0.4, 0.02, floorD - 0.4);
+          const shopFloorGeo = safeBox(Math.max(0.4, floorW - 0.48), 0.02, Math.max(0.4, floorD - 0.48));
           const shopFloorMesh = new THREE.Mesh(shopFloorGeo, commercialFloorMat);
-          shopFloorMesh.position.set(0, baseY + slabThickness + 0.01, floorCenterZ);
+          shopFloorMesh.position.set(floorCenterX, baseY + slabThickness + 0.01, floorCenterZ);
           floorGroup.add(shopFloorMesh);
         }
 
         // Commercial partition if shopCount > 1
         if (shopCount > 1 && !isCustomPoly) {
           const divThick = 0.2;
-          const divGeo = safeBox(divThick, roomHeight, floorD - 1.2);
+          const divLen = Math.max(0.5, floorD - 1.2);
+          const divGeo = safeBox(divThick, roomHeight, divLen);
           const divMesh = new THREE.Mesh(divGeo, interiorWallMat);
-          divMesh.position.set(0, midY, floorCenterZ - 0.4);
+          divMesh.position.set(floorCenterX, midY, floorCenterZ);
           divMesh.castShadow = true;
           floorGroup.add(divMesh);
         }
@@ -1564,18 +1582,20 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         const activeShops = Math.min(2, shopCount);
         for (let s = 0; s < activeShops; s++) {
           const sSign = activeShops === 1 ? 0 : s === 0 ? -1 : 1;
-          const deskX = sSign * (floorW * 0.28);
+          const deskX = floorCenterX + sSign * (floorW * 0.25);
           const deskZ = floorCenterZ - floorD * 0.15;
+          const counterW = Math.min(2.4, Math.max(0.8, floorW * 0.28));
 
-          if (isCustomPoly && activePolyPts) {
-            const bounds = getPolygonBounds(activePolyPts);
-            if (!isPointInPolygon(deskX + bounds.centerX, deskZ + bounds.centerY, activePolyPts)) {
+          if (isCustomPoly && activePolyPts && basePolyBounds) {
+            if (!isPointInsideFootprint(deskX, deskZ, true, activePolyPts, basePolyBounds, floorW, floorD, floorCenterX, floorCenterZ, counterW / 2 + 0.25)) {
               continue;
             }
+          } else if (!isRectInsideBounds2D(deskX, deskZ, counterW + 0.2, 1.1, interiorBounds)) {
+            continue;
           }
 
           // Counter
-          const counterGeo = safeBox(2.4, 1.1, 0.9);
+          const counterGeo = safeBox(counterW, 1.1, 0.9);
           const counterMesh = new THREE.Mesh(counterGeo, shopCounterMat);
           counterMesh.position.set(deskX, baseY + slabThickness + 0.55, deskZ);
           counterMesh.castShadow = true;
@@ -1588,24 +1608,31 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           floorGroup.add(posMesh);
 
           // Display Islands in Showroom
-          const islandGeo = safeBox(1.6, 0.8, 1.2);
-          const islandMesh = new THREE.Mesh(islandGeo, woodFurnitureMat);
-          islandMesh.position.set(deskX, baseY + slabThickness + 0.4, floorCenterZ + floorD * 0.12);
-          islandMesh.castShadow = true;
-          floorGroup.add(islandMesh);
+          const islandZ = floorCenterZ + floorD * 0.12;
+          const islandW = Math.min(1.6, Math.max(0.7, floorW * 0.2));
+          if (isCustomPoly || isRectInsideBounds2D(deskX, islandZ, islandW + 0.2, 1.3, interiorBounds)) {
+            const islandGeo = safeBox(islandW, 0.8, 1.2);
+            const islandMesh = new THREE.Mesh(islandGeo, woodFurnitureMat);
+            islandMesh.position.set(deskX, baseY + slabThickness + 0.4, islandZ);
+            islandMesh.castShadow = true;
+            floorGroup.add(islandMesh);
+          }
 
           // Ceiling Track Lighting
-          const trackGeo = safeBox(floorW * 0.35, 0.08, 0.08);
+          const trackW = Math.min(floorW * 0.32, Math.max(0.8, interiorBounds.maxX - interiorBounds.minX - 0.6));
+          const trackGeo = safeBox(trackW, 0.08, 0.08);
           const trackMesh = new THREE.Mesh(trackGeo, frameMaterial);
           trackMesh.position.set(deskX, baseY + currentFloorH - 0.2, floorCenterZ);
           floorGroup.add(trackMesh);
 
           for (let sp = -1; sp <= 1; sp++) {
+            const spotX = deskX + sp * Math.min(0.9, trackW * 0.35);
+            if (!isCustomPoly && (spotX < interiorBounds.minX + 0.15 || spotX > interiorBounds.maxX - 0.15)) continue;
             const spotMesh = new THREE.Mesh(
               safeCylinder(0.08, 0.12, 0.15, 8),
               shopSpotlightMat
             );
-            spotMesh.position.set(deskX + sp * 0.9, baseY + currentFloorH - 0.3, floorCenterZ);
+            spotMesh.position.set(spotX, baseY + currentFloorH - 0.3, floorCenterZ);
             floorGroup.add(spotMesh);
           }
         }
@@ -1614,21 +1641,45 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         const intWallH = roomHeight;
         const floorFinishY = baseY + slabThickness + 0.02;
 
-        const addInterior = (obj: THREE.Object3D, lx: number, lz: number) => {
-          if (isCustomPoly && activePolyPts) {
-            const bounds = getPolygonBounds(activePolyPts);
-            if (!isPointInPolygon(lx + bounds.centerX, lz + bounds.centerY, activePolyPts)) {
+        // Helper to clamp any rectangular room finish slab strictly inside exterior walls
+        const addClampedFloorFinish = (
+          cx: number,
+          cz: number,
+          w: number,
+          d: number,
+          mat: THREE.Material,
+          yPos: number = floorFinishY
+        ) => {
+          if (isCustomPoly) return;
+          const clamped = clampInteriorRect2D(cx, cz, w, d, interiorBounds, 0.3);
+          if (!clamped) return;
+          const mesh = new THREE.Mesh(safeBox(clamped.width, 0.02, clamped.depth), mat);
+          mesh.position.set(clamped.x, yPos, clamped.z);
+          mesh.receiveShadow = true;
+          floorGroup.add(mesh);
+        };
+
+        const addInterior = (obj: THREE.Object3D, lx: number, lz: number, halfW: number = 0.6, halfD: number = 0.6) => {
+          const targetX = isCustomPoly ? lx : floorCenterX + lx;
+          const targetZ = isCustomPoly ? lz : floorCenterZ + lz;
+          if (isCustomPoly && activePolyPts && basePolyBounds) {
+            const margin = Math.max(halfW, halfD) + 0.22;
+            if (!isPointInsideFootprint(targetX, targetZ, true, activePolyPts, basePolyBounds, floorW, floorD, floorCenterX, floorCenterZ, margin)) {
+              return;
+            }
+          } else {
+            if (!isRectInsideBounds2D(targetX, targetZ, halfW * 2, halfD * 2, interiorBounds)) {
               return;
             }
           }
-          obj.position.x = lx;
-          obj.position.z = lz;
+          obj.position.x = targetX;
+          obj.position.z = targetZ;
           floorGroup.add(obj);
         };
 
-        if (isCustomPoly && currentFloorPts) {
-          const bounds = getPolygonBounds(currentFloorPts);
-          const shape = createShapeFromPolygon(currentFloorPts, bounds.centerX, bounds.centerY);
+        if (isCustomPoly && currentFloorPts && basePolyBounds) {
+          const insetFinishPts = insetPolygon2D(currentFloorPts, 0.24);
+          const shape = createShapeFromPolygon(insetFinishPts, basePolyBounds.centerX, basePolyBounds.centerY);
           const finishGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.02, bevelEnabled: false });
           const finishMesh = new THREE.Mesh(finishGeo, salonFloorMat);
           finishMesh.rotation.x = Math.PI / 2;
@@ -1636,11 +1687,7 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           finishMesh.receiveShadow = true;
           floorGroup.add(finishMesh);
         } else if (!isCustomPoly) {
-          const finishGeo = safeBox(floorW - 0.2, 0.02, floorD - 0.2);
-          const finishMesh = new THREE.Mesh(finishGeo, salonFloorMat);
-          finishMesh.position.set(floorCenterX, floorFinishY + 0.01, floorCenterZ);
-          finishMesh.receiveShadow = true;
-          floorGroup.add(finishMesh);
+          addClampedFloorFinish(floorCenterX, floorCenterZ, Math.max(0.4, floorW - 0.48), Math.max(0.4, floorD - 0.48), salonFloorMat, floorFinishY + 0.01);
         }
 
         // Function to create a wall segment with an optional door opening
@@ -1657,8 +1704,21 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           let x2 = isAlongX ? (centerX + length / 2) : centerX;
           let z2 = isAlongX ? centerZ : (centerZ + length / 2);
 
-          const p1Safe = getSafePoint(x1, z1, buildingCentroidX, buildingCentroidZ, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.22);
-          const p2Safe = getSafePoint(x2, z2, buildingCentroidX, buildingCentroidZ, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.22);
+          // Skip partition walls that lie completely outside the floor's perpendicular interior bounds
+          if (!isCustomPoly) {
+            if (isAlongX && (centerZ < interiorBounds.minZ + 0.08 || centerZ > interiorBounds.maxZ - 0.08)) return;
+            if (!isAlongX && (centerX < interiorBounds.minX + 0.08 || centerX > interiorBounds.maxX - 0.08)) return;
+            if (isAlongX) {
+              x1 = Math.max(interiorBounds.minX, Math.min(interiorBounds.maxX, x1));
+              x2 = Math.max(interiorBounds.minX, Math.min(interiorBounds.maxX, x2));
+            } else {
+              z1 = Math.max(interiorBounds.minZ, Math.min(interiorBounds.maxZ, z1));
+              z2 = Math.max(interiorBounds.minZ, Math.min(interiorBounds.maxZ, z2));
+            }
+          }
+
+          const p1Safe = getSafePoint(x1, z1, buildingCentroidX, buildingCentroidZ, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.24);
+          const p2Safe = getSafePoint(x2, z2, buildingCentroidX, buildingCentroidZ, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.24);
 
           // Re-calculate actual safe length and center
           const newCenterX = (p1Safe.x + p2Safe.x) / 2;
@@ -1750,99 +1810,84 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
             metalness: 0.15,
           });
 
-          // Width & depth of entrance lobby / vestibule from user params
-          const lobbyW = Math.max(1.8, Math.min(W * 0.7, params.entranceLobbyWidth || 3.2));
-          const lobbyDepthReq = Math.max(2.0, Math.min(D * 0.7, params.entranceLobbyDepth || 4.0));
+          // Width & depth of entrance lobby / vestibule clamped strictly inside interior footprint
+          const maxLobbySpanX = Math.max(1.2, interiorBounds.maxX - interiorBounds.minX - 0.3);
+          const maxLobbySpanZ = Math.max(1.2, interiorBounds.maxZ - interiorBounds.minZ - 0.3);
+          const lobbyW = Math.max(1.2, Math.min(W * 0.65, maxLobbySpanX, params.entranceLobbyWidth || 3.2));
+          const lobbyDepthReq = Math.max(1.2, Math.min(D * 0.65, params.entranceLobbyDepth || 4.0));
 
           if (mainEntranceIdx === 0) {
             // FRONT FACADE ENTRANCE (+Z)
-            const pathStartZ = safeCoreCenterZ + safeSD / 2;
-            const pathEndZ = floorCenterZ + D / 2;
-            const pathLength = Math.max(lobbyDepthReq, pathEndZ - pathStartZ);
-            const pathCenterZ = (pathStartZ + pathEndZ) / 2;
+            const lobbySpan = clampLobbySpan(safeCoreCenterZ + safeSD / 2, interiorBounds.maxZ, lobbyDepthReq, 1);
+            if (lobbySpan) {
+              const clampedLobbyX = Math.max(interiorBounds.minX + lobbyW / 2, Math.min(interiorBounds.maxX - lobbyW / 2, safeCoreCenterX));
+              addClampedFloorFinish(clampedLobbyX, lobbySpan.center, lobbyW, lobbySpan.length, lobbyFloorMat, floorFinishY + 0.015);
+              createWallWithDoor(lobbySpan.length, false, clampedLobbyX - lobbyW / 2, lobbySpan.center, true, 0);
+              createWallWithDoor(lobbySpan.length, false, clampedLobbyX + lobbyW / 2, lobbySpan.center, true, 0);
 
-            if (!isCustomPoly) {
-              const lobbyFloor = new THREE.Mesh(safeBox(lobbyW, 0.02, pathLength), lobbyFloorMat);
-              lobbyFloor.position.set(safeCoreCenterX, floorFinishY, pathCenterZ);
-              lobbyFloor.receiveShadow = true;
-              floorGroup.add(lobbyFloor);
+              if (lobbySpan.windbreakPos !== null && isPointInsideFootprint(clampedLobbyX, lobbySpan.windbreakPos, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.28)) {
+                const windbreakW = Math.min(lobbyW - 0.16, maxLobbySpanX - 0.2);
+                if (windbreakW > 0.6) {
+                  const windbreakMesh = new THREE.Mesh(safeBox(windbreakW, roomHeight * 0.9, 0.08), glassMaterial);
+                  windbreakMesh.position.set(clampedLobbyX, midY, lobbySpan.windbreakPos);
+                  floorGroup.add(windbreakMesh);
+                }
+              }
+
+              const mbDepth = Math.min(1.6, lobbySpan.length * 0.65);
+              const mbX = clampedLobbyX - lobbyW / 2 + 0.12;
+              if (mbDepth >= 0.4 && isPointInsideFootprint(mbX, lobbySpan.center, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.28)) {
+                const mbMesh = new THREE.Mesh(safeBox(0.2, 1.2, mbDepth), woodFurnitureMat);
+                mbMesh.position.set(mbX, baseY + slabThickness + 0.9, lobbySpan.center);
+                floorGroup.add(mbMesh);
+              }
             }
-
-            createWallWithDoor(pathLength, false, safeCoreCenterX - lobbyW / 2, pathCenterZ, true, 0);
-            createWallWithDoor(pathLength, false, safeCoreCenterX + lobbyW / 2, pathCenterZ, true, 0);
-
-            // Windbreak / Vestibule glass partition with double swinging door
-            const windbreakMesh = new THREE.Mesh(safeBox(lobbyW, roomHeight * 0.9, 0.08), glassMaterial);
-            windbreakMesh.position.set(safeCoreCenterX, midY, pathCenterZ + pathLength * 0.25);
-            floorGroup.add(windbreakMesh);
-
-            // Add mailboxes (posta kutuları)
-            const mbGeo = safeBox(0.2, 1.2, 1.8);
-            const mbMesh = new THREE.Mesh(mbGeo, woodFurnitureMat);
-            mbMesh.position.set(safeCoreCenterX - lobbyW / 2 + 0.1, baseY + slabThickness + 0.9, pathCenterZ);
-            floorGroup.add(mbMesh);
-
           } else if (mainEntranceIdx === 2) {
             // BACK FACADE ENTRANCE (-Z)
-            const pathStartZ = floorCenterZ - D / 2;
-            const pathEndZ = safeCoreCenterZ - safeSD / 2;
-            const pathLength = Math.max(lobbyDepthReq, pathEndZ - pathStartZ);
-            const pathCenterZ = (pathStartZ + pathEndZ) / 2;
+            const lobbySpan = clampLobbySpan(safeCoreCenterZ - safeSD / 2, interiorBounds.minZ, lobbyDepthReq, -1);
+            if (lobbySpan) {
+              const clampedLobbyX = Math.max(interiorBounds.minX + lobbyW / 2, Math.min(interiorBounds.maxX - lobbyW / 2, safeCoreCenterX));
+              addClampedFloorFinish(clampedLobbyX, lobbySpan.center, lobbyW, lobbySpan.length, lobbyFloorMat, floorFinishY + 0.015);
+              createWallWithDoor(lobbySpan.length, false, clampedLobbyX - lobbyW / 2, lobbySpan.center, true, 0);
+              createWallWithDoor(lobbySpan.length, false, clampedLobbyX + lobbyW / 2, lobbySpan.center, true, 0);
 
-            if (!isCustomPoly) {
-              const lobbyFloor = new THREE.Mesh(safeBox(lobbyW, 0.02, pathLength), lobbyFloorMat);
-              lobbyFloor.position.set(safeCoreCenterX, floorFinishY, pathCenterZ);
-              lobbyFloor.receiveShadow = true;
-              floorGroup.add(lobbyFloor);
+              if (lobbySpan.windbreakPos !== null && isPointInsideFootprint(clampedLobbyX, lobbySpan.windbreakPos, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.28)) {
+                const windbreakW = Math.min(lobbyW - 0.16, maxLobbySpanX - 0.2);
+                if (windbreakW > 0.6) {
+                  const windbreakMesh = new THREE.Mesh(safeBox(windbreakW, roomHeight * 0.9, 0.08), glassMaterial);
+                  windbreakMesh.position.set(clampedLobbyX, midY, lobbySpan.windbreakPos);
+                  floorGroup.add(windbreakMesh);
+                }
+              }
+
+              const mbDepth = Math.min(1.6, lobbySpan.length * 0.65);
+              const mbX = clampedLobbyX - lobbyW / 2 + 0.12;
+              if (mbDepth >= 0.4 && isPointInsideFootprint(mbX, lobbySpan.center, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.28)) {
+                const mbMesh = new THREE.Mesh(safeBox(0.2, 1.2, mbDepth), woodFurnitureMat);
+                mbMesh.position.set(mbX, baseY + slabThickness + 0.9, lobbySpan.center);
+                floorGroup.add(mbMesh);
+              }
             }
-
-            createWallWithDoor(pathLength, false, safeCoreCenterX - lobbyW / 2, pathCenterZ, true, 0);
-            createWallWithDoor(pathLength, false, safeCoreCenterX + lobbyW / 2, pathCenterZ, true, 0);
-
-            // Windbreak glass partition
-            const windbreakMesh = new THREE.Mesh(safeBox(lobbyW, roomHeight * 0.9, 0.08), glassMaterial);
-            windbreakMesh.position.set(safeCoreCenterX, midY, pathCenterZ - pathLength * 0.25);
-            floorGroup.add(windbreakMesh);
-
-            // Add mailboxes
-            const mbGeo = safeBox(0.2, 1.2, 1.8);
-            const mbMesh = new THREE.Mesh(mbGeo, woodFurnitureMat);
-            mbMesh.position.set(safeCoreCenterX - lobbyW / 2 + 0.1, baseY + slabThickness + 0.9, pathCenterZ);
-            floorGroup.add(mbMesh);
-
           } else if (mainEntranceIdx === 1) {
             // RIGHT FACADE ENTRANCE (+X)
-            const pathStartX = safeCoreCenterX + safeSW / 2 + safeEW;
-            const pathEndX = W / 2;
-            const pathLength = Math.max(lobbyDepthReq, pathEndX - pathStartX);
-            const pathCenterX = (pathStartX + pathEndX) / 2;
-
-            if (!isCustomPoly) {
-              const lobbyFloor = new THREE.Mesh(safeBox(pathLength, 0.02, lobbyW), lobbyFloorMat);
-              lobbyFloor.position.set(pathCenterX, floorFinishY, safeCoreCenterZ);
-              lobbyFloor.receiveShadow = true;
-              floorGroup.add(lobbyFloor);
+            const lobbySpan = clampLobbySpan(safeCoreCenterX + safeSW / 2 + safeEW, interiorBounds.maxX, lobbyDepthReq, 1);
+            if (lobbySpan) {
+              const sideLobbyW = Math.min(lobbyW, maxLobbySpanZ);
+              const clampedLobbyZ = Math.max(interiorBounds.minZ + sideLobbyW / 2, Math.min(interiorBounds.maxZ - sideLobbyW / 2, safeCoreCenterZ));
+              addClampedFloorFinish(lobbySpan.center, clampedLobbyZ, lobbySpan.length, sideLobbyW, lobbyFloorMat, floorFinishY + 0.015);
+              createWallWithDoor(lobbySpan.length, true, lobbySpan.center, clampedLobbyZ - sideLobbyW / 2, true, 0);
+              createWallWithDoor(lobbySpan.length, true, lobbySpan.center, clampedLobbyZ + sideLobbyW / 2, true, 0);
             }
-
-            createWallWithDoor(pathLength, true, pathCenterX, safeCoreCenterZ - lobbyW / 2, true, 0);
-            createWallWithDoor(pathLength, true, pathCenterX, safeCoreCenterZ + lobbyW / 2, true, 0);
-
           } else if (mainEntranceIdx === 3) {
             // LEFT FACADE ENTRANCE (-X)
-            const pathStartX = -W / 2;
-            const pathEndX = safeCoreCenterX - safeSW / 2;
-            const pathLength = Math.max(lobbyDepthReq, pathEndX - pathStartX);
-            const pathCenterX = (pathStartX + pathEndX) / 2;
-
-            if (!isCustomPoly) {
-              const lobbyFloor = new THREE.Mesh(safeBox(pathLength, 0.02, lobbyW), lobbyFloorMat);
-              lobbyFloor.position.set(pathCenterX, floorFinishY, safeCoreCenterZ);
-              lobbyFloor.receiveShadow = true;
-              floorGroup.add(lobbyFloor);
+            const lobbySpan = clampLobbySpan(safeCoreCenterX - safeSW / 2, interiorBounds.minX, lobbyDepthReq, -1);
+            if (lobbySpan) {
+              const sideLobbyW = Math.min(lobbyW, maxLobbySpanZ);
+              const clampedLobbyZ = Math.max(interiorBounds.minZ + sideLobbyW / 2, Math.min(interiorBounds.maxZ - sideLobbyW / 2, safeCoreCenterZ));
+              addClampedFloorFinish(lobbySpan.center, clampedLobbyZ, lobbySpan.length, sideLobbyW, lobbyFloorMat, floorFinishY + 0.015);
+              createWallWithDoor(lobbySpan.length, true, lobbySpan.center, clampedLobbyZ - sideLobbyW / 2, true, 0);
+              createWallWithDoor(lobbySpan.length, true, lobbySpan.center, clampedLobbyZ + sideLobbyW / 2, true, 0);
             }
-
-            createWallWithDoor(pathLength, true, pathCenterX, safeCoreCenterZ - lobbyW / 2, true, 0);
-            createWallWithDoor(pathLength, true, pathCenterX, safeCoreCenterZ + lobbyW / 2, true, 0);
           }
 
           // Connecting general circulation walls (kat holü) so everything is enclosed properly
@@ -1851,250 +1896,205 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
         } else if (flatsPerFloor === 1) {
           // ================= SINGLE FLAT (Tam Kat Lüks Rezidans) =================
-          createWallWithDoor(W * 0.85, true, 0, coreHallDistZ, true, 0);
-          createWallWithDoor(W * 0.85, true, 0, -coreHallDistZ, true, 0);
+          createWallWithDoor(floorW * 0.85, true, floorCenterX, safeCoreCenterZ + coreHallDistZ, true, 0);
+          createWallWithDoor(floorW * 0.85, true, floorCenterX, safeCoreCenterZ - coreHallDistZ, true, 0);
 
-          const grandSalonW = W * 0.86;
-          const grandSalonD = D * 0.38;
-          if (!isCustomPoly) {
-            const grandSalonFloor = new THREE.Mesh(safeBox(grandSalonW, 0.02, grandSalonD), salonFloorMat);
-            grandSalonFloor.position.set(0, floorFinishY, D * 0.28);
-            grandSalonFloor.receiveShadow = true;
-            floorGroup.add(grandSalonFloor);
-          }
+          const grandSalonW = floorW * 0.86;
+          const grandSalonD = floorD * 0.36;
+          addClampedFloorFinish(floorCenterX, floorCenterZ + floorD * 0.27, grandSalonW, grandSalonD, salonFloorMat, floorFinishY + 0.015);
 
-          const rearRoomD = D * 0.32;
-          createWallWithDoor(W * 0.42, true, -W * 0.25, -D * 0.2, true, 0);
-          createWallWithDoor(W * 0.42, true, W * 0.25, -D * 0.2, true, 0);
+          const rearRoomD = floorD * 0.32;
+          createWallWithDoor(floorW * 0.42, true, floorCenterX - floorW * 0.25, floorCenterZ - floorD * 0.2, true, 0);
+          createWallWithDoor(floorW * 0.42, true, floorCenterX + floorW * 0.25, floorCenterZ - floorD * 0.2, true, 0);
 
-          if (!isCustomPoly) {
-            const bedFloorGeo = safeBox(W * 0.4, 0.02, rearRoomD * 0.85);
-            const leftBedFloor = new THREE.Mesh(bedFloorGeo, roomFloorMat);
-            leftBedFloor.position.set(-W * 0.25, floorFinishY, -D * 0.3);
-            leftBedFloor.receiveShadow = true;
-            floorGroup.add(leftBedFloor);
+          addClampedFloorFinish(floorCenterX - floorW * 0.25, floorCenterZ - floorD * 0.29, floorW * 0.38, rearRoomD * 0.82, roomFloorMat, floorFinishY + 0.015);
+          addClampedFloorFinish(floorCenterX + floorW * 0.25, floorCenterZ - floorD * 0.29, floorW * 0.38, rearRoomD * 0.82, roomFloorMat, floorFinishY + 0.015);
 
-            const rightBedFloor = new THREE.Mesh(bedFloorGeo, roomFloorMat);
-            rightBedFloor.position.set(W * 0.25, floorFinishY, -D * 0.3);
-            rightBedFloor.receiveShadow = true;
-            floorGroup.add(rightBedFloor);
-          }
+          // Clamped bathroom zones inside available space behind the core (never protruding outside corners!)
+          const availRearBathD = Math.max(0, (safeCoreCenterZ - coreHallDistZ) - interiorBounds.minZ - 0.15);
+          const bathD = Math.min(2.0, availRearBathD);
+          if (bathD >= 0.85) {
+            const bathCenterZ = (safeCoreCenterZ - coreHallDistZ) - bathD / 2;
+            const leftBathAvailW = Math.max(0, (safeCoreCenterX - safeSW / 2 - 0.1) - interiorBounds.minX);
+            const leftBathW = Math.min(2.0, leftBathAvailW);
+            if (leftBathW >= 0.85) {
+              const leftBathCenterX = (safeCoreCenterX - safeSW / 2 - 0.1) - leftBathW / 2;
+              createWallWithDoor(bathD, false, safeCoreCenterX - safeSW / 2 - 0.1, bathCenterZ, true, 0);
+              createWallWithDoor(leftBathW, true, leftBathCenterX, bathCenterZ - bathD / 2, false);
+              addClampedFloorFinish(leftBathCenterX, bathCenterZ, leftBathW * 0.9, bathD * 0.9, bathFloorMat, floorFinishY + 0.018);
+            }
 
-          const bathW = 2.2;
-          const bathD = 2.2;
-          createWallWithDoor(bathD, false, -sW / 2 - 0.1, -coreHallDistZ - bathD / 2, true, 0);
-          createWallWithDoor(bathW, true, -sW / 2 - bathW / 2, -coreHallDistZ - bathD, false);
-          createWallWithDoor(bathD, false, sW / 2 + eW + 0.1, -coreHallDistZ - bathD / 2, true, 0);
-          createWallWithDoor(bathW, true, sW / 2 + eW + bathW / 2, -coreHallDistZ - bathD, false);
-
-          if (!isCustomPoly) {
-            const bathFloorGeo = safeBox(bathW * 0.9, 0.02, bathD * 0.9);
-            const leftBathFloor = new THREE.Mesh(bathFloorGeo, bathFloorMat);
-            leftBathFloor.position.set(-sW / 2 - bathW / 2, floorFinishY, -coreHallDistZ - bathD / 2);
-            floorGroup.add(leftBathFloor);
-
-            const rightBathFloor = new THREE.Mesh(bathFloorGeo, bathFloorMat);
-            rightBathFloor.position.set(sW / 2 + eW + bathW / 2, floorFinishY, -coreHallDistZ - bathD / 2);
-            floorGroup.add(rightBathFloor);
+            const rightCoreEdgeX = safeCoreCenterX + safeSW / 2 + (elevCountTarget > 0 ? safeEW + 0.35 : 0.1);
+            const rightBathAvailW = Math.max(0, interiorBounds.maxX - rightCoreEdgeX);
+            const rightBathW = Math.min(2.0, rightBathAvailW);
+            if (rightBathW >= 0.85) {
+              const rightBathCenterX = rightCoreEdgeX + rightBathW / 2;
+              createWallWithDoor(bathD, false, rightCoreEdgeX, bathCenterZ, true, 0);
+              createWallWithDoor(rightBathW, true, rightBathCenterX, bathCenterZ - bathD / 2, false);
+              addClampedFloorFinish(rightBathCenterX, bathCenterZ, rightBathW * 0.9, bathD * 0.9, bathFloorMat, floorFinishY + 0.018);
+            }
           }
 
           if (showFurniture) {
             const sofaMain = new THREE.Mesh(safeBox(3.0, 0.55, 0.95), sofaMat);
             sofaMain.position.y = floorFinishY + 0.28;
-            addInterior(sofaMain, -W * 0.18, D * 0.35);
+            addInterior(sofaMain, -W * 0.18, D * 0.32, 1.55, 0.52);
 
             const table = new THREE.Mesh(safeBox(1.5, 0.38, 0.8), woodFurnitureMat);
             table.position.y = floorFinishY + 0.19;
-            addInterior(table, -W * 0.18, D * 0.26);
+            addInterior(table, -W * 0.18, D * 0.23, 0.8, 0.45);
 
             const dining = new THREE.Mesh(safeBox(2.0, 0.75, 0.95), woodFurnitureMat);
             dining.position.y = floorFinishY + 0.38;
-            addInterior(dining, W * 0.22, D * 0.32);
+            addInterior(dining, W * 0.22, D * 0.3, 1.05, 0.52);
 
             const islandKitchen = new THREE.Mesh(safeBox(2.8, 0.88, 0.75), kitchenCounterMat);
             islandKitchen.position.y = floorFinishY + 0.44;
-            addInterior(islandKitchen, W * 0.22, D * 0.18);
+            addInterior(islandKitchen, W * 0.22, D * 0.18, 1.45, 0.42);
 
             const bed1 = new THREE.Mesh(safeBox(1.9, 0.45, 2.1), bedMat);
             bed1.position.y = floorFinishY + 0.23;
-            addInterior(bed1, -W * 0.28, -D * 0.32);
+            addInterior(bed1, -W * 0.28, -D * 0.3, 1.0, 1.1);
 
             const bed2 = new THREE.Mesh(safeBox(1.9, 0.45, 2.1), bedMat);
             bed2.position.y = floorFinishY + 0.23;
-            addInterior(bed2, W * 0.28, -D * 0.32);
+            addInterior(bed2, W * 0.28, -D * 0.3, 1.0, 1.1);
           }
         } else if (flatsPerFloor === 2) {
           // ================= 2 FLATS (Dual Symmetrical Flats) =================
-          createWallWithDoor(W * 0.85, true, 0, coreHallDistZ, true, -W * 0.2);
-          createWallWithDoor(W * 0.85, true, 0, -coreHallDistZ, true, W * 0.2);
+          createWallWithDoor(floorW * 0.85, true, floorCenterX, safeCoreCenterZ + coreHallDistZ, true, -floorW * 0.2);
+          createWallWithDoor(floorW * 0.85, true, floorCenterX, safeCoreCenterZ - coreHallDistZ, true, floorW * 0.2);
 
-          const frontDividingLen = D / 2 - coreHallDistZ;
-          createWallWithDoor(frontDividingLen, false, 0, D / 4 + coreHallDistZ / 2, false);
-          const backDividingLen = D / 2 - coreHallDistZ;
-          createWallWithDoor(backDividingLen, false, 0, -D / 4 - coreHallDistZ / 2, false);
+          const frontDividingLen = Math.max(0.2, (floorCenterZ + floorD / 2) - (safeCoreCenterZ + coreHallDistZ));
+          createWallWithDoor(frontDividingLen, false, floorCenterX, (safeCoreCenterZ + coreHallDistZ + floorCenterZ + floorD / 2) / 2, false);
+          const backDividingLen = Math.max(0.2, (safeCoreCenterZ - coreHallDistZ) - (floorCenterZ - floorD / 2));
+          createWallWithDoor(backDividingLen, false, floorCenterX, (floorCenterZ - floorD / 2 + safeCoreCenterZ - coreHallDistZ) / 2, false);
 
-          const leftSalonWidth = W * 0.44;
-          const salonDepth = D * 0.38;
-          createWallWithDoor(leftSalonWidth * 0.8, true, -W * 0.25, D * 0.15, true, 0.4);
-          createWallWithDoor(salonDepth * 0.7, false, -W * 0.28, D * 0.3, true, -0.2);
+          const leftSalonWidth = floorW * 0.44;
+          const salonDepth = floorD * 0.36;
+          createWallWithDoor(leftSalonWidth * 0.8, true, floorCenterX - floorW * 0.25, floorCenterZ + floorD * 0.15, true, 0.4);
+          createWallWithDoor(salonDepth * 0.7, false, floorCenterX - floorW * 0.28, floorCenterZ + floorD * 0.3, true, -0.2);
 
-          const rightSalonWidth = W * 0.44;
-          createWallWithDoor(rightSalonWidth * 0.8, true, W * 0.25, D * 0.15, true, -0.4);
-          createWallWithDoor(salonDepth * 0.7, false, W * 0.28, D * 0.3, true, 0.2);
+          const rightSalonWidth = floorW * 0.44;
+          createWallWithDoor(rightSalonWidth * 0.8, true, floorCenterX + floorW * 0.25, floorCenterZ + floorD * 0.15, true, -0.4);
+          createWallWithDoor(salonDepth * 0.7, false, floorCenterX + floorW * 0.28, floorCenterZ + floorD * 0.3, true, 0.2);
 
-          const rearRoomDepth = D * 0.32;
-          createWallWithDoor(W * 0.4, true, -W * 0.25, -D * 0.2, true, 0);
-          createWallWithDoor(W * 0.4, true, W * 0.25, -D * 0.2, true, 0);
+          const rearRoomDepth = floorD * 0.32;
+          createWallWithDoor(floorW * 0.4, true, floorCenterX - floorW * 0.25, floorCenterZ - floorD * 0.2, true, 0);
+          createWallWithDoor(floorW * 0.4, true, floorCenterX + floorW * 0.25, floorCenterZ - floorD * 0.2, true, 0);
 
-          const bathW = 2.0;
-          const bathD = 2.0;
-          createWallWithDoor(bathD, false, -sW / 2 - 0.1, -coreHallDistZ - bathD / 2, true, 0);
-          createWallWithDoor(bathW, true, -sW / 2 - bathW / 2, -coreHallDistZ - bathD, false);
-          createWallWithDoor(bathD, false, sW / 2 + eW + 0.1, -coreHallDistZ - bathD / 2, true, 0);
-          createWallWithDoor(bathW, true, sW / 2 + eW + bathW / 2, -coreHallDistZ - bathD, false);
-
-          if (!isCustomPoly) {
-            const salonFloorGeo = safeBox(leftSalonWidth * 0.9, 0.02, salonDepth * 0.85);
-            const leftSalonFloor = new THREE.Mesh(salonFloorGeo, salonFloorMat);
-            leftSalonFloor.position.set(-W * 0.24, floorFinishY, D * 0.28);
-            leftSalonFloor.receiveShadow = true;
-            floorGroup.add(leftSalonFloor);
-
-            const rightSalonFloor = new THREE.Mesh(salonFloorGeo, salonFloorMat);
-            rightSalonFloor.position.set(W * 0.24, floorFinishY, D * 0.28);
-            rightSalonFloor.receiveShadow = true;
-            floorGroup.add(rightSalonFloor);
-
-            const bedFloorGeo = safeBox(W * 0.38, 0.02, rearRoomDepth * 0.8);
-            const leftBedFloor = new THREE.Mesh(bedFloorGeo, roomFloorMat);
-            leftBedFloor.position.set(-W * 0.25, floorFinishY, -D * 0.3);
-            leftBedFloor.receiveShadow = true;
-            floorGroup.add(leftBedFloor);
-
-            const rightBedFloor = new THREE.Mesh(bedFloorGeo, roomFloorMat);
-            rightBedFloor.position.set(W * 0.25, floorFinishY, -D * 0.3);
-            rightBedFloor.receiveShadow = true;
-            floorGroup.add(rightBedFloor);
+          const availRearBathD = Math.max(0, (safeCoreCenterZ - coreHallDistZ) - interiorBounds.minZ - 0.15);
+          const bathD = Math.min(2.0, availRearBathD);
+          if (bathD >= 0.85) {
+            const bathCenterZ = (safeCoreCenterZ - coreHallDistZ) - bathD / 2;
+            const leftBathW = Math.min(2.0, Math.max(0, (safeCoreCenterX - safeSW / 2 - 0.1) - interiorBounds.minX));
+            if (leftBathW >= 0.85) {
+              createWallWithDoor(bathD, false, safeCoreCenterX - safeSW / 2 - 0.1, bathCenterZ, true, 0);
+              createWallWithDoor(leftBathW, true, (safeCoreCenterX - safeSW / 2 - 0.1) - leftBathW / 2, bathCenterZ - bathD / 2, false);
+            }
+            const rightCoreEdgeX = safeCoreCenterX + safeSW / 2 + (elevCountTarget > 0 ? safeEW + 0.35 : 0.1);
+            const rightBathW = Math.min(2.0, Math.max(0, interiorBounds.maxX - rightCoreEdgeX));
+            if (rightBathW >= 0.85) {
+              createWallWithDoor(bathD, false, rightCoreEdgeX, bathCenterZ, true, 0);
+              createWallWithDoor(rightBathW, true, rightCoreEdgeX + rightBathW / 2, bathCenterZ - bathD / 2, false);
+            }
           }
+
+          addClampedFloorFinish(floorCenterX - floorW * 0.24, floorCenterZ + floorD * 0.28, leftSalonWidth * 0.88, salonDepth * 0.82, salonFloorMat, floorFinishY + 0.015);
+          addClampedFloorFinish(floorCenterX + floorW * 0.24, floorCenterZ + floorD * 0.28, rightSalonWidth * 0.88, salonDepth * 0.82, salonFloorMat, floorFinishY + 0.015);
+          addClampedFloorFinish(floorCenterX - floorW * 0.25, floorCenterZ - floorD * 0.29, floorW * 0.38, rearRoomDepth * 0.8, roomFloorMat, floorFinishY + 0.015);
+          addClampedFloorFinish(floorCenterX + floorW * 0.25, floorCenterZ - floorD * 0.29, floorW * 0.38, rearRoomDepth * 0.8, roomFloorMat, floorFinishY + 0.015);
 
           if (showFurniture) {
             const sofaMainGeo = safeBox(2.2, 0.55, 0.85);
             const sofaLeft = new THREE.Mesh(sofaMainGeo, sofaMat);
             sofaLeft.position.y = floorFinishY + 0.28;
-            addInterior(sofaLeft, -W * 0.26, D * 0.36);
+            addInterior(sofaLeft, -W * 0.26, D * 0.34, 1.15, 0.48);
 
             const sofaRight = new THREE.Mesh(sofaMainGeo, sofaMat);
             sofaRight.position.y = floorFinishY + 0.28;
-            addInterior(sofaRight, W * 0.26, D * 0.36);
+            addInterior(sofaRight, W * 0.26, D * 0.34, 1.15, 0.48);
 
             const tableGeo = safeBox(1.2, 0.38, 0.7);
             const tableLeft = new THREE.Mesh(tableGeo, woodFurnitureMat);
             tableLeft.position.y = floorFinishY + 0.19;
-            addInterior(tableLeft, -W * 0.24, D * 0.26);
+            addInterior(tableLeft, -W * 0.24, D * 0.25, 0.65, 0.4);
 
             const tableRight = new THREE.Mesh(tableGeo, woodFurnitureMat);
             tableRight.position.y = floorFinishY + 0.19;
-            addInterior(tableRight, W * 0.24, D * 0.26);
+            addInterior(tableRight, W * 0.24, D * 0.25, 0.65, 0.4);
 
             const bedBaseGeo = safeBox(1.8, 0.45, 2.0);
             const bedLeft = new THREE.Mesh(bedBaseGeo, bedMat);
             bedLeft.position.y = floorFinishY + 0.23;
-            addInterior(bedLeft, -W * 0.26, -D * 0.32);
+            addInterior(bedLeft, -W * 0.26, -D * 0.3, 0.95, 1.05);
 
             const bedRight = new THREE.Mesh(bedBaseGeo, bedMat);
             bedRight.position.y = floorFinishY + 0.23;
-            addInterior(bedRight, W * 0.26, -D * 0.32);
+            addInterior(bedRight, W * 0.26, -D * 0.3, 0.95, 1.05);
           }
         } else if (flatsPerFloor === 3) {
           // ================= 3 FLATS (Front-Left, Front-Right, Rear-Garden) =================
-          createWallWithDoor(W * 0.85, true, 0, coreHallDistZ, true, -W * 0.2);
-          createWallWithDoor(W * 0.85, true, 0, -coreHallDistZ, true, W * 0.2);
+          createWallWithDoor(floorW * 0.85, true, floorCenterX, safeCoreCenterZ + coreHallDistZ, true, -floorW * 0.2);
+          createWallWithDoor(floorW * 0.85, true, floorCenterX, safeCoreCenterZ - coreHallDistZ, true, floorW * 0.2);
 
-          const frontDivLen = D / 2 - coreHallDistZ;
-          createWallWithDoor(frontDivLen, false, 0, D / 4 + coreHallDistZ / 2, false);
+          const frontDivLen = Math.max(0.2, (floorCenterZ + floorD / 2) - (safeCoreCenterZ + coreHallDistZ));
+          createWallWithDoor(frontDivLen, false, floorCenterX, (safeCoreCenterZ + coreHallDistZ + floorCenterZ + floorD / 2) / 2, false);
 
-          if (!isCustomPoly) {
-            const rearSalonW = W * 0.85;
-            const rearSalonD = D * 0.35;
-            const rearFloor = new THREE.Mesh(safeBox(rearSalonW, 0.02, rearSalonD), salonFloorMat);
-            rearFloor.position.set(0, floorFinishY, -D * 0.3);
-            floorGroup.add(rearFloor);
-
-            const fW = W * 0.42;
-            const fD = D * 0.35;
-            const fFloorL = new THREE.Mesh(safeBox(fW, 0.02, fD), salonFloorMat);
-            fFloorL.position.set(-W * 0.24, floorFinishY, D * 0.3);
-            floorGroup.add(fFloorL);
-
-            const fFloorR = new THREE.Mesh(safeBox(fW, 0.02, fD), salonFloorMat);
-            fFloorR.position.set(W * 0.24, floorFinishY, D * 0.3);
-            floorGroup.add(fFloorR);
-          }
+          addClampedFloorFinish(floorCenterX, floorCenterZ - floorD * 0.29, floorW * 0.84, floorD * 0.34, salonFloorMat, floorFinishY + 0.015);
+          addClampedFloorFinish(floorCenterX - floorW * 0.24, floorCenterZ + floorD * 0.29, floorW * 0.4, floorD * 0.34, salonFloorMat, floorFinishY + 0.015);
+          addClampedFloorFinish(floorCenterX + floorW * 0.24, floorCenterZ + floorD * 0.29, floorW * 0.4, floorD * 0.34, salonFloorMat, floorFinishY + 0.015);
 
           if (showFurniture) {
             const sL = new THREE.Mesh(safeBox(2.0, 0.5, 0.8), sofaMat);
             sL.position.y = floorFinishY + 0.25;
-            addInterior(sL, -W * 0.24, D * 0.34);
+            addInterior(sL, -W * 0.24, D * 0.33, 1.05, 0.45);
 
             const sR = new THREE.Mesh(safeBox(2.0, 0.5, 0.8), sofaMat);
             sR.position.y = floorFinishY + 0.25;
-            addInterior(sR, W * 0.24, D * 0.34);
+            addInterior(sR, W * 0.24, D * 0.33, 1.05, 0.45);
 
             const sRear = new THREE.Mesh(safeBox(2.2, 0.5, 0.8), sofaMat);
             sRear.position.y = floorFinishY + 0.25;
-            addInterior(sRear, -W * 0.2, -D * 0.32);
+            addInterior(sRear, -W * 0.2, -D * 0.31, 1.15, 0.45);
 
             const bedRear = new THREE.Mesh(safeBox(1.8, 0.45, 1.9), bedMat);
             bedRear.position.y = floorFinishY + 0.23;
-            addInterior(bedRear, W * 0.22, -D * 0.32);
+            addInterior(bedRear, W * 0.22, -D * 0.31, 0.95, 1.0);
           }
         } else {
           // ================= 4 FLATS (4 Quadrants: FL, FR, RL, RR) =================
-          createWallWithDoor(W * 0.85, true, 0, coreHallDistZ, true, -W * 0.2);
-          createWallWithDoor(W * 0.85, true, 0, -coreHallDistZ, true, W * 0.2);
+          createWallWithDoor(floorW * 0.85, true, floorCenterX, safeCoreCenterZ + coreHallDistZ, true, -floorW * 0.2);
+          createWallWithDoor(floorW * 0.85, true, floorCenterX, safeCoreCenterZ - coreHallDistZ, true, floorW * 0.2);
 
-          const frontDivLen = D / 2 - coreHallDistZ;
-          createWallWithDoor(frontDivLen, false, 0, D / 4 + coreHallDistZ / 2, false);
-          const backDivLen = D / 2 - coreHallDistZ;
-          createWallWithDoor(backDivLen, false, 0, -D / 4 - coreHallDistZ / 2, false);
+          const frontDivLen = Math.max(0.2, (floorCenterZ + floorD / 2) - (safeCoreCenterZ + coreHallDistZ));
+          createWallWithDoor(frontDivLen, false, floorCenterX, (safeCoreCenterZ + coreHallDistZ + floorCenterZ + floorD / 2) / 2, false);
+          const backDivLen = Math.max(0.2, (safeCoreCenterZ - coreHallDistZ) - (floorCenterZ - floorD / 2));
+          createWallWithDoor(backDivLen, false, floorCenterX, (floorCenterZ - floorD / 2 + safeCoreCenterZ - coreHallDistZ) / 2, false);
 
-          if (!isCustomPoly) {
-            const qW = W * 0.42;
-            const qD = D * 0.34;
-
-            const qFL = new THREE.Mesh(safeBox(qW, 0.02, qD), salonFloorMat);
-            qFL.position.set(-W * 0.24, floorFinishY, D * 0.3);
-            floorGroup.add(qFL);
-
-            const qFR = new THREE.Mesh(safeBox(qW, 0.02, qD), salonFloorMat);
-            qFR.position.set(W * 0.24, floorFinishY, D * 0.3);
-            floorGroup.add(qFR);
-
-            const qRL = new THREE.Mesh(safeBox(qW, 0.02, qD), roomFloorMat);
-            qRL.position.set(-W * 0.24, floorFinishY, -D * 0.3);
-            floorGroup.add(qRL);
-
-            const qRR = new THREE.Mesh(safeBox(qW, 0.02, qD), roomFloorMat);
-            qRR.position.set(W * 0.24, floorFinishY, -D * 0.3);
-            floorGroup.add(qRR);
-          }
+          const qW = floorW * 0.4;
+          const qD = floorD * 0.34;
+          addClampedFloorFinish(floorCenterX - floorW * 0.24, floorCenterZ + floorD * 0.29, qW, qD, salonFloorMat, floorFinishY + 0.015);
+          addClampedFloorFinish(floorCenterX + floorW * 0.24, floorCenterZ + floorD * 0.29, qW, qD, salonFloorMat, floorFinishY + 0.015);
+          addClampedFloorFinish(floorCenterX - floorW * 0.24, floorCenterZ - floorD * 0.29, qW, qD, roomFloorMat, floorFinishY + 0.015);
+          addClampedFloorFinish(floorCenterX + floorW * 0.24, floorCenterZ - floorD * 0.29, qW, qD, roomFloorMat, floorFinishY + 0.015);
 
           if (showFurniture) {
             const sofaFL = new THREE.Mesh(safeBox(1.8, 0.48, 0.75), sofaMat);
             sofaFL.position.y = floorFinishY + 0.24;
-            addInterior(sofaFL, -W * 0.24, D * 0.33);
+            addInterior(sofaFL, -W * 0.24, D * 0.32, 0.95, 0.42);
 
             const sofaFR = new THREE.Mesh(safeBox(1.8, 0.48, 0.75), sofaMat);
             sofaFR.position.y = floorFinishY + 0.24;
-            addInterior(sofaFR, W * 0.24, D * 0.33);
+            addInterior(sofaFR, W * 0.24, D * 0.32, 0.95, 0.42);
 
             const bedRL = new THREE.Mesh(safeBox(1.6, 0.45, 1.8), bedMat);
             bedRL.position.y = floorFinishY + 0.23;
-            addInterior(bedRL, -W * 0.24, -D * 0.32);
+            addInterior(bedRL, -W * 0.24, -D * 0.31, 0.85, 0.95);
 
             const bedRR = new THREE.Mesh(safeBox(1.6, 0.45, 1.8), bedMat);
             bedRR.position.y = floorFinishY + 0.23;
-            addInterior(bedRR, W * 0.24, -D * 0.32);
+            addInterior(bedRR, W * 0.24, -D * 0.31, 0.85, 0.95);
           }
         }
 
@@ -2105,12 +2105,8 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           const dStepGeo = safeBox(1.1, dStepH * 0.85, 0.3);
           for (let ds = 0; ds < dStepCount; ds++) {
             const dStepMesh = new THREE.Mesh(dStepGeo, woodFurnitureMat);
-            dStepMesh.position.set(
-              -W * 0.12,
-              baseY + slabThickness + (ds + 0.5) * dStepH,
-              -coreHallDistZ + ds * 0.26
-            );
-            floorGroup.add(dStepMesh);
+            dStepMesh.position.y = baseY + slabThickness + (ds + 0.5) * dStepH;
+            addInterior(dStepMesh, -W * 0.12, -coreHallDistZ + ds * 0.26, 0.6, 0.2);
           }
         }
 
@@ -2125,16 +2121,19 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         const elevatorDoorMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.85, roughness: 0.2 });
         const handrailMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.9, roughness: 0.1 });
 
-        const coreStairW = Math.max(1.8, Math.min(4.5, params.stairWidth || 2.6));
-        const coreStairD = Math.max(3.2, Math.min(7.0, params.stairDepth || 4.8));
-        const landingW = Math.max(1.5, Math.min(coreStairW, params.staircaseLandingWidth || 2.6));
-        const landingD = Math.max(1.0, Math.min(2.5, params.staircaseLandingDepth || 1.4));
+        // Use the clamped safeSW / safeSD / safeEW / safeED so core never overflows exterior walls!
+        const maxCoreW = isCustomPoly ? safeSW : Math.max(1.2, (interiorBounds.maxX - interiorBounds.minX) * 0.45);
+        const maxCoreD = isCustomPoly ? safeSD : Math.max(2.0, (interiorBounds.maxZ - interiorBounds.minZ) * 0.65);
+        const coreStairW = Math.max(1.2, Math.min(safeSW, maxCoreW));
+        const coreStairD = Math.max(2.0, Math.min(safeSD, maxCoreD));
+        const landingW = Math.max(1.1, Math.min(coreStairW, params.staircaseLandingWidth || coreStairW));
+        const landingD = Math.max(0.7, Math.min(coreStairD * 0.32, params.staircaseLandingDepth || 1.4));
 
-        const flightWidth = (landingW - 0.2) / 2;
+        const flightWidth = Math.max(0.45, (landingW - 0.2) / 2);
         const flightSteps = 8;
         const halfHeight = roomHeight / 2;
         const stepRise = halfHeight / flightSteps;
-        const flightRun = Math.max(1.2, coreStairD - landingD * 2);
+        const flightRun = Math.max(0.8, coreStairD - landingD * 2);
         const stepTread = flightRun / flightSteps;
 
         // --- Intermediate Landing (Ara Sahanlık) ---
@@ -2185,14 +2184,22 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         coreGroup.add(railingMesh);
 
         // --- Elevator Shaft & Doors (Asansör Boşluğu ve Otomatik Kat Kapısı) ---
-        const elevW = Math.max(1.2, Math.min(3.0, params.elevatorWidth || 1.8));
-        const elevD = Math.max(1.2, Math.min(3.0, params.elevatorDepth || 2.0));
-        const elevCount = Math.max(0, Math.min(3, params.elevatorCount ?? 1));
+        const elevW = Math.max(0.95, Math.min(safeEW, maxCoreW * 0.8));
+        const elevD = Math.max(0.95, Math.min(safeED, maxCoreD * 0.6));
+        const elevCount = elevCountTarget;
 
         for (let e = 0; e < elevCount; e++) {
-          const eOffset = (e - (elevCount - 1) / 2) * elevW * 1.2;
-          const elevPosX = safeSW / 2 + elevW / 2 + 0.3 + eOffset;
+          const elevPosX = coreStairW / 2 + elevW / 2 + 0.25 + e * (elevW + 0.22);
           const elevPosZ = 0;
+          const worldElevX = safeCoreCenterX + elevPosX;
+          const worldElevZ = safeCoreCenterZ + elevPosZ;
+
+          // Never let elevator shaft protrude outside the building exterior wall
+          const fitsInFloor = isCustomPoly && activePolyPts && basePolyBounds
+            ? isPointInsideFootprint(worldElevX, worldElevZ, true, activePolyPts, basePolyBounds, floorW, floorD, floorCenterX, floorCenterZ, Math.max(elevW, elevD) / 2 + 0.24)
+            : isRectInsideBounds2D(worldElevX, worldElevZ, elevW + 0.24, elevD + 0.28, interiorBounds);
+
+          if (!fitsInFloor) continue;
 
           // Elevator Shaft Enclosure (Asansör Kuyusu Perdesi)
           const shaftWall = new THREE.Mesh(safeBox(elevW + 0.2, roomHeight, elevD + 0.2), coreShearWallMat);
@@ -2256,20 +2263,23 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           wallGroup.add(handle);
 
           const canopyDepth = Math.max(0.65, Math.min(1.5, params.entranceCanopyDepth || 1.0));
-          const canopy = new THREE.Mesh(safeBox(doorW + 0.45, 0.08, canopyDepth), frameMaterial);
-          canopy.position.set(doorX, baseY + slabThickness + doorH + 0.06, facadeZ + canopyDepth / 2);
-          canopy.castShadow = true;
-          wallGroup.add(canopy);
+          const canopySpan = clampFacadeElementSpan(doorX, doorW + 0.45, facadeLength, 0.04);
+          if (canopySpan) {
+            const canopy = new THREE.Mesh(safeBox(canopySpan.length, 0.08, canopyDepth), frameMaterial);
+            canopy.position.set(canopySpan.center, baseY + slabThickness + doorH + 0.06, facadeZ + canopyDepth / 2);
+            canopy.castShadow = true;
+            wallGroup.add(canopy);
+          }
 
           const stepsCount = Math.max(0, Math.min(8, params.entranceStepsCount ?? 3));
           const stepMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.72 });
-          for (let step = 0; step < stepsCount; step++) {
-            const stepDepth = (stepsCount - step) * 0.3;
-            const stepMesh = new THREE.Mesh(safeBox(doorW + 0.5 + (stepsCount - step) * 0.12, 0.15, stepDepth), stepMat);
-            stepMesh.position.set(doorX, baseY + slabThickness - (step + 0.5) * 0.15, facadeZ + stepDepth / 2);
+          const shopSteps = computeEntranceStepsLayout(stepsCount, baseY, slabThickness, doorW, doorX, facadeLength, facadeZ, 0.3);
+          shopSteps.forEach((st) => {
+            const stepMesh = new THREE.Mesh(safeBox(st.width, st.height, st.depth), stepMat);
+            stepMesh.position.set(st.x, st.y, st.z);
             stepMesh.receiveShadow = true;
             wallGroup.add(stepMesh);
-          }
+          });
 
           const sign = new THREE.Mesh(safeBox(Math.min(doorW + 0.25, 1.5), 0.12, 0.035), shopSignGlowMat);
           sign.position.set(doorX, baseY + slabThickness + doorH + 0.19, facadeZ + 0.08);
@@ -2526,11 +2536,10 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         );
 
         let wallDefs: Array<{ name: string; length: number; x: number; z: number; rotationY: number; isCustom: boolean }> = [];
-        if (isCustomPoly && activePolyPts) {
+        if (isCustomPoly && activePolyPts && basePolyBounds) {
           const currentFloorWallPts = isCantileverFloor
             ? createOffsetPolygon(activePolyPts, (i) => getFacadeCantilever(i))
             : activePolyPts;
-          const bounds = getPolygonBounds(currentFloorWallPts);
           const edges = getPolygonEdges(currentFloorWallPts);
 
           // Calculate signed area to know clockwise vs counter-clockwise winding
@@ -2542,10 +2551,10 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           const isCCW = signedArea > 0;
 
           wallDefs = edges.map((edge, idx) => {
-            const x1 = edge.start.x - bounds.centerX;
-            const z1 = edge.start.y - bounds.centerY;
-            const x2 = edge.end.x - bounds.centerX;
-            const z2 = edge.end.y - bounds.centerY;
+            const x1 = edge.start.x - basePolyBounds.centerX;
+            const z1 = edge.start.y - basePolyBounds.centerY;
+            const x2 = edge.end.x - basePolyBounds.centerX;
+            const z2 = edge.end.y - basePolyBounds.centerY;
 
             const dx = x2 - x1;
             const dz = z2 - z1;
@@ -2704,39 +2713,33 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
             // Modern Entrance Canopy / Marquee (Giriş Saçağı / Markiz)
             const canopyDepth = Math.max(0.6, Math.min(2.5, params.entranceCanopyDepth || 1.2));
-            const canopyW = doorW + 0.6;
-            const canopyMesh = new THREE.Mesh(safeBox(canopyW, 0.08, canopyDepth), frameMaterial);
-            canopyMesh.position.set(doorOffsetX, baseY + slabThickness + doorH + 0.06, canopyDepth / 2);
-            canopyMesh.castShadow = true;
-            wallGroup.add(canopyMesh);
+            const canopySpan = clampFacadeElementSpan(doorOffsetX, doorW + 0.6, localW, 0.04);
+            if (canopySpan) {
+              const canopyMesh = new THREE.Mesh(safeBox(canopySpan.length, 0.08, canopyDepth), frameMaterial);
+              canopyMesh.position.set(canopySpan.center, baseY + slabThickness + doorH + 0.06, wallThick / 2 + canopyDepth / 2);
+              canopyMesh.castShadow = true;
+              wallGroup.add(canopyMesh);
 
-            // Canopy Underside LED Spotlight Strip
-            const ledStrip = new THREE.Mesh(
-              safeBox(canopyW * 0.8, 0.02, 0.1),
-              new THREE.MeshBasicMaterial({ color: 0xffedd5 })
-            );
-            ledStrip.position.set(doorOffsetX, baseY + slabThickness + doorH + 0.015, canopyDepth * 0.6);
-            wallGroup.add(ledStrip);
+              // Canopy Underside LED Spotlight Strip
+              const ledStrip = new THREE.Mesh(
+                safeBox(canopySpan.length * 0.8, 0.02, 0.1),
+                new THREE.MeshBasicMaterial({ color: 0xffedd5 })
+              );
+              ledStrip.position.set(canopySpan.center, baseY + slabThickness + doorH + 0.015, wallThick / 2 + canopyDepth * 0.6);
+              wallGroup.add(ledStrip);
+            }
 
             // Entrance Steps / Landing (Giriş Basamakları & Sahanlığı)
-            const stepsCount = Math.max(0, Math.min(8, params.entranceStepsCount || 3));
+            const stepsCount = Math.max(0, Math.min(8, params.entranceStepsCount ?? 3));
             if (stepsCount > 0) {
-              const stepH = 0.16;
-              const stepTreadD = 0.32;
               const stepMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7, metalness: 0.1 });
-              
-              for (let s = 0; s < stepsCount; s++) {
-                const curStepW = doorW + 0.5 + (stepsCount - s) * 0.15;
-                const curStepD = (stepsCount - s) * stepTreadD;
-                const stepMesh = new THREE.Mesh(safeBox(curStepW, stepH, curStepD), stepMat);
-                stepMesh.position.set(
-                  doorOffsetX,
-                  baseY + slabThickness - (s + 0.5) * stepH,
-                  curStepD / 2
-                );
+              const resSteps = computeEntranceStepsLayout(stepsCount, baseY, slabThickness, doorW, doorOffsetX, localW, wallThick / 2, 0.32);
+              resSteps.forEach((st) => {
+                const stepMesh = new THREE.Mesh(safeBox(st.width, st.height, st.depth), stepMat);
+                stepMesh.position.set(st.x, st.y, st.z);
                 stepMesh.receiveShadow = true;
                 wallGroup.add(stepMesh);
-              }
+              });
             }
 
             // Illuminated Building Name & Address Plate (Işıklı Bina Giriş Tabelası)
@@ -2906,10 +2909,20 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           if (hasBalc && bD > 0.3) {
             const rawType = (cfg.balconyType || 'standard').toLowerCase();
             const balcType = rawType === 'cantilever' ? 'standard' : rawType;
-            const balcWidth = Math.min(localW * 0.45, 4.5);
+            const rawBalcWidth = Math.min(localW * 0.45, 4.5);
+            const effectiveCount = Math.min(2, Math.max(1, balcCount));
             
-            for (let b = 0; b < balcCount; b++) {
-              const balcX = balcCount === 1 ? -localW * 0.22 : (b === 0 ? -localW * 0.25 : localW * 0.25);
+            for (let b = 0; b < effectiveCount; b++) {
+              const rawBalcX = effectiveCount === 1 ? -localW * 0.22 : (b === 0 ? -localW * 0.25 : localW * 0.25);
+              const clampedSpan = clampFacadeElementSpan(
+                rawBalcX,
+                balcType === 'corner' ? rawBalcWidth * 1.15 : rawBalcWidth,
+                localW,
+                0.08
+              );
+              if (!clampedSpan) continue;
+              const balcX = clampedSpan.center;
+              const balcWidth = balcType === 'corner' ? clampedSpan.length / 1.15 : clampedSpan.length;
 
               if (balcType === 'french') {
                 // ================= 1. FRANSIZ BALKON (Minimal Emniyet Korkuluklu Zemin Balkonu) =================
@@ -3359,9 +3372,8 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
       if (roofType === 'gable') {
         // 1. Classic Turkish Gable / Kırma Çatı
         const roofHeight = Math.max(1.8, Math.min(4.2, minSpan * 0.28 + 0.8));
-        if (isCustomPoly && roofPolyPts) {
-          const bounds = getPolygonBounds(roofPolyPts);
-          const roofGeo = createPolygonHipRoofGeometry(roofPolyPts, bounds.centerX, bounds.centerY, roofHeight, eavesOverhang, 0.25);
+        if (isCustomPoly && roofPolyPts && basePolyBounds) {
+          const roofGeo = createPolygonHipRoofGeometry(roofPolyPts, basePolyBounds.centerX, basePolyBounds.centerY, roofHeight, eavesOverhang, 0.25);
           const roofMesh = new THREE.Mesh(roofGeo, roofMaterial);
           roofMesh.position.set(0, topFloorY, 0);
           roofMesh.castShadow = true;
@@ -3377,8 +3389,8 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         // 2. MANSARD ROOF (Fransız Mansart Çatı - Dik Alt Eğimler + Güvercinlik Pencereleri)
         const mansardLowerH = Math.max(2.0, Math.min(3.5, minSpan * 0.22 + 0.8));
 
-        if (isCustomPoly && roofPolyPts) {
-          const bounds = getPolygonBounds(roofPolyPts);
+        if (isCustomPoly && roofPolyPts && basePolyBounds) {
+          const bounds = basePolyBounds;
           const lowerGeo = createPolygonHipRoofGeometry(roofPolyPts, bounds.centerX, bounds.centerY, mansardLowerH, eavesOverhang, 0.2);
           const lowerMesh = new THREE.Mesh(lowerGeo, roofMaterial);
           lowerMesh.position.set(0, topFloorY, 0);
@@ -3574,8 +3586,8 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
       } else {
         // 4. Flat Roof with Parapet (Teras Çatı)
         const parapetHeight = 0.9;
-        if (isCustomPoly && roofPolyPts) {
-          const bounds = getPolygonBounds(roofPolyPts);
+        if (isCustomPoly && roofPolyPts && basePolyBounds) {
+          const bounds = basePolyBounds;
           const shape = createShapeFromPolygon(roofPolyPts, bounds.centerX, bounds.centerY);
           const roofSlabGeo = new THREE.ExtrudeGeometry(shape, { depth: slabThickness, bevelEnabled: false });
           const roofSlab = new THREE.Mesh(roofSlabGeo, slabMaterial);
@@ -3869,21 +3881,26 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           
           const offset = 3.0; // Increased offset to accommodate sidewalks (swW = 2.5) without clipping
 
-          if (isCustomPoly && activePolyPts) {
+          if (isCustomPoly && activePolyPts && basePolyBounds) {
             const edges = getPolygonEdges(activePolyPts);
             const edge = edges[road.facadeIndex % edges.length];
             if (edge) {
-              const bounds = getPolygonBounds(activePolyPts);
-              const midX = (edge.start.x + edge.end.x) / 2 - bounds.centerX;
-              const midZ = (edge.start.y + edge.end.y) / 2 - bounds.centerY;
+              let roadPolySignedArea = 0;
+              for (let i = 0; i < activePolyPts.length; i++) {
+                const j = (i + 1) % activePolyPts.length;
+                roadPolySignedArea += activePolyPts[i].x * activePolyPts[j].y - activePolyPts[j].x * activePolyPts[i].y;
+              }
+              const roadWinding = roadPolySignedArea >= 0 ? 1 : -1;
+              const midX = (edge.start.x + edge.end.x) / 2 - basePolyBounds.centerX;
+              const midZ = (edge.start.y + edge.end.y) / 2 - basePolyBounds.centerY;
               
               const dx = edge.end.x - edge.start.x;
               const dz = edge.end.y - edge.start.y;
               const len = Math.sqrt(dx * dx + dz * dz) || 1;
               
-              // Normal points outward
-              const nx = dz / len;
-              const nz = -dx / len;
+              // Normal points outward according to polygon winding
+              const nx = roadWinding * dz / len;
+              const nz = -roadWinding * dx / len;
               
               posX = midX + nx * (roadWidth / 2 + offset);
               posZ = midZ + nz * (roadWidth / 2 + offset);
@@ -4882,15 +4899,45 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
     }
   };
 
+  const hudFocusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500';
+  const hudSurface = isDark
+    ? 'bg-slate-900/95 border-slate-700 text-slate-100'
+    : isGray
+      ? 'bg-white/95 border-slate-300 text-slate-800'
+      : 'bg-white/95 border-slate-200 text-slate-800';
+  const hudBtnInactive = isDark
+    ? 'text-slate-300 hover:text-white hover:bg-slate-800'
+    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100';
+  const hudControlBtn = isDark
+    ? 'border-slate-700 bg-slate-900 text-slate-100 hover:bg-slate-800'
+    : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50';
+  const hudDivider = isDark ? 'bg-slate-700/80' : 'bg-slate-200/70';
+
+  const cameraPresetButtons: Array<{ id: CameraPresetType; label: string; title: string }> = [
+    { id: 'iso', label: 'İZO', title: '3D İzometrik Görünüm' },
+    { id: 'front', label: 'ÖN', title: 'Ön Cephe' },
+    { id: 'rear', label: 'ARKA', title: 'Arka Cephe' },
+    { id: 'right', label: 'SAĞ', title: 'Sağ Cephe' },
+    { id: 'left', label: 'SOL', title: 'Sol Cephe' },
+    { id: 'top', label: 'ÜST', title: 'Kuş Bakışı / Vaziyet' },
+  ];
+
   if (webglUnavailable) {
     return (
-      <div role="status" className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800">
+      <div
+        role="status"
+        className={`rounded-xl border p-4 text-sm ${
+          isDark
+            ? 'border-slate-700 bg-slate-900 text-slate-100'
+            : 'border-slate-200 bg-slate-50 text-slate-800'
+        }`}
+      >
         <p className="font-semibold">3D önizleme açılamadı</p>
-        <p className="mt-1 text-slate-600">Tarayıcı WebGL başlatamadı.</p>
+        <p className={`mt-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Tarayıcı WebGL başlatamadı.</p>
         {!hideControls && (
           <button
             type="button"
-            className="mt-3 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
+            className={`mt-3 min-h-9 rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer ${hudControlBtn} ${hudFocusRing}`}
             onClick={() => {
               setWebglUnavailable(false);
               setRendererAttempt(attempt => attempt + 1);
@@ -4904,25 +4951,135 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
   }
 
   return (
-    <div className={compactPreview ? "flex h-full min-h-0 flex-col" : "contents"}>
+    <div className={compactPreview ? 'flex h-full min-h-0 flex-col' : 'contents'}>
       {!hideControls && (
-        <div role="group" aria-label="3D kamera kontrolleri" className="mb-2 flex flex-wrap items-center gap-1.5">
-          <button type="button" onClick={() => { setIsAutoRotate(false); applyCameraPreset('iso'); }}
-            className="min-h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800">
-            Kamerayı sıfırla
-          </button>
-          <button type="button" aria-label="Yakınlaştır" onClick={() => zoomCamera(0.8)}
-            className="min-h-9 min-w-9 rounded-lg border border-slate-300 bg-white text-base font-bold text-slate-800">+</button>
-          <button type="button" aria-label="Uzaklaştır" onClick={() => zoomCamera(1.25)}
-            className="min-h-9 min-w-9 rounded-lg border border-slate-300 bg-white text-base font-bold text-slate-800">−</button>
+        <div className="mb-2 space-y-2">
+          <div role="group" aria-label="3D kamera kontrolleri" className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setIsAutoRotate(false);
+                applyCameraPreset('iso');
+              }}
+              className={`min-h-9 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer ${hudControlBtn} ${hudFocusRing}`}
+            >
+              Kamerayı sıfırla
+            </button>
+            <button
+              type="button"
+              aria-label="Yakınlaştır"
+              onClick={() => zoomCamera(0.8)}
+              className={`min-h-9 min-w-9 rounded-lg border text-base font-bold transition-colors cursor-pointer ${hudControlBtn} ${hudFocusRing}`}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              aria-label="Uzaklaştır"
+              onClick={() => zoomCamera(1.25)}
+              className={`min-h-9 min-w-9 rounded-lg border text-base font-bold transition-colors cursor-pointer ${hudControlBtn} ${hudFocusRing}`}
+            >
+              −
+            </button>
+
+            {!compactPreview && (
+              <div className="sm:hidden flex flex-wrap items-center gap-1.5 ml-auto">
+                <button
+                  type="button"
+                  aria-pressed={isAutoRotate}
+                  aria-label={isAutoRotate ? 'Otomatik 360° dönüşü durdur' : 'Otomatik 360° dönüşü başlat'}
+                  onClick={() => setIsAutoRotate(!isAutoRotate)}
+                  className={`min-h-9 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1 cursor-pointer ${hudFocusRing} ${
+                    isAutoRotate ? 'bg-indigo-600 text-white border-indigo-600' : hudControlBtn
+                  }`}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>360°</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Sunum stüdyosu ve render al"
+                  onClick={() => setIsPhotorealisticModalOpen(true)}
+                  className={`min-h-9 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer ${hudFocusRing}`}
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>Render</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="3D görüntüyü PNG olarak indir"
+                  onClick={handleDownloadSnapshot}
+                  className={`min-h-9 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1 cursor-pointer ${hudControlBtn} ${hudFocusRing}`}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>PNG</span>
+                </button>
+                {onAttachToOffer && (
+                  <button
+                    type="button"
+                    aria-label="Bu 3D görünümü müşteri teklifine ekle"
+                    onClick={() => {
+                      const url = getCanvasDataUrl();
+                      if (url) onAttachToOffer(url);
+                    }}
+                    className={`min-h-9 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1 cursor-pointer ${hudFocusRing} ${
+                      isDark
+                        ? 'border-indigo-700 bg-indigo-950/60 text-indigo-200'
+                        : 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                    }`}
+                  >
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    <span>Teklif</span>
+                  </button>
+                )}
+                {!presentationMode && (
+                  <button
+                    type="button"
+                    disabled={isExportingGLTF}
+                    aria-label="3D modeli GLB olarak indir"
+                    onClick={handleExportGLTF}
+                    className={`min-h-9 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${hudControlBtn} ${hudFocusRing}`}
+                  >
+                    <Box className="w-3.5 h-3.5" />
+                    <span>GLB</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {!compactPreview && (
+            <div role="group" aria-label="Mobil kamera açıları" className="sm:hidden flex flex-wrap items-center gap-1">
+              {cameraPresetButtons.map((camBtn) => (
+                <button
+                  key={camBtn.id}
+                  type="button"
+                  aria-pressed={cameraPreset === camBtn.id}
+                  aria-label={camBtn.title}
+                  onClick={() => applyCameraPreset(camBtn.id)}
+                  className={`min-h-9 px-2.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${hudFocusRing} ${
+                    cameraPreset === camBtn.id
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : hudControlBtn
+                  }`}
+                >
+                  {camBtn.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
-    <div className={`relative w-full ${compactPreview ? 'min-h-0 flex-1' : 'h-[540px] sm:h-[620px]'} rounded-3xl overflow-hidden border ${isGray ? 'border-slate-300' : 'border-slate-200'} shadow-lg transition-colors duration-300`}>
+    <div
+      className={`relative w-full ${compactPreview ? 'min-h-0 flex-1' : 'h-[540px] sm:h-[620px]'} rounded-3xl overflow-hidden border ${
+        isDark ? 'border-slate-700' : isGray ? 'border-slate-300' : 'border-slate-200'
+      } shadow-lg transition-colors duration-300`}
+    >
       {/* Three.js canvas container */}
       <div
         ref={containerRef}
         className={`w-full h-full cursor-grab active:cursor-grabbing ${
-          isGray ? 'bg-slate-200/50' : 'bg-slate-50'
+          isDark ? 'bg-slate-950' : isGray ? 'bg-slate-200/50' : 'bg-slate-50'
         }`}
       />
 
@@ -4934,8 +5091,14 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
       {/* Export Status Toast */}
       {exportFeedback && !hideControls && !compactPreview && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
-          <div className="px-4 py-2 rounded-2xl text-xs font-semibold shadow-xl border flex items-center gap-2 animate-fade-in bg-white text-indigo-700 border-indigo-200">
+        <div role="status" aria-live="polite" className="absolute top-4 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
+          <div
+            className={`px-4 py-2 rounded-2xl text-xs font-semibold shadow-xl border flex items-center gap-2 animate-fade-in ${
+              isDark
+                ? 'bg-slate-900 text-indigo-300 border-indigo-700'
+                : 'bg-white text-indigo-700 border-indigo-200'
+            }`}
+          >
             <Sparkles className="w-4 h-4 text-indigo-500 animate-spin" />
             <span>{exportFeedback}</span>
           </div>
@@ -4944,15 +5107,13 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
       {/* Top Left Overlay: Building Status & Interactive Facade Style Selector */}
       {!hideControls && !compactPreview && (
-        <div className="absolute top-4 left-4 flex flex-col gap-2 pointer-events-none z-20 max-w-[calc(100vw-120px)] sm:max-w-md">
+        <div className="absolute top-4 left-4 flex flex-col gap-2 pointer-events-none z-20 max-w-[calc(100%-32px)] sm:max-w-md">
           {/* Status Badge */}
-          <div className={`px-3.5 py-2.5 rounded-2xl border shadow-md flex items-center gap-3 ${
-            isGray ? 'bg-white/95 text-slate-800 border-slate-300' : 'bg-white/95 text-slate-800 border-slate-200'
-          }`}>
+          <div className={`px-3.5 py-2.5 rounded-2xl border shadow-md flex items-center gap-3 ${hudSurface}`}>
             <div className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />
             <div className="text-xs min-w-0">
               {(projectName || projectAddress) && (
-                <div className="text-[11px] font-bold text-indigo-700 truncate">
+                <div className={`text-[11px] font-bold truncate ${isDark ? 'text-indigo-400' : 'text-indigo-700'}`}>
                   {projectName || 'Proje Modeli'}
                   {projectAddress ? ` · ${projectAddress}` : ''}
                 </div>
@@ -4960,7 +5121,7 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
               <span className="font-bold tracking-wide block">
                 Zemin{params.floorCount > 1 ? ` + ${params.floorCount - 1} Normal Kat` : ''}{params.basementCount > 0 ? ` + ${params.basementCount} Bodrum` : ''} ({params.roomType}) · Kat Başına {params.flatsPerFloor} Daire
               </span>
-              <span className="text-[10px] font-mono text-slate-500">
+              <span className={`text-[10px] font-mono tabular-nums ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                 Ön: {params.facadeWidth.toFixed(1)}m × Yan: {params.facadeDepth.toFixed(1)}m
                 {landArea && landArea > 0 ? ` · Arsa: ${Math.round(landArea)} m²` : ''}
                 {' '}· Çatı:{' '}
@@ -4979,17 +5140,17 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           <div className="pointer-events-auto relative">
             <button
               type="button"
+              aria-expanded={isColorQuickPickerOpen}
+              aria-label="Dış görünüm ve çatı renk seçiciyi aç veya kapat"
               onClick={() => setIsColorQuickPickerOpen(!isColorQuickPickerOpen)}
-              className={`px-3 py-2 rounded-2xl border shadow-md flex items-center gap-2 transition-all hover:scale-[1.02] active:scale-[0.98] ${
+              className={`min-h-10 px-3 py-2 rounded-2xl border shadow-md flex items-center gap-2 transition-all cursor-pointer ${hudFocusRing} ${
                 isColorQuickPickerOpen
                   ? 'bg-indigo-600 text-white border-indigo-500 ring-2 ring-indigo-300'
-                  : isGray
-                  ? 'bg-white/95 text-slate-800 border-slate-300 hover:bg-slate-50'
-                  : 'bg-white/95 text-slate-800 border-slate-200 hover:bg-slate-50'
+                  : `${hudSurface} ${isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-50'}`
               }`}
             >
-              <Palette className={`w-4 h-4 ${isColorQuickPickerOpen ? 'text-white' : 'text-indigo-600'}`} />
-              
+              <Palette className={`w-4 h-4 ${isColorQuickPickerOpen ? 'text-white' : isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+
               {/* Color dots preview */}
               <div className="flex items-center -space-x-1 shrink-0">
                 <span
@@ -5022,18 +5183,16 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
             {/* Quick Color Picker Popover */}
             {isColorQuickPickerOpen && (
-              <div className={`mt-2 p-3.5 rounded-2xl border shadow-2xl animate-fade-in w-72 sm:w-80 space-y-3 ${
-                isGray ? 'bg-white border-slate-300 text-slate-800' : 'bg-white border-slate-200 text-slate-800'
-              }`}>
-                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                  <div className="flex items-center gap-1.5 font-bold text-xs text-slate-800">
-                    <Palette className="w-4 h-4 text-indigo-600" />
-                    Dış Görünüm & Çatı Renkleri
+              <div className={`mt-2 p-3.5 rounded-2xl border shadow-2xl animate-fade-in w-72 sm:w-80 space-y-3 ${hudSurface}`}>
+                <div className={`flex items-center justify-between pb-2 border-b ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
+                  <div className="flex items-center gap-1.5 font-bold text-xs">
+                    <Palette className={`w-4 h-4 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+                    <span>Dış Görünüm & Çatı Renkleri</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setIsColorQuickPickerOpen(false)}
-                    className="text-slate-400 hover:text-slate-600 text-xs px-1.5 py-0.5 rounded-md hover:bg-slate-100"
+                    className={`min-h-8 text-xs px-2 py-1 rounded-md cursor-pointer ${hudBtnInactive} ${hudFocusRing}`}
                   >
                     Kapat
                   </button>
@@ -5048,9 +5207,10 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
                     </span>
                     <input
                       type="color"
+                      aria-label="Dış cephe duvar rengi seç"
                       value={params.wallColor || '#f1f5f9'}
                       onChange={(e) => onUpdateColors?.({ wallColor: e.target.value })}
-                      className="w-5 h-5 rounded cursor-pointer border-0 p-0"
+                      className="w-6 h-6 rounded cursor-pointer border-0 p-0"
                     />
                   </div>
                   <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
@@ -5058,9 +5218,10 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
                       <button
                         key={p.id}
                         type="button"
+                        aria-label={`Duvar rengi: ${p.name}`}
                         onClick={() => onUpdateColors?.({ wallColor: p.hex })}
                         title={p.name}
-                        className="w-5 h-5 rounded-full border border-black/20 hover:scale-110 transition-transform shrink-0"
+                        className={`w-6 h-6 rounded-full border border-black/20 hover:scale-110 transition-transform shrink-0 cursor-pointer ${hudFocusRing}`}
                         style={{ backgroundColor: p.hex }}
                       />
                     ))}
@@ -5076,9 +5237,10 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
                     </span>
                     <input
                       type="color"
+                      aria-label="Çatı kaplama rengi seç"
                       value={params.roofColor || '#b91c1c'}
                       onChange={(e) => onUpdateColors?.({ roofColor: e.target.value })}
-                      className="w-5 h-5 rounded cursor-pointer border-0 p-0"
+                      className="w-6 h-6 rounded cursor-pointer border-0 p-0"
                     />
                   </div>
                   <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
@@ -5086,9 +5248,10 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
                       <button
                         key={p.id}
                         type="button"
+                        aria-label={`Çatı rengi: ${p.name}`}
                         onClick={() => onUpdateColors?.({ roofColor: p.hex })}
                         title={p.name}
-                        className="w-5 h-5 rounded-full border border-black/20 hover:scale-110 transition-transform shrink-0"
+                        className={`w-6 h-6 rounded-full border border-black/20 hover:scale-110 transition-transform shrink-0 cursor-pointer ${hudFocusRing}`}
                         style={{ backgroundColor: p.hex }}
                       />
                     ))}
@@ -5104,9 +5267,10 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
                     </span>
                     <input
                       type="color"
+                      aria-label="Ahşap ve söve rengi seç"
                       value={params.accentColor || '#b5734c'}
                       onChange={(e) => onUpdateColors?.({ accentColor: e.target.value })}
-                      className="w-5 h-5 rounded cursor-pointer border-0 p-0"
+                      className="w-6 h-6 rounded cursor-pointer border-0 p-0"
                     />
                   </div>
                   <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
@@ -5114,9 +5278,10 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
                       <button
                         key={p.id}
                         type="button"
+                        aria-label={`Söve rengi: ${p.name}`}
                         onClick={() => onUpdateColors?.({ accentColor: p.hex })}
                         title={p.name}
-                        className="w-5 h-5 rounded-full border border-black/20 hover:scale-110 transition-transform shrink-0"
+                        className={`w-6 h-6 rounded-full border border-black/20 hover:scale-110 transition-transform shrink-0 cursor-pointer ${hudFocusRing}`}
                         style={{ backgroundColor: p.hex }}
                       />
                     ))}
@@ -5130,99 +5295,90 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
       {/* Right Toolbar: Camera & Lighting & Render & Export Controls */}
       {!hideControls && !compactPreview && (
-        <div className="absolute top-4 right-4 flex flex-col gap-2 pointer-events-auto z-10 hidden sm:flex">
+        <div className="absolute top-4 right-4 flex-col gap-2 pointer-events-auto z-10 hidden sm:flex">
           {/* Lighting Moods & Street Names */}
-          {!sceneAppearance && <div className={`flex flex-col gap-1 p-1.5 rounded-2xl border shadow-md ${
-            isGray ? 'bg-white/95 border-slate-300 text-slate-700' : 'bg-white/95 border-slate-200 text-slate-700'
-          }`}>
-            {!solarMode && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setLightingMode('day')}
-                  className={`p-1.5 rounded-xl text-xs flex items-center justify-center transition-all ${
-                    lightingMode === 'day'
-                      ? 'bg-sky-600 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                  }`}
-                  title="Gündüz Işığı"
-                >
-                  <Sun className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLightingMode('sunset')}
-                  className={`p-1.5 rounded-xl text-xs flex items-center justify-center transition-all ${
-                    lightingMode === 'sunset'
-                      ? 'bg-orange-500 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                  }`}
-                  title="Gün Batımı Işığı"
-                >
-                  <Sunset className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLightingMode('night')}
-                  className={`p-1.5 rounded-xl text-xs flex items-center justify-center transition-all ${
-                    lightingMode === 'night'
-                      ? 'bg-slate-900 text-amber-300 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                  }`}
-                  title="Gece / Aydınlatmalı Görünüm"
-                >
-                  <Moon className="w-4 h-4" />
-                </button>
-                <div className="h-px bg-slate-200/70 my-0.5 mx-1" />
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowStreetNames(!showStreetNames)}
-              className={`p-1.5 rounded-xl text-xs flex items-center justify-center transition-all ${
-                showStreetNames
-                  ? 'bg-emerald-600 text-white'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-              title="Cadde ve Sokak İsimlerini Göster / Gizle"
-            >
-              <MapPin className="w-4 h-4" />
-            </button>
-          </div>}
+          {!sceneAppearance && (
+            <div className={`flex flex-col gap-1 p-1.5 rounded-2xl border shadow-md ${hudSurface}`}>
+              {!solarMode && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Gündüz ışığı"
+                    aria-pressed={lightingMode === 'day'}
+                    onClick={() => setLightingMode('day')}
+                    className={`min-h-8 min-w-8 p-1.5 rounded-xl text-xs flex items-center justify-center transition-colors cursor-pointer ${hudFocusRing} ${
+                      lightingMode === 'day' ? 'bg-sky-600 text-white shadow-sm' : hudBtnInactive
+                    }`}
+                    title="Gündüz Işığı"
+                  >
+                    <Sun className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Gün batımı ışığı"
+                    aria-pressed={lightingMode === 'sunset'}
+                    onClick={() => setLightingMode('sunset')}
+                    className={`min-h-8 min-w-8 p-1.5 rounded-xl text-xs flex items-center justify-center transition-colors cursor-pointer ${hudFocusRing} ${
+                      lightingMode === 'sunset' ? 'bg-orange-500 text-white shadow-sm' : hudBtnInactive
+                    }`}
+                    title="Gün Batımı Işığı"
+                  >
+                    <Sunset className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Gece aydınlatmalı görünüm"
+                    aria-pressed={lightingMode === 'night'}
+                    onClick={() => setLightingMode('night')}
+                    className={`min-h-8 min-w-8 p-1.5 rounded-xl text-xs flex items-center justify-center transition-colors cursor-pointer ${hudFocusRing} ${
+                      lightingMode === 'night' ? 'bg-slate-900 text-amber-300 shadow-sm' : hudBtnInactive
+                    }`}
+                    title="Gece / Aydınlatmalı Görünüm"
+                  >
+                    <Moon className="w-4 h-4" />
+                  </button>
+                  <div className={`h-px my-0.5 mx-1 ${hudDivider}`} />
+                </>
+              )}
+              <button
+                type="button"
+                aria-label="Cadde ve sokak isimlerini göster veya gizle"
+                aria-pressed={showStreetNames}
+                onClick={() => setShowStreetNames(!showStreetNames)}
+                className={`min-h-8 min-w-8 p-1.5 rounded-xl text-xs flex items-center justify-center transition-colors cursor-pointer ${hudFocusRing} ${
+                  showStreetNames ? 'bg-emerald-600 text-white' : hudBtnInactive
+                }`}
+                title="Cadde ve Sokak İsimlerini Göster / Gizle"
+              >
+                <MapPin className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           {/* Camera presets */}
-          <div className={`flex flex-col gap-1 p-1.5 rounded-2xl border shadow-md ${
-            isGray ? 'bg-white/95 border-slate-300 text-slate-700' : 'bg-white/95 border-slate-200 text-slate-700'
-          }`}>
+          <div className={`flex flex-col gap-1 p-1.5 rounded-2xl border shadow-md ${hudSurface}`}>
             <button
               type="button"
+              aria-label={isAutoRotate ? 'Otomatik 360 derece sunumu durdur' : 'Otomatik 360 derece sunumu başlat'}
+              aria-pressed={isAutoRotate}
               onClick={() => setIsAutoRotate(!isAutoRotate)}
-              className={`p-1.5 rounded-xl text-xs flex items-center justify-center transition-all ${
-                isAutoRotate
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              className={`min-h-8 min-w-8 p-1.5 rounded-xl text-xs flex items-center justify-center transition-colors cursor-pointer ${hudFocusRing} ${
+                isAutoRotate ? 'bg-indigo-600 text-white shadow-sm' : hudBtnInactive
               }`}
               title={isAutoRotate ? 'Otomatik Sunumu Durdur' : 'Otomatik Sunumu Başlat (360°)'}
             >
               <RotateCcw className={`w-4 h-4 ${isAutoRotate ? 'animate-spin' : ''}`} style={{ animationDuration: '3s' }} />
             </button>
-            <div className="h-px bg-slate-200/70 my-0.5 mx-1" />
-            {[
-              { id: 'iso' as CameraPresetType, label: 'İZO', title: '3D İzometrik Görünüm' },
-              { id: 'front' as CameraPresetType, label: 'ÖN', title: 'Ön Cephe' },
-              { id: 'rear' as CameraPresetType, label: 'ARKA', title: 'Arka Cephe' },
-              { id: 'right' as CameraPresetType, label: 'SAĞ', title: 'Sağ Cephe' },
-              { id: 'left' as CameraPresetType, label: 'SOL', title: 'Sol Cephe' },
-              { id: 'top' as CameraPresetType, label: 'ÜST', title: 'Kuş Bakışı / Vaziyet' },
-            ].map((camBtn) => (
+            <div className={`h-px my-0.5 mx-1 ${hudDivider}`} />
+            {cameraPresetButtons.map((camBtn) => (
               <button
                 key={camBtn.id}
                 type="button"
+                aria-label={camBtn.title}
+                aria-pressed={cameraPreset === camBtn.id}
                 onClick={() => applyCameraPreset(camBtn.id)}
-                className={`px-1.5 py-1 rounded-xl text-[10px] font-bold flex items-center justify-center transition-all ${
-                  cameraPreset === camBtn.id
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                className={`min-h-7 px-1.5 py-1 rounded-xl text-[10px] font-bold flex items-center justify-center transition-colors cursor-pointer ${hudFocusRing} ${
+                  cameraPreset === camBtn.id ? 'bg-indigo-600 text-white shadow-sm' : hudBtnInactive
                 }`}
                 title={camBtn.title}
               >
@@ -5231,12 +5387,13 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
             ))}
           </div>
 
-          {/* 📸 Fotogerçekçi Stüdyo Render */}
-          <div className="flex flex-col gap-1 p-1.5 rounded-2xl border shadow-lg bg-white/95 border-amber-400">
+          {/* Fotogerçekçi Stüdyo Render */}
+          <div className={`flex flex-col gap-1 p-1.5 rounded-2xl border shadow-lg ${isDark ? 'bg-slate-900/95 border-amber-500/70' : 'bg-white/95 border-amber-400'}`}>
             <button
               type="button"
+              aria-label="Sunum stüdyosu ve yüksek çözünürlüklü render al"
               onClick={() => setIsPhotorealisticModalOpen(true)}
-              className="p-2 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-indigo-600 hover:from-amber-400 hover:to-indigo-500 text-white shadow-md shadow-amber-500/25 transition-all flex flex-col items-center gap-0.5 hover:scale-105 active:scale-95"
+              className={`p-2 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-indigo-600 hover:from-amber-400 hover:to-indigo-500 text-white shadow-md shadow-amber-500/25 transition-all flex flex-col items-center gap-0.5 cursor-pointer ${hudFocusRing}`}
               title="Sunum Stüdyosu & Yüksek Çözünürlüklü Render Al"
             >
               <Camera className="w-4 h-4" />
@@ -5245,18 +5402,16 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           </div>
 
           {/* Visibility & Offer Attach tools */}
-          <div className={`flex flex-col gap-1 p-1.5 rounded-2xl border shadow-md ${
-            isGray ? 'bg-white/95 border-slate-300 text-slate-700' : 'bg-white/95 border-slate-200 text-slate-700'
-          }`}>
+          <div className={`flex flex-col gap-1 p-1.5 rounded-2xl border shadow-md ${hudSurface}`}>
             {!presentationMode && (
               <>
                 <button
                   type="button"
+                  aria-label="Tel kafes görünümünü aç veya kapat"
+                  aria-pressed={isWireframe}
                   onClick={() => setIsWireframe(!isWireframe)}
-                  className={`p-2 rounded-xl text-xs transition-all ${
-                    isWireframe
-                      ? 'bg-amber-600 text-white'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  className={`min-h-8 min-w-8 p-2 rounded-xl text-xs transition-colors flex items-center justify-center cursor-pointer ${hudFocusRing} ${
+                    isWireframe ? 'bg-amber-600 text-white' : hudBtnInactive
                   }`}
                   title="Tel Kafes (Wireframe) Modu"
                 >
@@ -5264,11 +5419,11 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
                 </button>
                 <button
                   type="button"
+                  aria-label="Hata ayıklama geometrik katmanını aç veya kapat"
+                  aria-pressed={showDebugOverlay}
                   onClick={() => setShowDebugOverlay(!showDebugOverlay)}
-                  className={`p-2 rounded-xl text-xs transition-all ${
-                    showDebugOverlay
-                      ? 'bg-cyan-600 text-white shadow-md shadow-cyan-500/20'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  className={`min-h-8 min-w-8 p-2 rounded-xl text-xs transition-colors flex items-center justify-center cursor-pointer ${hudFocusRing} ${
+                    showDebugOverlay ? 'bg-cyan-600 text-white shadow-md shadow-cyan-500/20' : hudBtnInactive
                   }`}
                   title="Hata Ayıklama Katmanı (Geometrik Sınır Kutusu & Kesişim Noktaları)"
                 >
@@ -5278,8 +5433,13 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
             )}
             <button
               type="button"
+              aria-label="3D model görüntüsünü PNG olarak indir"
               onClick={handleDownloadSnapshot}
-              className="p-2 rounded-xl transition-all text-xs text-slate-600 hover:text-emerald-600 hover:bg-slate-100"
+              className={`min-h-8 min-w-8 p-2 rounded-xl transition-colors flex items-center justify-center text-xs cursor-pointer ${hudFocusRing} ${
+                isDark
+                  ? 'text-slate-300 hover:text-emerald-400 hover:bg-slate-800'
+                  : 'text-slate-600 hover:text-emerald-600 hover:bg-slate-100'
+              }`}
               title="3D Model Görüntüsünü İndir (PNG)"
             >
               <Download className="w-4 h-4" />
@@ -5287,11 +5447,16 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
             {onAttachToOffer && (
               <button
                 type="button"
+                aria-label="Bu 3D görünümü müşteri teklifine ekle"
                 onClick={() => {
                   const url = getCanvasDataUrl();
                   if (url) onAttachToOffer(url);
                 }}
-                className="p-2 rounded-xl transition-all text-xs text-indigo-600 hover:bg-indigo-50 flex flex-col items-center gap-0.5"
+                className={`p-2 rounded-xl transition-colors text-xs flex flex-col items-center gap-0.5 cursor-pointer ${hudFocusRing} ${
+                  isDark
+                    ? 'text-indigo-400 hover:bg-indigo-950/60'
+                    : 'text-indigo-600 hover:bg-indigo-50'
+                }`}
                 title="Bu 3D Görünümü Müşteri Teklifine Ekle"
               >
                 <ImageIcon className="w-4 h-4" />
@@ -5302,17 +5467,18 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
           {/* 3D Exports for iOS / AR Quick Look (Teknik modda) */}
           {!presentationMode && (
-            <div className={`flex flex-col gap-1 p-1.5 rounded-2xl border shadow-md ${
-              isGray ? 'bg-white/95 border-slate-300 text-slate-700' : 'bg-white/95 border-slate-200 text-slate-700'
-            }`}>
+            <div className={`flex flex-col gap-1 p-1.5 rounded-2xl border shadow-md ${hudSurface}`}>
               <button
                 type="button"
+                aria-label="iPhone ve iPad AR Quick Look USDZ indir"
                 onClick={handleExportUSDZ}
                 disabled={isExportingUSDZ}
-                className={`p-2 rounded-xl transition-all text-xs flex flex-col items-center gap-0.5 ${
+                className={`p-2 rounded-xl transition-colors text-xs flex flex-col items-center gap-0.5 cursor-pointer ${hudFocusRing} ${
                   isExportingUSDZ
                     ? 'opacity-50 cursor-not-allowed'
-                    : 'text-indigo-600 hover:bg-indigo-50 hover:text-indigo-800'
+                    : isDark
+                      ? 'text-indigo-400 hover:bg-indigo-950/60'
+                      : 'text-indigo-600 hover:bg-indigo-50 hover:text-indigo-800'
                 }`}
                 title="iPhone/iPad AR Quick Look (.usdz)"
               >
@@ -5322,12 +5488,11 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
               <button
                 type="button"
+                aria-label="Evrensel 3D modeli GLB olarak indir"
                 onClick={handleExportGLTF}
                 disabled={isExportingGLTF}
-                className={`p-2 rounded-xl transition-all text-xs flex flex-col items-center gap-0.5 ${
-                  isExportingGLTF
-                    ? 'opacity-50 cursor-not-allowed'
-                    : 'text-slate-600 hover:text-indigo-600 hover:bg-slate-100'
+                className={`p-2 rounded-xl transition-colors text-xs flex flex-col items-center gap-0.5 cursor-pointer ${hudFocusRing} ${
+                  isExportingGLTF ? 'opacity-50 cursor-not-allowed' : hudBtnInactive
                 }`}
                 title="Evrensel 3D Modeli İndir (.glb)"
               >
@@ -5342,89 +5507,95 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
       {/* Bottom Bar: Explode Floors Slider & Floor Isolation */}
       {!hideControls && !compactPreview && (
         <div className="absolute bottom-4 left-4 right-4 flex flex-wrap items-center justify-center sm:justify-between gap-3 pointer-events-none">
-        
-        <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3">
-          {/* Explode Floors Slider (Teknik modda) */}
-          {!presentationMode && (
-            <div className={`pointer-events-auto flex items-center gap-3 px-4 py-2.5 rounded-2xl border shadow-md text-xs ${
-              isGray ? 'bg-white/95 border-slate-300 text-slate-800' : 'bg-white/95 border-slate-200 text-slate-800'
-            }`}>
-              <span className="text-[11px] font-semibold flex items-center gap-1.5 text-slate-700">
-                <Layers className="w-3.5 h-3.5 text-indigo-500" />
-                <span>Katları Patlat:</span>
-              </span>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={explodeRatio}
-                onChange={(e) => setExplodeRatio(parseFloat(e.target.value))}
-                className="w-24 sm:w-36 accent-indigo-600 cursor-pointer"
-              />
-              <span className="font-mono text-[11px] text-indigo-600 font-bold">
-                {Math.round(explodeRatio * 100)}%
-              </span>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3">
+            {/* Explode Floors Slider (Teknik modda) */}
+            {!presentationMode && (
+              <div className={`pointer-events-auto flex items-center gap-3 px-4 py-2 rounded-2xl border shadow-md text-xs ${hudSurface}`}>
+                <span className={`text-[11px] font-semibold flex items-center gap-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                  <Layers className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>Katları Patlat:</span>
+                </span>
+                <input
+                  type="range"
+                  aria-label="Katları patlatma oranı"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={explodeRatio}
+                  onChange={(e) => setExplodeRatio(parseFloat(e.target.value))}
+                  className="w-24 sm:w-36 accent-indigo-600 cursor-pointer"
+                />
+                <span className={`font-mono tabular-nums text-[11px] font-bold ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`}>
+                  {Math.round(explodeRatio * 100)}%
+                </span>
+              </div>
+            )}
 
-          {/* Surface / Parcel Rotation Slider (Overlay) */}
-          {!presentationMode && onUpdateBuildingRotation && (
-            <div className={`pointer-events-auto flex items-center gap-3 px-4 py-2.5 rounded-2xl border shadow-md text-xs ring-1 ring-indigo-200/50 ${
-              isGray ? 'bg-white/95 border-slate-300 text-slate-800' : 'bg-white/95 border-slate-200 text-slate-800'
-            }`}>
-              <span className="text-[11px] font-bold flex items-center gap-1.5 text-slate-700">
-                <Compass className="w-4 h-4 text-indigo-600" />
-                <span className="uppercase tracking-tight">Yüzey Rotasyonu:</span>
-              </span>
-              
-              <input
-                type="range"
-                min="0"
-                max="359"
-                step="1"
-                value={effectiveSurfaceRotation}
-                onChange={(e) => onUpdateBuildingRotation(parseInt(e.target.value))}
-                className="w-24 sm:w-40 accent-indigo-600 cursor-pointer h-1.5 bg-slate-100 rounded-lg appearance-none"
-              />
-              <span className="font-mono text-xs text-indigo-700 font-black bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100">
-                {effectiveSurfaceRotation}°
-              </span>
-            </div>
-          )}
-        </div>
+            {/* Surface / Parcel Rotation Slider (Overlay) */}
+            {!presentationMode && onUpdateBuildingRotation && (
+              <div className={`pointer-events-auto flex items-center gap-3 px-4 py-2 rounded-2xl border shadow-md text-xs ring-1 ring-indigo-500/20 ${hudSurface}`}>
+                <span className={`text-[11px] font-bold flex items-center gap-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                  <Compass className={`w-4 h-4 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+                  <span className="uppercase tracking-tight">Yüzey Rotasyonu:</span>
+                </span>
 
-        {/* Floor selector */}
-        <div className={`pointer-events-auto flex items-center gap-2 px-3.5 py-2 rounded-2xl border shadow-md text-xs ${
-          isGray ? 'bg-white/95 border-slate-300 text-slate-800' : 'bg-white/95 border-slate-200 text-slate-800'
-        }`}>
-          <span className="text-[11px] text-slate-600">
-            Kat İncele:
-          </span>
-          <select
-            value={selectedFloor === 'all' ? 'all' : selectedFloor === 'basement' ? 'basement' : String(selectedFloor)}
-            onChange={(e) => {
-              const val = e.target.value;
-              setSelectedFloor(val === 'all' ? 'all' : val === 'basement' ? 'basement' : Number(val));
-            }}
-            className="rounded-xl px-2.5 py-1 text-xs font-semibold focus:outline-hidden border bg-slate-50 border-slate-300 text-slate-900 focus:border-indigo-600"
-          >
-            <option value="all">Tüm Bina</option>
-            {params.basementCount > 0 && <option value="basement">Bodrum Kat</option>}
-            {Array.from({ length: params.floorCount }).map((_, i) => (
-              <option key={i} value={i}>
-                {i === 0
-                  ? params.hasGroundFloorShop
-                    ? 'Zemin Kat (Dükkan / Mağaza)'
-                    : 'Zemin Kat (Giriş / Daireler)'
-                  : i === params.floorCount - 1 && params.roofType === 'duplex'
-                  ? `${i}. Kat (Dubleks Alt Kat)`
-                  : `${i}. Normal Kat`}
-              </option>
-            ))}
-          </select>
+                <input
+                  type="range"
+                  aria-label="Yüzey rotasyon açısı"
+                  min="0"
+                  max="359"
+                  step="1"
+                  value={effectiveSurfaceRotation}
+                  onChange={(e) => onUpdateBuildingRotation(parseInt(e.target.value, 10))}
+                  className={`w-24 sm:w-40 accent-indigo-600 cursor-pointer h-1.5 rounded-lg appearance-none ${isDark ? 'bg-slate-700' : 'bg-slate-100'}`}
+                />
+                <span
+                  className={`font-mono tabular-nums text-xs font-black px-2 py-0.5 rounded-md border ${
+                    isDark
+                      ? 'text-indigo-300 bg-indigo-950/60 border-indigo-800'
+                      : 'text-indigo-700 bg-indigo-50 border-indigo-100'
+                  }`}
+                >
+                  {effectiveSurfaceRotation}°
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Floor selector */}
+          <div className={`pointer-events-auto flex items-center gap-2 px-3.5 py-2 rounded-2xl border shadow-md text-xs ${hudSurface}`}>
+            <span className={`text-[11px] ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+              Kat İncele:
+            </span>
+            <select
+              aria-label="Kat inceleme seçimi"
+              value={selectedFloor === 'all' ? 'all' : selectedFloor === 'basement' ? 'basement' : String(selectedFloor)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSelectedFloor(val === 'all' ? 'all' : val === 'basement' ? 'basement' : Number(val));
+              }}
+              className={`min-h-8 rounded-xl px-2.5 py-1 text-xs font-semibold border ${hudFocusRing} ${
+                isDark
+                  ? 'bg-slate-950 border-slate-700 text-slate-100'
+                  : 'bg-slate-50 border-slate-300 text-slate-900'
+              }`}
+            >
+              <option value="all">Tüm Bina</option>
+              {params.basementCount > 0 && <option value="basement">Bodrum Kat</option>}
+              {Array.from({ length: params.floorCount }).map((_, i) => (
+                <option key={i} value={i}>
+                  {i === 0
+                    ? params.hasGroundFloorShop
+                      ? 'Zemin Kat (Dükkan / Mağaza)'
+                      : 'Zemin Kat (Giriş / Daireler)'
+                    : i === params.floorCount - 1 && params.roofType === 'duplex'
+                    ? `${i}. Kat (Dubleks Alt Kat)`
+                    : `${i}. Normal Kat`}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-      </div>
       )}
       {/* Bottom Left: Debug Overlay Legend Panel */}
       {effectiveDebugOverlay && !hideControls && !compactPreview && (
@@ -5433,7 +5604,7 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
             <Bug className="w-4 h-4 text-cyan-400" />
             <span>HATA AYIKLAMA (DEBUG MODE)</span>
           </div>
-          <div className="text-[11px] text-slate-300 space-y-1 font-mono">
+          <div className="text-[11px] text-slate-300 space-y-1 font-mono tabular-nums">
             <p className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block shrink-0" />
               <span><strong>Geometrik Sınır Kutusu (BB):</strong> {(params.facadeWidth || 14).toFixed(1)}m × {(params.facadeDepth || 16).toFixed(1)}m</span>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ProjectParams, CalculationResult } from '../types';
+import { ProjectParams, CalculationResult, AppTheme } from '../types';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -26,7 +26,7 @@ interface ReconciliationDiagnosticModalProps {
   params: ProjectParams;
   results: CalculationResult;
   onSyncParams?: (updatedParams: ProjectParams) => void;
-  theme?: 'light' | 'gray';
+  theme?: AppTheme;
 }
 
 export const ReconciliationDiagnosticModal: React.FC<ReconciliationDiagnosticModalProps> = ({

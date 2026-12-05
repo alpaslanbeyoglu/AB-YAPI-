@@ -47,6 +47,11 @@
         "stampBase64": { "type": "string", "maxLength": 800000 },
         "stampUrl": { "type": "string", "maxLength": 800000 },
         "printOptions": { "type": "object" },
+        "basePrices": { "type": "object" },
+        "laborReference": { "type": "object" },
+        "basePriceExchange": { "type": "object" },
+        "urbanTransformationSupport": { "type": "object" },
+        "constructionMaterialPrices": { "type": "object" },
         "updatedAt": { "type": "string", "maxLength": 50 }
       },
       "required": ["companyName", "legalName"]

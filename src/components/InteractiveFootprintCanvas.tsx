@@ -114,9 +114,36 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
   onChangeCoreParams,
 }) => {
   const points = (propPoints && propPoints.length >= 3) ? propPoints : POLYGON_PRESETS.rectangle.points;
+  const isDark = theme === 'dark';
   const isGray = theme === 'gray';
 
   const svgRef = useRef<SVGSVGElement>(null);
+  const [canvasNotice, setCanvasNotice] = useState<{
+    type: 'info' | 'warning' | 'success';
+    message: string;
+  } | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+
+  const showCanvasNotice = useCallback(
+    (type: 'info' | 'warning' | 'success', message: string) => {
+      setCanvasNotice({ type, message });
+      if (noticeTimerRef.current) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+      noticeTimerRef.current = window.setTimeout(() => {
+        setCanvasNotice(null);
+      }, 5000);
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
 
   // Tool Modes: 'select' (default - points NEVER jump or add accidentally), 'addPoint' (only when clicked explicitly), 'pan'
   const [toolMode, setToolMode] = useState<CanvasToolMode>('select');
@@ -503,7 +530,7 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
   // Delete Vertex
   const handleDeletePoint = (index: number) => {
     if (points.length <= 3) {
-      alert('Poligon en az 3 köşeden oluşmalıdır. Daha fazla köşe silinemez.');
+      showCanvasNotice('warning', 'Poligon en az 3 köşeden oluşmalıdır. Daha fazla köşe silinemez.');
       return;
     }
     const newPoints = points.filter((_, idx) => idx !== index);
@@ -642,9 +669,15 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
     });
     commitPointsWithHistory(normalizedPoints);
     if (actionsTaken.length > 0) {
-      alert(`Geometrik Doğrulama & Aks Hizalaması Tamamlandı:\n\n• ` + actionsTaken.join('\n• '));
+      showCanvasNotice(
+        'success',
+        `Geometrik doğrulama ve aks hizalaması tamamlandı: ${actionsTaken.join(' · ')}`
+      );
     } else {
-      alert(`Geometrik form zaten ${gridStep}m yapısal aks ızgarası ile mükemmel uyumludur.`);
+      showCanvasNotice(
+        'info',
+        `Geometrik form zaten ${gridStep} m yapısal aks ızgarası ile uyumludur.`
+      );
     }
   };
 
@@ -801,8 +834,9 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
             <button
               type="button"
               onClick={() => setToolMode('addPoint')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition-all ${
-                toolMode === 'addPoint' ? 'bg-emerald-600 text-white animate-pulse' : 'text-slate-300 hover:bg-slate-800'
+              aria-pressed={toolMode === 'addPoint'}
+              className={`min-h-8 px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                toolMode === 'addPoint' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:bg-slate-800'
               }`}
               title="+ Nokta Ekle (Çizim alanına tıklayarak yeni köşe ekleyin)"
             >
@@ -813,7 +847,9 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
             <button
               type="button"
               onClick={() => setToolMode('pan')}
-              className={`px-2 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition-all ${
+              aria-pressed={toolMode === 'pan'}
+              aria-label="Tuvali kaydır"
+              className={`min-h-8 min-w-8 px-2 py-1 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                 toolMode === 'pan' ? 'bg-slate-700 text-white' : 'text-slate-300 hover:bg-slate-800'
               }`}
               title="Tuvali Kaydır"
@@ -827,7 +863,8 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
               type="button"
               onClick={handleUndo}
               disabled={historyIndex <= 0}
-              className="p-1 rounded-lg text-slate-300 hover:bg-slate-800 disabled:opacity-30 transition-colors"
+              aria-label="Geri al"
+              className="min-h-8 min-w-8 p-1.5 rounded-lg text-slate-300 hover:bg-slate-800 disabled:opacity-30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
               title="Geri Al"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -836,7 +873,8 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
               type="button"
               onClick={handleRedo}
               disabled={historyIndex >= history.length - 1}
-              className="p-1 rounded-lg text-slate-300 hover:bg-slate-800 disabled:opacity-30 transition-colors"
+              aria-label="İleri al"
+              className="min-h-8 min-w-8 p-1.5 rounded-lg text-slate-300 hover:bg-slate-800 disabled:opacity-30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
               title="İleri Al"
             >
               <RotateCw className="w-3.5 h-3.5" />
@@ -845,7 +883,7 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
             <button
               type="button"
               onClick={handleNormalizeAndAlign}
-              className="px-2 py-1 rounded-lg text-xs font-bold text-indigo-300 bg-indigo-950/90 hover:bg-indigo-900 border border-indigo-700/60 flex items-center gap-1 transition-all"
+              className="min-h-8 px-2.5 py-1 rounded-lg text-xs font-bold text-indigo-300 bg-indigo-950/90 hover:bg-indigo-900 border border-indigo-700/60 flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
               title="Aksa Hizala & 90° Dikleştir"
             >
               <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
@@ -854,7 +892,15 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-white rounded-2xl border border-slate-200 shadow-sm">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl border shadow-xs ${
+            isDark
+              ? 'bg-slate-900 border-slate-800 text-slate-100'
+              : isGray
+              ? 'bg-white border-slate-300 text-slate-900'
+              : 'bg-white border-slate-200 text-slate-900'
+          }`}
+        >
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-200">
               <Ruler className="w-4 h-4" />
@@ -898,9 +944,10 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
             <button
               type="button"
               onClick={() => setToolMode('addPoint')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+              aria-pressed={toolMode === 'addPoint'}
+              className={`min-h-9 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                 toolMode === 'addPoint'
-                  ? 'bg-emerald-600 text-white shadow-sm animate-pulse'
+                  ? 'bg-emerald-600 text-white shadow-xs'
                   : 'text-slate-700 hover:bg-white/80'
               }`}
               title="Serbest Nokta Ekleme Modu: Çizim alanına tıklayarak yeni köşe noktası ekleyin."
@@ -912,9 +959,10 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
             <button
               type="button"
               onClick={() => setToolMode('pan')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+              aria-pressed={toolMode === 'pan'}
+              className={`min-h-9 px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                 toolMode === 'pan'
-                  ? 'bg-slate-800 text-white shadow-sm'
+                  ? 'bg-slate-800 text-white shadow-xs'
                   : 'text-slate-700 hover:bg-white/80'
               }`}
               title="Çizim alanını kaydırmak için tuvali sürükleyin"
@@ -930,7 +978,8 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
               type="button"
               onClick={handleUndo}
               disabled={historyIndex <= 0}
-              className="p-1.5 rounded-lg text-slate-700 hover:bg-white disabled:opacity-30 transition-all"
+              aria-label="Geri al"
+              className="min-h-9 min-w-9 p-1.5 rounded-lg text-slate-700 hover:bg-white disabled:opacity-30 transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
               title="Geri Al (Undo)"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -939,7 +988,8 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
               type="button"
               onClick={handleRedo}
               disabled={historyIndex >= history.length - 1}
-              className="p-1.5 rounded-lg text-slate-700 hover:bg-white disabled:opacity-30 transition-all"
+              aria-label="İleri al"
+              className="min-h-9 min-w-9 p-1.5 rounded-lg text-slate-700 hover:bg-white disabled:opacity-30 transition-colors flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
               title="İleri Al (Redo)"
             >
               <RotateCw className="w-3.5 h-3.5" />
@@ -951,13 +1001,41 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
             <button
               type="button"
               onClick={handleNormalizeAndAlign}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 flex items-center gap-1 transition-all"
+              className="min-h-9 px-2.5 py-1.5 rounded-lg text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
               title="Köşeleri 90° ve 45° dik açılara bağlar, çakışan noktaları temizler."
             >
               <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
               <span className="hidden sm:inline">Aksa Hizala</span>
             </button>
           </div>
+        </div>
+      )}
+
+      {canvasNotice && (
+        <div
+          role="status"
+          className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-medium ${
+            canvasNotice.type === 'warning'
+              ? isDark
+                ? 'bg-amber-500/15 border-amber-500/30 text-amber-200'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+              : canvasNotice.type === 'success'
+              ? isDark
+                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-200'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : isDark
+              ? 'bg-indigo-500/15 border-indigo-500/30 text-indigo-200'
+              : 'bg-indigo-50 border-indigo-200 text-indigo-900'
+          }`}
+        >
+          <span>{canvasNotice.message}</span>
+          <button
+            type="button"
+            onClick={() => setCanvasNotice(null)}
+            className="text-xs font-bold underline shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+          >
+            Kapat
+          </button>
         </div>
       )}
 

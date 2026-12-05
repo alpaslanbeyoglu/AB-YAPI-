@@ -1039,10 +1039,21 @@ export function calculateProject(params: ProjectParams): CalculationResult {
   const totalShopUnits = Math.max(localActiveBasementShopCount + localGroundShopCount, explicitShopCount);
   const residentialUnitsCount = Math.max(0, effectiveFlatCount - totalShopUnits);
 
-  const underfloorHeatingCost = params.hasUnderfloorHeating ? Math.round(localFlatArea * 750) : 0;
+  const underfloorHeatingUnitPrice =
+    params.underfloorHeatingPricePerM2 !== undefined && params.underfloorHeatingPricePerM2 >= 0
+      ? params.underfloorHeatingPricePerM2
+      : 750;
+  const underfloorHeatingCost = params.hasUnderfloorHeating
+    ? Math.round(localFlatArea * underfloorHeatingUnitPrice)
+    : 0;
 
   // Bina Tipi Merkezi Su Arıtma: Bina girişi merkezi sistem (tortu, klor, kireç filtreli) ~150.000 TL taban + daire başı ~5.000 TL
-  const waterFiltrationCost = params.hasWaterFiltration ? Math.round(150000 + effectiveFlatCount * 5000) : 0;
+  const defaultWaterFiltrationCost = Math.round(150000 + effectiveFlatCount * 5000);
+  const waterFiltrationCost = params.hasWaterFiltration
+    ? (params.waterFiltrationPrice !== undefined && params.waterFiltrationPrice >= 0
+        ? Math.round(params.waterFiltrationPrice)
+        : defaultWaterFiltrationCost)
+    : 0;
 
   // Klima & İklimlendirme Konfor Seçeneği
   const selectedAcPreset = getAcOptionById(params.acType || '18k_btu');

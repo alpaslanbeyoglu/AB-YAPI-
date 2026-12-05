@@ -333,7 +333,7 @@ export const CompanyProfileProvider: React.FC<{ children: React.ReactNode }> = (
     // Uniqueness boundary check
     const exists = profiles.some(p => p.companyName.trim().toLowerCase() === newProf.companyName.trim().toLowerCase());
     if (exists) {
-      alert(`"${newProf.companyName}" adında bir firma zaten mevcut! Lütfen farklı bir isim giriniz.`);
+      setCloudSyncWarning(`"${newProf.companyName}" adında bir firma zaten mevcut. Lütfen farklı bir isim giriniz.`);
       return;
     }
     const updatedList = [...profiles, newProf];
@@ -343,7 +343,7 @@ export const CompanyProfileProvider: React.FC<{ children: React.ReactNode }> = (
   const deleteProfile = (companyName: string) => {
     // Size boundary check
     if (profiles.length <= 1) {
-      alert("Sistemde en az bir firma profili kalmalıdır! Son firmayı silemezsiniz.");
+      setCloudSyncWarning("Sistemde en az bir firma profili kalmalıdır. Son firmayı silemezsiniz.");
       return;
     }
     const updatedList = profiles.filter(p => p.companyName !== companyName);

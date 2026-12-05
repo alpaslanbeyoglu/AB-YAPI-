@@ -119,24 +119,35 @@ export const MenuSettingsModal: React.FC<MenuSettingsModalProps> = ({
 
   if (!isOpen) return null;
 
+  const isPrimarySidebarTab = (tab: TabConfig) =>
+    tab.category === 'contractor_core' || tab.id === 'kurulum';
+
+  const editableIndices = localTabs
+    .map((tab, idx) => (isPrimarySidebarTab(tab) ? idx : -1))
+    .filter((idx) => idx !== -1);
+
   const visibleCoreCount = localTabs.filter(
     (tab) => tab.category === 'contractor_core' && tab.visible
   ).length;
 
-  const moveUp = (index: number) => {
-    if (index <= 0) return;
+  const moveEditableUp = (editablePos: number) => {
+    if (editablePos <= 0) return;
+    const fromIdx = editableIndices[editablePos];
+    const toIdx = editableIndices[editablePos - 1];
     setLocalTabs((prev) => {
       const next = prev.map((tab) => ({ ...tab }));
-      [next[index - 1], next[index]] = [next[index], next[index - 1]];
+      [next[toIdx], next[fromIdx]] = [next[fromIdx], next[toIdx]];
       return next.map((tab, idx) => ({ ...tab, order: idx }));
     });
   };
 
-  const moveDown = (index: number) => {
+  const moveEditableDown = (editablePos: number) => {
+    if (editablePos >= editableIndices.length - 1) return;
+    const fromIdx = editableIndices[editablePos];
+    const toIdx = editableIndices[editablePos + 1];
     setLocalTabs((prev) => {
-      if (index >= prev.length - 1) return prev;
       const next = prev.map((tab) => ({ ...tab }));
-      [next[index], next[index + 1]] = [next[index + 1], next[index]];
+      [next[fromIdx], next[toIdx]] = [next[toIdx], next[fromIdx]];
       return next.map((tab, idx) => ({ ...tab, order: idx }));
     });
   };
@@ -544,12 +555,13 @@ export const MenuSettingsModal: React.FC<MenuSettingsModalProps> = ({
                   isDark ? 'text-slate-400' : 'text-slate-500'
                 }`}
               >
-                Sekme adlarını, sırasını ve görünürlüğünü düzenleyip Kaydet&apos;e basın.
+                Ana menü adlarını, sırasını ve görünürlüğünü düzenleyip Kaydet&apos;e basın. 3D Tasarım, Maliyet, Malik Paylaşımı, Teklif, Sözleşme ve Şantiye ekranları Proje Çalışma Masası altındaki 9 aşamadan yönetilir.
               </p>
             </div>
 
             <div className="space-y-2">
-              {localTabs.map((tab, index) => {
+              {editableIndices.map((index, editablePos) => {
+                const tab = localTabs[index];
                 const Icon = tab.icon;
                 const isLastVisibleCore =
                   tab.category === 'contractor_core' &&
@@ -618,7 +630,7 @@ export const MenuSettingsModal: React.FC<MenuSettingsModalProps> = ({
                         aria-label={
                           tab.visible ? `${tab.shortLabel} gizle` : `${tab.shortLabel} göster`
                         }
-                        className={`p-1.5 rounded-lg disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer ${
+                        className={`p-1.5 rounded-lg disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                           isDark
                             ? 'hover:bg-slate-700 text-slate-400 hover:text-slate-100'
                             : 'hover:bg-slate-200 text-slate-500'
@@ -639,10 +651,10 @@ export const MenuSettingsModal: React.FC<MenuSettingsModalProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => moveUp(index)}
-                        disabled={index === 0}
+                        onClick={() => moveEditableUp(editablePos)}
+                        disabled={editablePos === 0}
                         aria-label={`${tab.shortLabel} yukarı taşı`}
-                        className={`p-1.5 rounded-lg disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer ${
+                        className={`p-1.5 rounded-lg disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                           isDark
                             ? 'hover:bg-slate-700 text-slate-400 hover:text-slate-100'
                             : 'hover:bg-slate-200 text-slate-500'
@@ -653,10 +665,10 @@ export const MenuSettingsModal: React.FC<MenuSettingsModalProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => moveDown(index)}
-                        disabled={index === localTabs.length - 1}
+                        onClick={() => moveEditableDown(editablePos)}
+                        disabled={editablePos === editableIndices.length - 1}
                         aria-label={`${tab.shortLabel} aşağı taşı`}
-                        className={`p-1.5 rounded-lg disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer ${
+                        className={`p-1.5 rounded-lg disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                           isDark
                             ? 'hover:bg-slate-700 text-slate-400 hover:text-slate-100'
                             : 'hover:bg-slate-200 text-slate-500'

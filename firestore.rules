@@ -85,7 +85,10 @@ service cloud.firestore {
           'phone', 'email', 'website', 'address',
           'taxOffice', 'taxNumber', 'tradeRegistryNo', 'mersisNo',
           'contractorLicenceNo', 'chamberNo', 'iban', 'bankName',
-          'logoBase64', 'stampBase64', 'stampUrl', 'printOptions', 'updatedAt'
+          'logoBase64', 'stampBase64', 'stampUrl', 'printOptions',
+          'basePrices', 'laborReference', 'basePriceExchange',
+          'urbanTransformationSupport', 'constructionMaterialPrices',
+          'updatedAt'
         ])
         && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 100
         && data.legalName is string && data.legalName.size() >= 1 && data.legalName.size() <= 250
@@ -115,6 +118,11 @@ service cloud.firestore {
         && optionalStr(data, 'stampBase64', 800000)
         && optionalStr(data, 'stampUrl', 800000)
         && optionalMap(data, 'printOptions')
+        && optionalMap(data, 'basePrices')
+        && optionalMap(data, 'laborReference')
+        && optionalMap(data, 'basePriceExchange')
+        && optionalMap(data, 'urbanTransformationSupport')
+        && optionalMap(data, 'constructionMaterialPrices')
         && optionalStr(data, 'updatedAt', 50);
     }
 

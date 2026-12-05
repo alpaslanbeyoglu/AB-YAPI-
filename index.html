@@ -112,10 +112,39 @@
         }
       }, 3500);
 
-      // Global asset load error listener (catches 404 on scripts / styles)
+      // In Vite dev mode, proactively unregister any stale Service Worker
+      // that could intercept dev module requests and trigger 404/connection errors.
+      function cleanupDevServiceWorkers() {
+        var isDevHost = window.location.hostname === 'localhost' || window.location.hostname.indexOf('ais-dev-') === 0;
+        if ('serviceWorker' in navigator && (isDevHost || document.querySelector('script[src*="/src/main.tsx"]'))) {
+          navigator.serviceWorker.getRegistrations().then(function(regs) {
+            regs.forEach(function(r) { r.unregister().catch(function() {}); });
+          }).catch(function() {});
+        }
+      }
+      cleanupDevServiceWorkers();
+      document.addEventListener('DOMContentLoaded', cleanupDevServiceWorkers);
+
+      // Global asset load error listener (catches 404/connection reset on scripts & styles)
       window.addEventListener('error', function(e) {
         if (e.target && (e.target.tagName === 'SCRIPT' || e.target.tagName === 'LINK')) {
           var src = e.target.src || e.target.href || '';
+          if (e.target.tagName === 'SCRIPT' && !window.__APP_MOUNTED__) {
+            try {
+              var nowTs = Date.now();
+              var lastRetry = parseInt(sessionStorage.getItem('ab_yapi_script_retry_at') || '0', 10);
+              var retryCount = parseInt(sessionStorage.getItem('ab_yapi_script_retry_count') || '0', 10);
+              if (nowTs - lastRetry > 30000) retryCount = 0;
+              if (retryCount < 2) {
+                sessionStorage.setItem('ab_yapi_script_retry_at', String(nowTs));
+                sessionStorage.setItem('ab_yapi_script_retry_count', String(retryCount + 1));
+                var loadingMsg = document.getElementById('ab-loading-msg');
+                if (loadingMsg) loadingMsg.textContent = 'Sunucuya yeniden bağlanılıyor...';
+                setTimeout(abHardReset, 1200);
+                return;
+              }
+            } catch (err) {}
+          }
           showAppError('Bileşen yüklenemedi (404/Bağlantı): ' + src);
           return;
         }

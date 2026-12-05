@@ -253,10 +253,7 @@ const legacyMobileKey = (params.projectAddress || 'default_project').replace(/[^
     return sanitizeCustomerMessageText(msg);
   };
 
-  const handleSendWhatsApp = () => {
-    const text = encodeURIComponent(generateWhatsAppBroadcast());
-    window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
-  };
+  const whatsappBroadcastUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(generateWhatsAppBroadcast())}`;
 
   const handleCopyWhatsApp = () => {
     navigator.clipboard.writeText(generateWhatsAppBroadcast());
@@ -821,14 +818,15 @@ const legacyMobileKey = (params.projectAddress || 'default_project').replace(/[^
 
               {/* Quick WhatsApp Share Action */}
               <div className="pt-2 border-t border-slate-700 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={handleSendWhatsApp}
+                <a
+                  href={whatsappBroadcastUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white font-extrabold text-xs rounded-xl shadow-xs transition cursor-pointer"
                 >
                   <MessageCircle className="w-4 h-4" />
                   <span>WhatsApp ile Maliklere Gönder</span>
-                </button>
+                </a>
 
                 <button
                   type="button"
@@ -1105,19 +1103,19 @@ const legacyMobileKey = (params.projectAddress || 'default_project').replace(/[^
                             <span>Ara</span>
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const msg = encodeURIComponent(
+                          <a
+                            href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
+                              sanitizeCustomerMessageText(
                                 `Sayın ${flat.name || 'Kat Malikimiz'}, ${params.projectAddress || 'Projemiz'} inşaat ilerleme ve sözleşme süreci hakkında bilgilendirme:`
-                              );
-                              window.open(`https://api.whatsapp.com/send?text=${msg}`, '_blank');
-                            }}
+                              )
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className="flex items-center gap-1 px-2.5 py-1 bg-emerald-50 border border-emerald-300 rounded-lg text-[10px] font-bold text-emerald-800 hover:bg-emerald-100 active:scale-95"
                           >
                             <MessageCircle className="w-3 h-3 text-emerald-600" />
                             <span>WhatsApp</span>
-                          </button>
+                          </a>
                         </div>
                       </div>
                     </div>
@@ -1196,28 +1194,29 @@ const legacyMobileKey = (params.projectAddress || 'default_project').replace(/[^
 
               {/* Share actions */}
               <div className="space-y-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const comp = profile.companyName || 'AB YAPI';
-                    const msg = `🏢 *${comp.toUpperCase()} - KENTSEL DÖNÜŞÜM VE İNŞAAT TEKLİFİ*\n` +
-                      `📍 *Proje:* ${params.projectAddress || 'İstanbul'}\n` +
-                      `📐 *Toplam İnşaat Alanı:* ${Math.round(results.totalArea || 0)} m²\n` +
-                      `🚪 *Daire Sayısı:* ${results.flatCount || 0} Adet ${params.projectModel === 'contractorShare' ? `(${contractorFlatsCount} Müteahhit / ${Math.max(0, (results.flatCount || 0) - contractorFlatsCount)} Malik)` : ''}\n` +
-                      `⏱️ *Taahhüt Süresi:* ${results.finalMonths || 18} Ay\n` +
-                      `📊 *Birim m² Bedeli:* ${formatCurrency(results.grossCostPerSqM)}/m²\n` +
-                      `💰 *Toplam Maliyet Bedeli:* ${formatCurrency(results.grandTotal)}\n` +
-                      `${params.projectModel === 'contractorShare' ? `🤝 *Paylaşım:* %${params.contractorShareRate || 50} Kat Karşılığı\n\n` : ''}` +
-                      `Detaylı mimari projeler, teknik şartname ve resmi sözleşme için ofisimizle iletişime geçebilirsiniz.\n\n` +
-                      `*${profile.authorizedPerson || 'Şirket Yönetimi'}*\n` +
-                      `📞 ${profile.phone || '+90 (212) 585 10 20'}`;
-                    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`, '_blank');
-                  }}
+                <a
+                  href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
+                    sanitizeCustomerMessageText(
+                      `🏢 *${(profile.companyName || 'AB YAPI').toUpperCase()} - KENTSEL DÖNÜŞÜM VE İNŞAAT TEKLİFİ*\n` +
+                        `📍 *Proje:* ${params.projectAddress || 'İstanbul'}\n` +
+                        `📐 *Toplam İnşaat Alanı:* ${Math.round(results.totalArea || 0)} m²\n` +
+                        `🚪 *Daire Sayısı:* ${results.flatCount || 0} Adet ${params.projectModel === 'contractorShare' ? `(${contractorFlatsCount} Müteahhit / ${Math.max(0, (results.flatCount || 0) - contractorFlatsCount)} Malik)` : ''}\n` +
+                        `⏱️ *Taahhüt Süresi:* ${results.finalMonths || 18} Ay\n` +
+                        `📊 *Birim m² Bedeli:* ${formatCurrency(results.grossCostPerSqM)}/m²\n` +
+                        `💰 *Toplam Maliyet Bedeli:* ${formatCurrency(results.grandTotal)}\n` +
+                        `${params.projectModel === 'contractorShare' ? `🤝 *Paylaşım:* %${params.contractorShareRate || 50} Kat Karşılığı\n\n` : ''}` +
+                        `Detaylı mimari projeler, teknik şartname ve resmi sözleşme için ofisimizle iletişime geçebilirsiniz.\n\n` +
+                        `*${profile.authorizedPerson || 'Şirket Yönetimi'}*\n` +
+                        `📞 ${profile.phone || '+90 (212) 585 10 20'}`
+                    )
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="w-full flex items-center justify-center gap-2 py-3 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black text-xs rounded-xl shadow-md transition cursor-pointer"
                 >
                   <MessageCircle className="w-4 h-4" />
                   <span>WhatsApp ile Teklif Gönder</span>
-                </button>
+                </a>
 
                 <button
                   type="button"

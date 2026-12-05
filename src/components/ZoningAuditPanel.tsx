@@ -1,267 +1,217 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ShieldCheck,
   AlertTriangle,
   CheckCircle2,
-  XCircle,
-  FileText,
   ChevronDown,
   ChevronUp,
-  Building2,
-  Ruler,
-  Accessibility,
-  ArrowRight,
-  Sparkles,
   Info,
+  Landmark,
 } from 'lucide-react';
-import { BuildingModelParams, ProjectParams } from '../types';
-import { calculateBuildingMetrics, DEFAULT_BUILDING_PARAMS } from '../utils/buildingModelUtils';
+import { AppTheme, BuildingModelParams, ProjectParams } from '../types';
+import { evaluateZoningAudit } from '../utils/zoningAudit';
 
 interface ZoningAuditPanelProps {
   params: ProjectParams | BuildingModelParams;
-  theme?: 'light' | 'gray' | 'dark';
+  theme?: AppTheme;
+  defaultExpanded?: boolean;
 }
 
 export const ZoningAuditPanel: React.FC<ZoningAuditPanelProps> = ({
   params,
   theme = 'light',
+  defaultExpanded = false,
 }) => {
-  const [isPanelCollapsed, setIsPanelCollapsed] = useState<boolean>(true);
-  const [expandedSection, setExpandedSection] = useState<number | null>(null);
-  const fullModelParams: BuildingModelParams = {
-    ...DEFAULT_BUILDING_PARAMS,
-    ...params,
-  };
-  const metrics = calculateBuildingMetrics(fullModelParams);
+  const [isPanelCollapsed, setIsPanelCollapsed] = useState<boolean>(!defaultExpanded);
+  const [expandedSection, setExpandedSection] = useState<string | null>(null);
 
+  const report = useMemo(() => evaluateZoningAudit(params), [params]);
+
+  const isDark = theme === 'dark';
   const isGray = theme === 'gray';
-  const cardBg = isGray ? 'bg-slate-100 border-slate-300' : 'bg-white border-slate-200';
-  const textTitle = 'text-slate-900';
-  const textMuted = 'text-slate-500';
 
-  const flatsPerFloor = params.flatsPerFloor || 2;
-  const netFlatArea = metrics.flatNetArea;
-  const totalFlats = metrics.totalFlats;
-  const totalFloors = params.floorCount;
-  const totalGrossArea = metrics.totalGrossArea;
+  const cardBg = isDark
+    ? 'bg-slate-900 border-slate-800'
+    : isGray
+    ? 'bg-white border-slate-300'
+    : 'bg-white border-slate-200';
+  const textTitle = isDark ? 'text-slate-100' : 'text-slate-900';
+  const textMuted = isDark ? 'text-slate-400' : 'text-slate-500';
+  const sectionBg = isDark
+    ? 'border-slate-800 bg-slate-950/50 hover:bg-slate-800/60'
+    : 'border-slate-200 bg-slate-50/60 hover:bg-slate-50';
+  const sectionBodyBg = isDark
+    ? 'bg-slate-900 border-slate-800'
+    : 'bg-white border-slate-200';
+  const dividerClass = isDark ? 'border-slate-800' : isGray ? 'border-slate-300' : 'border-slate-200';
+  const focusRingClass = isDark
+    ? 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1 focus-visible:ring-offset-slate-900'
+    : 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1';
 
-  // 1. Daire Tipleri ve m² Sınırları Denetimi
-  let minNetRequired = 55;
-  let flatTypeLabel = '2+1 Standart Daire';
-  if (flatsPerFloor === 1) {
-    minNetRequired = 55;
-    flatTypeLabel = 'Tek Daireli Kat (Geniş Konut)';
-  } else if (flatsPerFloor === 2) {
-    if (params.roomType === '3+1') {
-      minNetRequired = 90;
-      flatTypeLabel = '2 Daireli Kat (3+1 Tip)';
-    } else {
-      minNetRequired = 65;
-      flatTypeLabel = '2 Daireli Kat (2+1 Tip)';
-    }
-  } else if (flatsPerFloor >= 3 && flatsPerFloor <= 4) {
-    if (params.roomType === '1+1') {
-      minNetRequired = 35;
-      flatTypeLabel = '3-4 Daireli Kat (1+1 Tip)';
-    } else {
-      minNetRequired = 60;
-      flatTypeLabel = '3-4 Daireli Kat (2+1 Tip)';
-    }
-  } else if (flatsPerFloor >= 5) {
-    minNetRequired = 28;
-    flatTypeLabel = '5-6 Daireli Kat (1+0 Stüdyo Tip)';
-  }
-
-  const passArea = netFlatArea >= minNetRequired;
-
-  // 2. Sirkülasyon & Merdiven Denetimi
-  const minCorridorWidth = 1.20; // Kat koridoru yangın min
-  const minStairWidth = 1.20;    // Konut merdiven kolu min
-  const maxRiser = 17.5;         // Max rıht cm
-  const minTread = 27.0;         // Min bası cm
-  const passCirculation = true;  // Standart mimari projelendirmede 1.20m merdiven kolu ve %8 rampa kurgulanmaktadır
-
-  // 3. Asansör Denetimi
-  let elevatorStatus = 'Zorunlu Değil';
-  let passElevator = true;
-  let elevatorDetail = '';
-
-  if (totalFloors >= 4) {
-    if (totalFloors >= 10 || totalFlats > 20) {
-      elevatorStatus = 'Çift Asansör Zorunlu (TS EN 81-70 Sedye Uyumlu)';
-      elevatorDetail = 'Bina 10+ kat veya >20 bağımsız bölüm içerdiğinden çift asansör şarttır. En az biri 90 cm kapı genişlikli sedye/engelli asansörü olmalıdır.';
-    } else {
-      elevatorStatus = 'Tek Faal Asansör Zorunlu';
-      elevatorDetail = 'Bina 4 ve üzeri katlı olduğu için en az 1 faal yolcu asansörü zorunludur.';
-    }
-  } else if (totalFloors === 3) {
-    elevatorStatus = 'Asansör Boşluğu Bırakılması Zorunlu';
-    elevatorDetail = '3 katlı binalarda faal olmasa da asansör boşluğu mimari projede ayrılmalıdır.';
-  } else {
-    elevatorStatus = 'İsteğe Bağlı';
-    elevatorDetail = '3 katın altındaki binalarda asansör yasal zorunluluk değildir.';
-  }
-
-  // 4. Bodrum & Sığınak Denetimi
-  const hasBasement = params.basementCount > 0;
-  const isShelterMandatory = totalFlats >= 12 || totalGrossArea >= 1500;
-  let shelterStatus = 'Gerekmiyor';
-  if (isShelterMandatory) {
-    shelterStatus = 'Sığınak Yönetmeliği Gereği Zorunlu (NBC Filtre & Havalandırma)';
-  }
-
-  // 5. Dubleks / Çatı Denetimi
-  const isDuplex = params.roofType === 'duplex';
-  const isMansard = params.roofType === 'mansard';
-  let roofCompliance = 'Standart Kırma / Teras Çatı';
-  if (isDuplex) {
-    roofCompliance = 'Çatı Dubleksi (Net İç Merdiven Min 0.90m - 1.00m, Yükseklik Min 2.60m / Min 1.50m Düşük Tavan)';
-  } else if (isMansard) {
-    roofCompliance = 'Mansart Çatı (İstanbul İmar Eğim ve Mahya Sınırlarına Tabi)';
-  }
-
-  // Toplam Uyum Skoru
-  let score = 100;
-  if (!passArea) score -= 20;
-
-  const sections = [
-    {
-      id: 1,
-      title: '1. Kat Başına Daire Tipleri ve Asgari Metrekare Sınırları',
-      status: passArea ? 'PASS' : 'WARN',
-      summary: `Kat Başına ${flatsPerFloor} Daire | Mevcut Net: ~${netFlatArea} m² (Gereken Min: ${minNetRequired} m²)`,
-      content: [
-        { label: 'Kategori / Tip', val: flatTypeLabel },
-        { label: 'Mevcut Daire Net Alanı', val: `~${netFlatArea} m²` },
-        { label: 'Yasal Asgari Net Alan', val: `Min ${minNetRequired} m²` },
-        { label: 'Zorunlu İç Hacimler', val: 'En az 1 Yaşam Alanı, Mutfak / Niş Mutfak ve Banyo / WC (Planlı Alanlar İmar Yön. Madde 29)' },
-        {
-          label: 'Mevzuat Notu',
-          val: passArea
-            ? 'Daire net alanı İstanbul İmar Yönetmeliği asgari standartlarını eksiksiz karşılamaktadır.'
-            : 'UYARI: Daire net alanı yasal sınırın altındadır. Kat başına daire sayısı veya taban alanı revize edilmelidir.',
-        },
-      ],
-    },
-    {
-      id: 2,
-      title: '2. Sirkülasyon, Koridorlar ve Yangın Merdivenleri',
-      status: 'PASS',
-      summary: 'Giriş Engelli Rampası Max %8 | Kat Koridoru Min 1.20m | Merdiven Kolu Min 1.20m',
-      content: [
-        { label: 'Bina Ana Giriş Rampası', val: 'TSE 9111 Uyumlu, Maksimum %8 Eğimli Engelli Rampası' },
-        { label: 'Daire İçi Koridorlar', val: 'Net genişlik en az 1.00 m' },
-        { label: 'Ortak Kat Koridorları', val: 'Binaların Yangından Korunması Hakkında Yön. gereği min 1.20 m - 1.50 m' },
-        { label: 'Merdiven Kolu Genişliği', val: 'Konutlarda net en az 1.20 m' },
-        { label: 'Merdiven Geometrisi', val: 'Basamak rıhtı maks. 17.5 cm, basamak basısı min. 27 cm' },
-      ],
-    },
-    {
-      id: 3,
-      title: '3. Asansör ve Engelli Erişimi Kriterleri',
-      status: 'PASS',
-      summary: `${elevatorStatus}`,
-      content: [
-        { label: 'Asansör Durumu', val: elevatorStatus },
-        { label: 'Kriter Açıklaması', val: elevatorDetail },
-        { label: 'Engelli Standartları', val: 'Kabin net kapı geçişi min. 90 cm (TS EN 81-70 Standartı)' },
-        { label: 'Yüksek Kat Şartı', val: '10 kat veya 20 bağımsız bölüm üzerindeki binalarda en az biri sedye uyumlu çift asansör tesis edilir.' },
-      ],
-    },
-    {
-      id: 4,
-      title: '4. Bodrum Katlar, İskan ve Sığınak Yapısı',
-      status: 'PASS',
-      summary: `Bodrum: ${params.basementCount} Kat | Sığınak: ${shelterStatus}`,
-      content: [
-        { label: 'Bodrum İskan Durumu', val: 'Tamamen gömülü bodrumlarda konut yapılamaz. Doğrudan ışık ve havalandırma alan bodrumlar iskan alabilir.' },
-        { label: 'Gömülü Bodrum Kullanımı', val: (params as any).basementPurpose === 'commercial_shop' ? 'Ticari İşyeri / Dükkan, otopark, sığınak, su deposu, tesisat odaları ve ortak alanlar.' : 'Otopark, sığınak, su deposu, trafo, tesisat odaları ve ortak depolama alanları.' },
-        { label: 'Sığınak Yönetmeliği', val: isShelterMandatory ? 'ZORUNLU: Radyasyon/basınca dayanıklı betonarme duvar, havacı/filtrasyon sistemi, acil çıkış bacası ve WC/lavabo.' : 'İsteğe Bağlı / Metrekare Sınırı Altında.' },
-        { label: 'Su ve Isı Yalıtımı', val: 'Perde beton üzerine membran su yalıtımı ve koruyucu drenaj levhası uygulaması şarttır.' },
-      ],
-    },
-    {
-      id: 5,
-      title: '5. Dubleks ve Çatı Katı (Mansard) Detayları',
-      status: 'PASS',
-      summary: roofCompliance,
-      content: [
-        { label: 'Çatı Tipi', val: params.roofType === 'duplex' ? 'Çatı Dubleksi' : params.roofType === 'mansard' ? 'Mansart Çatı' : 'Teras / Kırma Çatı' },
-        { label: 'İç Merdiven Genişliği', val: 'Dubleks iç merdiven net kol genişliği min. 0.90 m - 1.00 m' },
-        { label: 'Tavan Yükseklik Sınırı', val: 'Çatı arası kullanımlarda odaların ana kullanım alanında net yükseklik min. 2.60 m; en alçak tavan noktası min. 1.50 m - 1.80 m.' },
-        { label: 'Aydınlatma / Cam Alanı', val: 'Pencereler oda taban alanının en az %10\'u kadar doğal ışık ve havalandırma sağlamalıdır.' },
-      ],
-    },
-  ];
+  const { istanbulContext } = report;
 
   return (
-    <div className={`border rounded-3xl p-5 sm:p-6 shadow-xs ${cardBg} ${isPanelCollapsed ? '' : 'space-y-5'}`}>
-      {/* Header (Clickable to expand/collapse whole panel) */}
+    <div className={`border rounded-2xl p-4 sm:p-5 ${cardBg} ${isPanelCollapsed ? '' : 'space-y-4'}`}>
+      {/* Başlık (Paneli açıp kapatır) */}
       <button
         type="button"
-        onClick={() => setIsPanelCollapsed(!isPanelCollapsed)}
-        className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left cursor-pointer group"
+        aria-expanded={!isPanelCollapsed}
+        onClick={() => setIsPanelCollapsed((prev) => !prev)}
+        className={`w-full min-h-11 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left cursor-pointer group rounded-xl ${focusRingClass}`}
       >
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-600 group-hover:bg-indigo-100 transition-colors">
-            <ShieldCheck className="w-6 h-6" />
+        <div className="flex items-start sm:items-center gap-3 min-w-0">
+          <div
+            className={`p-2.5 rounded-xl border shrink-0 transition-colors ${
+              isDark
+                ? 'bg-indigo-500/15 border-indigo-500/30 text-indigo-300 group-hover:bg-indigo-500/20'
+                : 'bg-indigo-50 border-indigo-200 text-indigo-600 group-hover:bg-indigo-100'
+            }`}
+          >
+            <ShieldCheck className="w-5 h-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className={`text-base font-bold ${textTitle}`}>
-                ⚖️ İmar & Yapı Mevzuatı Otomatik Uyum Denetimi
-              </h3>
-              <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800">
-                Resmi Standartlar
-              </span>
-            </div>
-            <p className={`text-xs mt-0.5 ${textMuted}`}>
-              Planlı Alanlar İmar Yönetmeliği, İstanbul İmar Yönetmeliği, Yangın ve Sığınak Standartları
+          <div className="min-w-0">
+            <h3 className={`text-sm sm:text-base font-bold leading-snug ${textTitle}`}>
+              İmar ve Yapı Mevzuatı Otomatik Uyum Denetimi
+            </h3>
+            <p className={`text-xs mt-0.5 leading-relaxed ${textMuted}`}>
+              Planlı Alanlar & İstanbul İmar Yönetmeliği, Fatih I-43 Plan Notu, Yangın, Sığınak ve 2025/2026 Güncel Kararları
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 self-end sm:self-auto">
-          <div className="text-right">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block">Uyum Skoru</span>
-            <span className={`text-xl font-black font-mono ${score >= 90 ? 'text-emerald-600' : 'text-amber-600'}`}>
-              %{score}
+        <div className="flex items-center gap-3 self-end sm:self-auto shrink-0">
+          <div className="text-right tabular-nums">
+            <span className={`text-[11px] uppercase font-semibold block ${textMuted}`}>
+              Uyum Skoru
+            </span>
+            <span
+              className={`text-lg font-black font-mono ${
+                report.score >= 90
+                  ? isDark
+                    ? 'text-emerald-400'
+                    : 'text-emerald-600'
+                  : report.score >= 70
+                  ? isDark
+                    ? 'text-amber-400'
+                    : 'text-amber-600'
+                  : isDark
+                  ? 'text-rose-400'
+                  : 'text-rose-600'
+              }`}
+            >
+              %{report.score}
             </span>
           </div>
-          <div className="p-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 group-hover:bg-slate-200 transition-colors">
-            {isPanelCollapsed ? <ChevronDown className="w-5 h-5" /> : <ChevronUp className="w-5 h-5" />}
+          <div
+            className={`min-h-9 min-w-9 flex items-center justify-center rounded-xl border transition-colors ${
+              isDark
+                ? 'bg-slate-800 border-slate-700 text-slate-300 group-hover:bg-slate-700'
+                : 'bg-slate-100 border-slate-200 text-slate-600 group-hover:bg-slate-200'
+            }`}
+          >
+            {isPanelCollapsed ? (
+              <ChevronDown className="w-4 h-4" />
+            ) : (
+              <ChevronUp className="w-4 h-4" />
+            )}
           </div>
         </div>
       </button>
 
-      {/* Collapsible Body */}
+      {/* Genişletilmiş İçerik */}
       {!isPanelCollapsed && (
-        <div className="space-y-5 pt-3 border-t border-slate-200 animate-fade-in">
-          {/* Accordion List */}
-          <div className="space-y-3">
-            {sections.map((sec) => {
+        <div className={`space-y-4 pt-3 border-t ${dividerClass}`}>
+          {/* Aktif İstanbul / Özel Bölge Özet Şeridi */}
+          {(istanbulContext.isFatihDistrict ||
+            istanbulContext.isBosphorusZone ||
+            istanbulContext.hasIndependentAttic ||
+            istanbulContext.isNarrowParcel) && (
+            <div
+              className={`p-3 rounded-xl border text-xs flex items-start gap-2.5 ${
+                istanbulContext.isEminonuExcludedZone ||
+                istanbulContext.isBosphorusZone ||
+                istanbulContext.hasIndependentAttic
+                  ? isDark
+                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                    : 'bg-amber-50 border-amber-200 text-amber-950'
+                  : isDark
+                  ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-200'
+                  : 'bg-indigo-50/70 border-indigo-200 text-indigo-950'
+              }`}
+            >
+              <Landmark className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="space-y-1 leading-relaxed">
+                <strong className="block font-bold">Aktif İstanbul Mevzuat Bağlamı</strong>
+                <p>
+                  {[
+                    istanbulContext.isEminonuExcludedZone
+                      ? 'Eski Eminönü / 1.–2. Derece Koruma bandı (I-43 kapsam dışı riski)'
+                      : istanbulContext.isFatihDistrict
+                      ? 'Fatih 3. Derece Koruma Bölgesi (I-43 müktesep hak plan notu aktif)'
+                      : null,
+                    istanbulContext.isBosphorusZone
+                      ? '2960 sayılı Boğaziçi Kanunu koruma bölgesi kısıtı'
+                      : null,
+                    istanbulContext.hasIndependentAttic
+                      ? 'Çatı katı bağımsız daire seçili (İBB 2025 notu Şubat 2026 yargı kararıyla iptal edildi)'
+                      : null,
+                    istanbulContext.isNarrowParcel
+                      ? '500 m² altı dar parsel (%25 ruhsat otopark harcı ve kuyu temel/iksa kontrolü)'
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Özet Metrik Satırı */}
+          <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums ${textMuted}`}>
+            <span>
+              Uyumlu: <strong className={isDark ? 'text-emerald-400' : 'text-emerald-700'}>{report.passCount}</strong>
+            </span>
+            <span>
+              Kontrol / Uyarı:{' '}
+              <strong className={report.warnCount > 0 ? (isDark ? 'text-amber-400' : 'text-amber-700') : textTitle}>
+                {report.warnCount}
+              </strong>
+            </span>
+            {report.infoCount > 0 && (
+              <span>
+                Referans: <strong className={textTitle}>{report.infoCount}</strong>
+              </span>
+            )}
+          </div>
+
+          {/* Denetim Maddeleri */}
+          <div className="space-y-2.5">
+            {report.sections.map((sec) => {
               const isOpen = expandedSection === sec.id;
               return (
                 <div
                   key={sec.id}
-                  className="border border-slate-200 rounded-2xl overflow-hidden transition-all bg-slate-50/50 hover:bg-slate-50"
+                  className={`border rounded-xl overflow-hidden transition-colors ${sectionBg}`}
                 >
                   <button
                     type="button"
+                    aria-expanded={isOpen}
                     onClick={() => setExpandedSection(isOpen ? null : sec.id)}
-                    className="w-full p-4 flex items-center justify-between gap-3 text-left cursor-pointer"
+                    className={`w-full min-h-12 p-3.5 flex items-center justify-between gap-3 text-left cursor-pointer ${focusRingClass}`}
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
                       {sec.status === 'PASS' ? (
-                        <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                      ) : sec.status === 'WARN' ? (
+                        <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
                       ) : (
-                        <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0" />
+                        <Info className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
                       )}
-                      <div>
-                        <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                          {sec.title}
+                      <div className="min-w-0">
+                        <h4 className={`text-xs sm:text-sm font-bold leading-snug ${textTitle}`}>
+                          {sec.number}. {sec.title}
                         </h4>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
+                        <p className={`text-xs mt-0.5 leading-snug ${textMuted}`}>
                           {sec.summary}
                         </p>
                       </div>
@@ -269,30 +219,51 @@ export const ZoningAuditPanel: React.FC<ZoningAuditPanelProps> = ({
 
                     <div className="flex items-center gap-2 shrink-0">
                       <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${
                           sec.status === 'PASS'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-amber-100 text-amber-800'
+                            ? isDark
+                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                              : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : sec.status === 'WARN'
+                            ? isDark
+                              ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                            : isDark
+                            ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30'
+                            : 'bg-indigo-50 text-indigo-800 border-indigo-200'
                         }`}
                       >
-                        {sec.status === 'PASS' ? 'UYUMLU' : 'İNCELEME GEREKİR'}
+                        {sec.badgeLabel}
                       </span>
                       {isOpen ? (
-                        <ChevronUp className="w-4 h-4 text-slate-400" />
+                        <ChevronUp className={`w-4 h-4 ${textMuted}`} />
                       ) : (
-                        <ChevronDown className="w-4 h-4 text-slate-400" />
+                        <ChevronDown className={`w-4 h-4 ${textMuted}`} />
                       )}
                     </div>
                   </button>
 
                   {isOpen && (
-                    <div className="p-4 bg-white border-t border-slate-200 space-y-2.5 animate-fade-in text-xs">
+                    <div className={`p-3.5 border-t space-y-2 text-xs ${sectionBodyBg}`}>
                       {sec.content.map((item, idx) => (
-                        <div key={idx} className="flex flex-col sm:flex-row sm:items-start justify-between gap-1 py-1.5 border-b border-slate-100 last:border-none">
-                          <span className="font-semibold text-slate-700 sm:w-1/3 shrink-0">
+                        <div
+                          key={idx}
+                          className={`flex flex-col sm:flex-row sm:items-start justify-between gap-1 py-1.5 border-b last:border-none ${
+                            isDark ? 'border-slate-800' : 'border-slate-100'
+                          }`}
+                        >
+                          <span
+                            className={`font-semibold sm:w-1/3 shrink-0 ${
+                              isDark ? 'text-slate-200' : 'text-slate-700'
+                            }`}
+                          >
                             {item.label}:
                           </span>
-                          <span className="text-slate-600 sm:w-2/3">
+                          <span
+                            className={`sm:w-2/3 leading-relaxed ${
+                              isDark ? 'text-slate-300' : 'text-slate-600'
+                            }`}
+                          >
                             {item.val}
                           </span>
                         </div>
@@ -304,11 +275,17 @@ export const ZoningAuditPanel: React.FC<ZoningAuditPanelProps> = ({
             })}
           </div>
 
-          {/* Footer Info Box */}
-          <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-100 flex items-start gap-3 text-xs text-indigo-900">
-            <Info className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
-            <p className="leading-relaxed">
-              <strong>Mimari Not:</strong> Bu denetim raporu; İstanbul Büyükşehir Belediyesi (İBB) İmar Yönetmeliği, TS 9111 (Engelliler İçin Erişilebilirlik) ve Binaların Yangından Korunması Hakkında Yönetmelik hükümlerine tam uyumlu parametrik algoritmalarla hesaplanmıştır.
+          {/* Mevzuat Notu */}
+          <div
+            className={`p-3 rounded-xl border flex items-start gap-2.5 text-xs leading-relaxed ${
+              isDark
+                ? 'bg-slate-800/80 border-slate-700 text-slate-300'
+                : 'bg-slate-50 border-slate-200 text-slate-700'
+            }`}
+          >
+            <Info className={`w-4 h-4 shrink-0 mt-0.5 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+            <p>
+              <strong>Mimari & Hukuki Not:</strong> Bu ön denetim; Planlı Alanlar ve İstanbul İmar Yönetmeliği, Fatih I-43 plan notu, TS 9111, TS EN 81-70, Sığınak ve Yangın Yönetmeliği esaslarına göre hesaplanır. Kesin ruhsat öncesi ilgili ilçe belediyesinden güncel 1/1000 imar durumu (çap) ve plan notu teyidi alınmalıdır.
             </p>
           </div>
         </div>

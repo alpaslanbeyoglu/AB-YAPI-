@@ -114,23 +114,26 @@ export const PreOfferModularWorkbench: React.FC<PreOfferModularWorkbenchProps> =
 
   // Image Drag & Drop
   const [dragActive, setDragActive] = useState(false);
+  const [mediaUploadError, setMediaUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const processFiles = (files: FileList) => {
+    setMediaUploadError(null);
     if (uploadedImages.length >= 6) {
-      alert('En fazla 6 adet görsel veya resmi evrak ekleyebilirsiniz.');
+      setMediaUploadError('En fazla 6 adet görsel veya resmi evrak ekleyebilirsiniz.');
       return;
     }
     const remainingSlots = 6 - uploadedImages.length;
     const filesToProcess = Array.from(files).slice(0, remainingSlots);
+    const errors: string[] = [];
 
     filesToProcess.forEach((file) => {
       if (!file.type.startsWith('image/')) {
-        alert(`"${file.name}" desteklenen bir görsel formatı değil.`);
+        errors.push(`"${file.name}" desteklenen bir görsel formatı değil.`);
         return;
       }
       if (file.size > 4 * 1024 * 1024) {
-        alert(`"${file.name}" boyutu 4MB limitini aşıyor.`);
+        errors.push(`"${file.name}" boyutu 4 MB sınırını aşıyor.`);
         return;
       }
 
@@ -152,6 +155,10 @@ export const PreOfferModularWorkbench: React.FC<PreOfferModularWorkbenchProps> =
       };
       reader.readAsDataURL(file);
     });
+
+    if (errors.length > 0) {
+      setMediaUploadError(errors.join(' '));
+    }
   };
 
   const dualData = computeDualOffer(params);
@@ -1079,6 +1086,26 @@ export const PreOfferModularWorkbench: React.FC<PreOfferModularWorkbenchProps> =
 
           {openModules.m7_media && (
             <div className="space-y-3 pt-1 animate-in fade-in duration-150">
+              {mediaUploadError && (
+                <div
+                  role="alert"
+                  className="flex items-start justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                    <span>{mediaUploadError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMediaUploadError(null)}
+                    className="p-0.5 text-rose-500 hover:text-rose-700 cursor-pointer"
+                    aria-label="Hata mesajını kapat"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               {uploadedImages.length < 6 ? (
                 <div
                   onClick={() => fileInputRef.current?.click()}
@@ -1089,7 +1116,10 @@ export const PreOfferModularWorkbench: React.FC<PreOfferModularWorkbenchProps> =
                     type="file"
                     multiple
                     accept="image/*"
-                    onChange={(e) => e.target.files && processFiles(e.target.files)}
+                    onChange={(e) => {
+                      if (e.target.files) processFiles(e.target.files);
+                      e.target.value = '';
+                    }}
                     className="hidden"
                   />
                   <Upload className="w-5 h-5 text-teal-600" />

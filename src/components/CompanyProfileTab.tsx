@@ -19,28 +19,18 @@ import {
   Stamp,
   Award,
   ShieldCheck,
-  Briefcase,
   Plus,
   AlertCircle,
   AlertTriangle,
   HardHat,
   ArrowRight,
-  Instagram,
-  Facebook,
-  Linkedin,
-  Youtube,
-  Twitter,
-  Share2,
-  MessageSquare,
-  Send,
-  Smartphone,
   Settings2,
   Search,
   Archive,
-  Zap,
   ChevronRight,
   FolderOpen,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
 import {
@@ -49,11 +39,24 @@ import {
   SavedProjectData,
   ProjectParams,
   CalculationResult,
-  ProposalStatus,
   AppTheme,
 } from '../types';
 import { FIRESTORE_MEDIA_CHAR_LIMIT } from '../utils/syncKeys';
+import {
+  ProjectFilterStatus,
+  resolveProjectStatus,
+  getProjectStatusBucket,
+  matchesProjectStatusFilter,
+  getProjectStatusMeta,
+  getProjectModelLabel,
+  getProjectFlatCount,
+  getProjectTimestamp,
+  formatProjectDate,
+  formatCompactCurrency,
+  aggregatePortfolioMetrics,
+} from '../utils/projectStatus';
 import { LiveMarketPricesBar } from './LiveMarketPricesBar';
+import { ConfirmModal } from './ConfirmModal';
 import { evaluateWorkbenchProject, WorkbenchIssue } from './ProjectWorkbench/WorkbenchLiveSummary';
 
 export interface CompanyProfileTabProps {
@@ -73,8 +76,11 @@ export interface CompanyProfileTabProps {
 }
 
 type DashboardView = 'overview' | 'profile';
-type ProjectFilterStatus = 'all' | 'active_site' | 'presented' | 'draft' | 'archived';
 type ProjectSortKey = 'newest' | 'area' | 'budget' | 'name';
+
+type ProfileConfirmAction =
+  | { type: 'reset' }
+  | { type: 'delete_profile'; companyName: string };
 
 const AUTHORIZED_TITLE_PRESETS = [
   'Yönetim Kurulu Başkanı',
@@ -94,59 +100,6 @@ const SECOND_TITLE_PRESETS = [
   'Sözleşmeler Yöneticisi'
 ];
 
-const resolveProjectStatus = (proj: SavedProjectData): ProposalStatus => {
-  const status = proj.params?.proposalStatus;
-  if (status === 'archived') return 'archived';
-  if (status === 'active_site') return 'active_site';
-  if (status === 'contracted') return 'contracted';
-  if (status === 'accepted') return 'accepted';
-  if (status === 'rejected') return 'rejected';
-  if (status === 'presented') return 'presented';
-  if (status === 'in_review') return 'in_review';
-  if (proj.params?.isOfferAccepted) return 'active_site';
-  return 'draft';
-};
-
-const getStatusMeta = (status: ProposalStatus): { label: string; textClass: string } => {
-  switch (status) {
-    case 'active_site':
-      return { label: 'Aktif Şantiye', textClass: 'text-emerald-700 font-semibold' };
-    case 'contracted':
-      return { label: 'Sözleşmeli', textClass: 'text-indigo-700 font-semibold' };
-    case 'accepted':
-      return { label: 'Kabul Edildi', textClass: 'text-emerald-700 font-medium' };
-    case 'rejected':
-      return { label: 'Reddedildi', textClass: 'text-rose-700 font-medium' };
-    case 'presented':
-      return { label: 'Teklif Sunuldu', textClass: 'text-amber-700 font-semibold' };
-    case 'in_review':
-      return { label: 'İncelemede', textClass: 'text-violet-700 font-medium' };
-    case 'archived':
-      return { label: 'Arşiv', textClass: 'text-slate-500 font-medium' };
-    default:
-      return { label: 'Taslak', textClass: 'text-slate-600 font-medium' };
-  }
-};
-
-const getProjectModelLabel = (model?: string): string => {
-  if (model === 'contractorShare') return 'Kat Karşılığı';
-  if (model === 'urbanTransformation') return 'Kentsel Dönüşüm';
-  if (model === 'turnkey') return 'Anahtar Teslim';
-  return 'Müteahhitlik';
-};
-
-const formatCompactCurrency = (amount: number): string => {
-  if (!amount || !Number.isFinite(amount)) return '0 ₺';
-  return `${Math.round(amount).toLocaleString('tr-TR')} ₺`;
-};
-
-const formatShortDate = (iso?: string): string => {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' });
-};
-
 export const mapIssueToTarget = (
   issue: WorkbenchIssue
 ): { tab: string; setupStep?: number; focusFieldId?: string } => {
@@ -162,12 +115,10 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
   theme = 'light',
   historyList = [],
   onNavigateToNewWorkOrder,
-  onOpenQuickProposal,
   onContinueActiveProject,
   onNavigateToArchive,
   onNavigateToPortfolio,
   onSelectProject,
-  onDeleteProject,
   params,
   results,
 }) => {
@@ -175,8 +126,6 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
     profile,
     profiles,
     updateProfile,
-    updatePrintOptions,
-    togglePrintOption,
     setLogo,
     removeLogo,
     setStamp,
@@ -189,17 +138,27 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
     cloudSyncWarning,
     clearCloudSyncWarning,
   } = useCompanyProfile();
-  
+
+  const normalizedTheme: AppTheme = theme === 'dark' || theme === 'gray' ? theme : 'light';
+  const isDark = normalizedTheme === 'dark';
+  const isGray = normalizedTheme === 'gray';
+
   const [formData, setFormData] = useState<CompanyProfile>(profile);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [mediaWarning, setMediaWarning] = useState<string | null>(null);
-  
+  const [profileFeedback, setProfileFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<ProfileConfirmAction | null>(null);
+
   // Multi-profile state
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newCompanyName, setNewCompanyName] = useState('');
   const [newCompanyLegalName, setNewCompanyLegalName] = useState('');
   const [newAuthorizedPerson, setNewAuthorizedPerson] = useState('');
+  const [createModalError, setCreateModalError] = useState<string | null>(null);
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const stampInputRef = useRef<HTMLInputElement>(null);
@@ -208,6 +167,25 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
   useEffect(() => {
     setFormData(profile);
   }, [profile]);
+
+  useEffect(() => {
+    if (!showCreateModal) return;
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowCreateModal(false);
+        setCreateModalError(null);
+      }
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [showCreateModal]);
+
+  const showTransientFeedback = (type: 'success' | 'error', message: string) => {
+    setProfileFeedback({ type, message });
+    window.setTimeout(() => {
+      setProfileFeedback((prev) => (prev?.message === message ? null : prev));
+    }, 4500);
+  };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
@@ -259,11 +237,12 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
       companyName: trimmedCompanyName,
     });
     setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 3000);
+    window.setTimeout(() => setSaveSuccess(false), 3000);
   };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (file) {
       if (file.size > 2 * 1024 * 1024) {
         setMediaWarning('Logo boyutu 2 MB altında olmalıdır.');
@@ -288,6 +267,7 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
 
   const handleStampUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (file) {
       if (file.size > 2 * 1024 * 1024) {
         setMediaWarning('Kaşe görseli 2 MB altında olmalıdır.');
@@ -322,16 +302,21 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
 
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (file) {
       const reader = new FileReader();
       reader.onload = (event) => {
         try {
           const parsed = JSON.parse(event.target?.result as string);
+          if (!parsed || typeof parsed !== 'object' || (!parsed.companyName && !parsed.legalName)) {
+            showTransientFeedback('error', 'Geçersiz profil dosyası: firma adı veya ticari unvan bulunamadı.');
+            return;
+          }
           importProfile(parsed);
           setFormData(parsed);
-          alert('Firma profili başarıyla içe aktarıldı.');
-        } catch (err) {
-          alert('Geçersiz profil dosyası formatı!');
+          showTransientFeedback('success', 'Firma profili başarıyla içe aktarıldı.');
+        } catch {
+          showTransientFeedback('error', 'Geçersiz profil dosyası formatı. Lütfen geçerli bir JSON dosyası seçin.');
         }
       };
       reader.readAsText(file);
@@ -340,23 +325,24 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
 
   const handleCreateNewProfileSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCompanyName.trim()) {
-      alert("Lütfen kısa firma adını giriniz.");
+    const trimmedName = newCompanyName.trim();
+    if (!trimmedName) {
+      setCreateModalError('Lütfen kısa firma adını giriniz.');
       return;
     }
 
     const nameExists = profiles.some(
-      (p) => p.companyName.trim().toLowerCase() === newCompanyName.trim().toLowerCase()
+      (p) => p.companyName.trim().toLowerCase() === trimmedName.toLowerCase()
     );
     if (nameExists) {
-      alert(`"${newCompanyName.trim()}" isminde bir firma zaten kayıtlı! Lütfen başka bir isim giriniz.`);
+      setCreateModalError(`"${trimmedName}" isminde bir firma zaten kayıtlı. Lütfen farklı bir isim giriniz.`);
       return;
     }
 
     const templateProfile: CompanyProfile = {
       ...profile,
-      companyName: newCompanyName.trim(),
-      legalName: newCompanyLegalName.trim() || `${newCompanyName.trim()} MÜTEAHHİTLİK VE DÖNÜŞÜM HİZMETLERİ LTD. ŞTİ.`,
+      companyName: trimmedName,
+      legalName: newCompanyLegalName.trim() || `${trimmedName} MÜTEAHHİTLİK VE DÖNÜŞÜM HİZMETLERİ LTD. ŞTİ.`,
       authorizedPerson: newAuthorizedPerson.trim() || 'Yeni Yetkili Kişi',
       website: '',
       logoBase64: '',
@@ -364,11 +350,24 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
     };
 
     createNewProfile(templateProfile);
-
+    setCreateModalError(null);
     setNewCompanyName('');
     setNewCompanyLegalName('');
     setNewAuthorizedPerson('');
     setShowCreateModal(false);
+    showTransientFeedback('success', `"${trimmedName}" firma profili oluşturuldu ve aktif edildi.`);
+  };
+
+  const handleConfirmAction = () => {
+    if (!confirmAction) return;
+    if (confirmAction.type === 'reset') {
+      resetToDefault();
+      showTransientFeedback('success', 'Firma bilgileri varsayılan ayarlara döndürüldü.');
+    } else if (confirmAction.type === 'delete_profile') {
+      deleteProfile(confirmAction.companyName);
+      showTransientFeedback('success', `"${confirmAction.companyName}" firma profili silindi.`);
+    }
+    setConfirmAction(null);
   };
 
   // Dashboard view & project list controls
@@ -383,58 +382,20 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
     [historyList]
   );
 
-  // Real company-wide KPI aggregation from historyList
-  const companyMetrics = useMemo(() => {
-    let activeSites = 0;
-    let acceptedCount = 0;
-    let presentedCount = 0;
-    let draftCount = 0;
-    let archivedCount = 0;
-    let totalPortfolioArea = 0;
-    let activePortfolioBudget = 0;
-
-    for (const proj of safeHistory) {
-      const status = resolveProjectStatus(proj);
-      const area = Number(proj.results?.totalArea || 0);
-      const budget = Number(proj.results?.grandTotal || 0);
-
-      if (status === 'active_site') activeSites += 1;
-      else if (status === 'accepted') acceptedCount += 1;
-      else if (status === 'presented') presentedCount += 1;
-      else if (status === 'archived') archivedCount += 1;
-      else draftCount += 1;
-
-      if (status !== 'archived') {
-        totalPortfolioArea += area;
-        activePortfolioBudget += budget;
-      }
-    }
-
-    return {
-      totalProjects: safeHistory.length,
-      activeAndAccepted: activeSites + acceptedCount,
-      activeSites,
-      acceptedCount,
-      presentedCount,
-      draftCount,
-      archivedCount,
-      totalPortfolioArea,
-      activePortfolioBudget,
-    };
-  }, [safeHistory]);
+  // Unified company-wide KPI aggregation from historyList
+  const companyMetrics = useMemo(
+    () => aggregatePortfolioMetrics(safeHistory),
+    [safeHistory]
+  );
 
   // Real filtered & sorted project list
   const filteredProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
     const filtered = safeHistory.filter((proj) => {
-      const status = resolveProjectStatus(proj);
-      if (statusFilter === 'active_site' && status !== 'active_site' && status !== 'accepted') {
+      if (!matchesProjectStatusFilter(proj, statusFilter)) {
         return false;
       }
-      if (statusFilter === 'presented' && status !== 'presented') return false;
-      if (statusFilter === 'draft' && status !== 'draft') return false;
-      if (statusFilter === 'archived' && status !== 'archived') return false;
 
       if (!q) return true;
       const name = (proj.params?.projectName || '').toLowerCase();
@@ -455,9 +416,7 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
         const nameB = (b.params?.projectName || b.projectAddress || '').toLocaleLowerCase('tr-TR');
         return nameA.localeCompare(nameB, 'tr-TR');
       }
-      const dateA = new Date(a.updatedAt || a.savedAt || 0).getTime();
-      const dateB = new Date(b.updatedAt || b.savedAt || 0).getTime();
-      return dateB - dateA;
+      return getProjectTimestamp(b) - getProjectTimestamp(a);
     });
   }, [safeHistory, searchQuery, statusFilter, sortKey]);
 
@@ -483,21 +442,18 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
     [activeEvaluation]
   );
 
-  // Pending proposals for right-side Work Tracking panel (real data from historyList)
+  // Pending proposals for right-side Work Tracking panel (matches presented + draft KPI count)
   const pendingProposalProjects = useMemo(() => {
     return safeHistory
       .filter((proj) => {
-        const st = resolveProjectStatus(proj);
-        return st === 'presented' || st === 'draft';
+        const bucket = getProjectStatusBucket(resolveProjectStatus(proj));
+        return bucket === 'presented' || bucket === 'draft';
       })
       .sort((a, b) => {
-        const stA = resolveProjectStatus(a) === 'presented' ? 0 : 1;
-        const stB = resolveProjectStatus(b) === 'presented' ? 0 : 1;
-        if (stA !== stB) return stA - stB;
-        return (
-          new Date(b.updatedAt || b.savedAt || 0).getTime() -
-          new Date(a.updatedAt || a.savedAt || 0).getTime()
-        );
+        const bucketA = getProjectStatusBucket(resolveProjectStatus(a)) === 'presented' ? 0 : 1;
+        const bucketB = getProjectStatusBucket(resolveProjectStatus(b)) === 'presented' ? 0 : 1;
+        if (bucketA !== bucketB) return bucketA - bucketB;
+        return getProjectTimestamp(b) - getProjectTimestamp(a);
       })
       .slice(0, 4);
   }, [safeHistory]);
@@ -517,6 +473,14 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
     return words.slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'AB';
   }, [profile.companyName]);
 
+  const activeSitesBreakdown = useMemo(() => {
+    const parts: string[] = [];
+    if (companyMetrics.activeSites > 0) parts.push(`${companyMetrics.activeSites} sahada`);
+    if (companyMetrics.contractedCount > 0) parts.push(`${companyMetrics.contractedCount} sözleşmeli`);
+    if (companyMetrics.acceptedCount > 0) parts.push(`${companyMetrics.acceptedCount} onaylı`);
+    return parts.length > 0 ? parts.join(' · ') : 'Onaylanmış ve devam eden';
+  }, [companyMetrics]);
+
   const filterButtons: { id: ProjectFilterStatus; label: string; count: number }[] = [
     { id: 'all', label: 'Tümü', count: companyMetrics.totalProjects },
     { id: 'active_site', label: 'Aktif Şantiye', count: companyMetrics.activeAndAccepted },
@@ -525,31 +489,61 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
     { id: 'archived', label: 'Arşiv', count: companyMetrics.archivedCount },
   ];
 
+  // Theme tokens
+  const surfaceCard = isDark
+    ? 'bg-slate-900 border-slate-800'
+    : isGray
+    ? 'bg-white border-slate-300'
+    : 'bg-white border-slate-200';
+  const borderHairline = isDark
+    ? 'border-slate-800'
+    : isGray
+    ? 'border-slate-300'
+    : 'border-slate-200';
+  const divideHairline = isDark
+    ? 'divide-slate-800'
+    : isGray
+    ? 'divide-slate-200'
+    : 'divide-slate-100';
+  const textPrimary = isDark ? 'text-slate-100' : 'text-slate-900';
+  const textSecondary = isDark ? 'text-slate-300' : 'text-slate-700';
+  const textMuted = isDark ? 'text-slate-400' : 'text-slate-500';
+  const inputSurface = isDark
+    ? 'bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:bg-slate-900'
+    : 'bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-400 focus:bg-white';
+  const focusRing =
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1';
+  const secondaryBtn = isDark
+    ? 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
+    : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300';
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 pb-16">
       {/* ========================================================
           TOP COMPANY HEADER & VIEW SWITCHER (GENEL BAKIŞ | FİRMA PROFİLİ)
          ======================================================== */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-200">
+      <div className={`flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b ${borderHairline}`}>
         <div className="flex items-center gap-3.5 min-w-0">
           {profile.logoBase64 ? (
             <img
               src={profile.logoBase64}
               alt={profile.companyName || 'Firma Logosu'}
               referrerPolicy="no-referrer"
-              className="w-11 h-11 rounded-xl object-contain bg-white border border-slate-200 p-1 shrink-0"
+              className={`w-11 h-11 rounded-xl object-contain bg-white border p-1 shrink-0 ${borderHairline}`}
             />
           ) : (
-            <div className="w-11 h-11 rounded-xl bg-slate-900 text-white font-bold text-sm flex items-center justify-center shrink-0 tracking-tight">
+            <div className={`w-11 h-11 rounded-xl font-bold text-sm flex items-center justify-center shrink-0 tracking-tight ${
+              isDark ? 'bg-indigo-600 text-white' : 'bg-slate-900 text-white'
+            }`}>
               {companyInitials}
             </div>
           )}
 
           <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight truncate">
+            <h1 className={`text-xl sm:text-2xl font-bold tracking-tight truncate ${textPrimary}`}>
               {profile.companyName || 'AB-YAPI'}
             </h1>
-            <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs text-slate-500 mt-0.5">
+            <div className={`flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs mt-0.5 ${textMuted}`}>
               <span className="truncate max-w-md">{profile.legalName || 'Şirket Genel Yönetim Paneli'}</span>
               {profile.authorizedPerson && (
                 <>
@@ -560,7 +554,7 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
               {profiles.length > 1 && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="whitespace-nowrap">{profiles.length} kayıtlı firma profili</span>
+                  <span className="whitespace-nowrap tabular-nums">{profiles.length} kayıtlı firma profili</span>
                 </>
               )}
             </div>
@@ -568,13 +562,24 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
         </div>
 
         {/* Segmented View Switcher */}
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200/80 self-start md:self-auto shrink-0">
+        <div
+          role="group"
+          aria-label="Görünüm seçici"
+          className={`flex items-center gap-1 p-1 rounded-lg border self-start md:self-auto shrink-0 ${
+            isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200/80'
+          }`}
+        >
           <button
             type="button"
+            aria-pressed={activeView === 'overview'}
             onClick={() => setActiveView('overview')}
-            className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`min-h-9 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${focusRing} ${
               activeView === 'overview'
-                ? 'bg-white text-slate-900 shadow-2xs'
+                ? isDark
+                  ? 'bg-slate-950 text-white shadow-2xs'
+                  : 'bg-white text-slate-900 shadow-2xs'
+                : isDark
+                ? 'text-slate-300 hover:text-white'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -582,17 +587,22 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
           </button>
           <button
             type="button"
+            aria-pressed={activeView === 'profile'}
             onClick={() => setActiveView('profile')}
-            className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
+            className={`min-h-9 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${focusRing} ${
               activeView === 'profile'
-                ? 'bg-white text-slate-900 shadow-2xs'
+                ? isDark
+                  ? 'bg-slate-950 text-white shadow-2xs'
+                  : 'bg-white text-slate-900 shadow-2xs'
+                : isDark
+                ? 'text-slate-300 hover:text-white'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Settings2 className="w-3.5 h-3.5" />
+            <Settings2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Firma Profili & Ayarları</span>
             {missingProfileFields.length > 0 && (
-              <span className="text-[11px] font-mono tabular-nums text-amber-700 font-bold">
+              <span className={`text-[11px] font-mono tabular-nums font-bold ${isDark ? 'text-amber-400' : 'text-amber-700'}`}>
                 ({missingProfileFields.length})
               </span>
             )}
@@ -608,7 +618,7 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
           {/* 2. ANA İŞLEM ALANI: HIZLI İŞLEMLER & AKTİF PROJEYE DEVAM ET */}
           <section
             aria-label="Ana İşlemler"
-            className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-5"
+            className={`${surfaceCard} border rounded-xl p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-5`}
           >
             {/* Primary Actions */}
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -616,15 +626,18 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                 <button
                   type="button"
                   onClick={onNavigateToNewWorkOrder}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className={`inline-flex items-center gap-2 min-h-10 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${focusRing}`}
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="w-4 h-4" aria-hidden="true" />
                   <span>Yeni Proje Oluştur</span>
                 </button>
               )}
               {onNavigateToArchive && (
-                <button type="button" onClick={onNavigateToArchive}
-                  className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50">
+                <button
+                  type="button"
+                  onClick={onNavigateToArchive}
+                  className={`min-h-10 rounded-lg border px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${secondaryBtn} ${focusRing}`}
+                >
                   Proje Arşivi
                 </button>
               )}
@@ -632,10 +645,10 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
 
             {/* Active Workspace Project Resume Strip (does not overwrite active params) */}
             {params && results && (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 xl:pl-5 xl:border-l border-slate-200 flex-1 min-w-0">
+              <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 xl:pl-5 xl:border-l flex-1 min-w-0 ${borderHairline}`}>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-xs text-slate-500">
-                    <span className="font-medium text-slate-700">Çalışma Masasında Açık</span>
+                  <div className={`flex items-center flex-wrap gap-2 text-xs ${textMuted}`}>
+                    <span className={`font-medium ${textSecondary}`}>Çalışma Masasında Açık</span>
                     <span aria-hidden="true">·</span>
                     <span>{getProjectModelLabel(params.projectModel)}</span>
                     {activeEvaluation && (
@@ -643,7 +656,9 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                         <span aria-hidden="true">·</span>
                         <span
                           className={`font-mono tabular-nums font-semibold ${
-                            activeEvaluation.isOfferReady ? 'text-emerald-700' : 'text-amber-700'
+                            activeEvaluation.isOfferReady
+                              ? isDark ? 'text-emerald-400' : 'text-emerald-700'
+                              : isDark ? 'text-amber-400' : 'text-amber-700'
                           }`}
                         >
                           %{activeEvaluation.requiredPercent} tamamlandı
@@ -651,30 +666,32 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                       </>
                     )}
                   </div>
-                  <p className="text-sm font-semibold text-slate-900 truncate mt-0.5">
+                  <p className={`text-sm font-semibold truncate mt-0.5 ${textPrimary}`}>
                     {params.projectName || params.projectAddress || 'Adsız Çalışma Taslağı'}
                   </p>
-                  <div className="flex items-center flex-wrap gap-x-2 text-xs text-slate-500 font-mono tabular-nums mt-0.5">
+                  <div className={`flex items-center flex-wrap gap-x-2 text-xs font-mono tabular-nums mt-0.5 ${textMuted}`}>
                     <span>{results.totalArea ? `${Math.round(results.totalArea).toLocaleString('tr-TR')} m²` : '0 m²'}</span>
                     <span aria-hidden="true">·</span>
                     <span>{results.flatCount || 0} bölüm</span>
                     <span aria-hidden="true">·</span>
-                    <span className="text-slate-700 font-medium">{formatCompactCurrency(results.grandTotal)}</span>
+                    <span className={`font-medium ${textSecondary}`}>{formatCompactCurrency(results.grandTotal)}</span>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
                   {onContinueActiveProject && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => onContinueActiveProject('kurulum')}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <span>Aktif Projeye Devam Et</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => onContinueActiveProject('kurulum')}
+                      className={`inline-flex items-center gap-1.5 min-h-9 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${focusRing} ${
+                        isDark
+                          ? 'text-indigo-300 bg-indigo-950/60 hover:bg-indigo-900/60 border-indigo-800'
+                          : 'text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border-indigo-200'
+                      }`}
+                    >
+                      <span>Aktif Projeye Devam Et</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
                   )}
                 </div>
               </div>
@@ -683,13 +700,13 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
 
           {/* 1. ÜST BÖLÜM: GERÇEK ŞİRKET KPI ŞERİDİ (historyList) */}
           <section aria-label="Şirket Genel Özeti" className="space-y-3">
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 bg-white border border-slate-200 rounded-xl divide-y md:divide-y-0 md:divide-x divide-slate-200 overflow-hidden">
+            <div className={`grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 border rounded-xl divide-y md:divide-y-0 md:divide-x overflow-hidden ${surfaceCard} ${divideHairline}`}>
               <div className="p-4 flex flex-col justify-between gap-1">
-                <span className="text-xs font-medium text-slate-500">Toplam Proje</span>
-                <span className="text-2xl font-bold font-mono tabular-nums text-slate-900">
+                <span className={`text-xs font-medium ${textMuted}`}>Toplam Proje</span>
+                <span className={`text-2xl font-bold font-mono tabular-nums ${textPrimary}`}>
                   {companyMetrics.totalProjects}
                 </span>
-                <span className="text-xs text-slate-500 font-mono tabular-nums">
+                <span className={`text-xs font-mono tabular-nums ${textMuted}`}>
                   {companyMetrics.totalPortfolioArea > 0
                     ? `${Math.round(companyMetrics.totalPortfolioArea).toLocaleString('tr-TR')} m² aktif portföy`
                     : 'Kayıtlı proje yok'}
@@ -697,48 +714,46 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
               </div>
 
               <div className="p-4 flex flex-col justify-between gap-1">
-                <span className="text-xs font-medium text-slate-500">Aktif Şantiye</span>
-                <span className="text-2xl font-bold font-mono tabular-nums text-emerald-700">
+                <span className={`text-xs font-medium ${textMuted}`}>Aktif Şantiye</span>
+                <span className={`text-2xl font-bold font-mono tabular-nums ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
                   {companyMetrics.activeAndAccepted}
                 </span>
-                <span className="text-xs text-slate-500">
-                  {companyMetrics.acceptedCount > 0
-                    ? `${companyMetrics.activeSites} sahada · ${companyMetrics.acceptedCount} onaylı`
-                    : 'Onaylanmış ve devam eden'}
+                <span className={`text-xs ${textMuted}`}>
+                  {activeSitesBreakdown}
                 </span>
               </div>
 
               <div className="p-4 flex flex-col justify-between gap-1">
-                <span className="text-xs font-medium text-slate-500">Sunulan Teklif</span>
-                <span className="text-2xl font-bold font-mono tabular-nums text-amber-700">
+                <span className={`text-xs font-medium ${textMuted}`}>Sunulan Teklif</span>
+                <span className={`text-2xl font-bold font-mono tabular-nums ${isDark ? 'text-amber-400' : 'text-amber-700'}`}>
                   {companyMetrics.presentedCount}
                 </span>
-                <span className="text-xs text-slate-500">Müşteri dönüşü bekleyen</span>
+                <span className={`text-xs ${textMuted}`}>Müşteri dönüşü bekleyen</span>
               </div>
 
               <div className="p-4 flex flex-col justify-between gap-1">
-                <span className="text-xs font-medium text-slate-500">Taslak / Hazırlanan</span>
-                <span className="text-2xl font-bold font-mono tabular-nums text-slate-900">
+                <span className={`text-xs font-medium ${textMuted}`}>Taslak / Hazırlanan</span>
+                <span className={`text-2xl font-bold font-mono tabular-nums ${textPrimary}`}>
                   {companyMetrics.draftCount}
                 </span>
-                <span className="text-xs text-slate-500">Fizibilite ve teklif aşaması</span>
+                <span className={`text-xs ${textMuted}`}>Fizibilite ve teklif aşaması</span>
               </div>
 
               <div className="p-4 flex flex-col justify-between gap-1 col-span-2 md:col-span-1">
-                <span className="text-xs font-medium text-slate-500">Aktif Portföy Hacmi</span>
-                <span className="text-xl font-bold font-mono tabular-nums text-slate-900 truncate">
+                <span className={`text-xs font-medium ${textMuted}`}>Aktif Portföy Hacmi</span>
+                <span className={`text-xl font-bold font-mono tabular-nums truncate ${textPrimary}`}>
                   {formatCompactCurrency(companyMetrics.activePortfolioBudget)}
                 </span>
-                <span className="text-xs text-slate-500">
+                <span className={`text-xs ${textMuted}`}>
                   {companyMetrics.archivedCount > 0
-                    ? `${companyMetrics.archivedCount} arşiv proje hariç`
+                    ? `${companyMetrics.archivedCount} arşiv/red hariç`
                     : 'Kayıtlı projeler toplamı'}
                 </span>
               </div>
             </div>
 
             {/* Kompakt Canlı Piyasa Referans Şeridi */}
-            <LiveMarketPricesBar />
+            <LiveMarketPricesBar theme={normalizedTheme} />
           </section>
 
           {/* 3 & 4. ANA YÖNETİM ALANI: SOL (PROJE YÖNETİMİ) + SAĞ (İŞ TAKİBİ) */}
@@ -746,16 +761,16 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
             {/* SOL 8 KOLON: PROJE YÖNETİMİ (SON VE DEVAM EDEN PROJELER) */}
             <section
               aria-label="Proje Yönetimi"
-              className="xl:col-span-8 bg-white border border-slate-200 rounded-xl overflow-hidden"
+              className={`xl:col-span-8 border rounded-xl overflow-hidden ${surfaceCard}`}
             >
               {/* Header + Search + Sort */}
-              <div className="p-4 sm:p-5 border-b border-slate-200 space-y-3.5">
+              <div className={`p-4 sm:p-5 border-b space-y-3.5 ${borderHairline}`}>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-base font-bold text-slate-900">
+                    <h2 className={`text-base font-bold ${textPrimary}`}>
                       Son ve Devam Eden Projeler
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <p className={`text-xs mt-0.5 ${textMuted}`}>
                       Kayıtlı projelerinizi durumuna göre filtreleyin, doğrudan çalışma masası, teklif veya şantiye ekranına geçin.
                     </p>
                   </div>
@@ -764,10 +779,12 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                     <button
                       type="button"
                       onClick={onNavigateToArchive}
-                      className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1 whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
+                      className={`min-h-9 px-2 text-xs font-semibold inline-flex items-center gap-1 rounded-md whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer ${focusRing} ${
+                        isDark ? 'text-indigo-400 hover:text-indigo-300' : 'text-indigo-600 hover:text-indigo-700'
+                      }`}
                     >
-                      <span>Tüm Arşiv ({safeHistory.length})</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
+                      <span className="tabular-nums">Tüm Arşiv ({safeHistory.length})</span>
+                      <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   )}
                 </div>
@@ -775,23 +792,36 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                 {/* Search + Sort Row */}
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                   <div className="relative flex-1 min-w-0">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
                     <input
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
+                      aria-label="Proje adı, adres veya yapım türü ara"
                       placeholder="Proje adı, adres veya yapım türü ara..."
-                      className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-colors"
+                      className={`w-full min-h-9 pl-9 pr-8 py-2 text-xs sm:text-sm border rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 ${inputSurface}`}
                     />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        aria-label="Aramayı temizle"
+                        onClick={() => setSearchQuery('')}
+                        className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded cursor-pointer ${textMuted} hover:text-slate-700 ${focusRing}`}
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 shrink-0 hidden sm:block" />
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 shrink-0 hidden sm:block" aria-hidden="true" />
                     <select
                       aria-label="Projeleri sırala"
                       value={sortKey}
                       onChange={(e) => setSortKey(e.target.value as ProjectSortKey)}
-                      className="px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 cursor-pointer"
+                      className={`min-h-9 px-3 py-2 text-xs font-medium border rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 cursor-pointer ${
+                        isDark ? 'bg-slate-950 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-700'
+                      }`}
                     >
                       <option value="newest">En Yeni Güncelleme</option>
                       <option value="budget">En Yüksek Bütçe</option>
@@ -802,27 +832,32 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                 </div>
 
                 {/* Segmented Status Filter Bar */}
-                <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                <div className="flex items-center gap-1 overflow-x-auto pb-0.5" role="group" aria-label="Proje durumu filtresi">
                   {filterButtons.map((btn) => {
                     const isActive = statusFilter === btn.id;
                     return (
                       <button
                         key={btn.id}
                         type="button"
+                        aria-pressed={isActive}
                         onClick={() => {
                           setStatusFilter(btn.id);
                           setShowAllProjects(false);
                         }}
-                        className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`min-h-9 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${focusRing} ${
                           isActive
-                            ? 'bg-slate-900 text-white'
+                            ? isDark
+                              ? 'bg-indigo-600 text-white'
+                              : 'bg-slate-900 text-white'
+                            : isDark
+                            ? 'text-slate-300 hover:text-white hover:bg-slate-800'
                             : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                         }`}
                       >
                         {btn.label}{' '}
                         <span
                           className={`font-mono tabular-nums ml-1 ${
-                            isActive ? 'text-slate-300' : 'text-slate-400'
+                            isActive ? 'text-slate-200' : 'text-slate-400'
                           }`}
                         >
                           {btn.count}
@@ -836,12 +871,12 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
               {/* Project Data Table / Empty States */}
               {safeHistory.length === 0 ? (
                 <div className="p-10 text-center space-y-3">
-                  <FolderOpen className="w-8 h-8 text-slate-300 mx-auto" />
+                  <FolderOpen className="w-8 h-8 text-slate-400 mx-auto" aria-hidden="true" />
                   <div className="space-y-1">
-                    <p className="text-sm font-semibold text-slate-800">
+                    <p className={`text-sm font-semibold ${textPrimary}`}>
                       Henüz kayıtlı proje bulunmuyor
                     </p>
-                    <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    <p className={`text-xs max-w-md mx-auto ${textMuted}`}>
                       Yeni bir proje oluşturup kaydettiğinizde projeleriniz burada durumlarına göre listelenir.
                     </p>
                   </div>
@@ -849,16 +884,16 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                     <button
                       type="button"
                       onClick={onNavigateToNewWorkOrder}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                      className={`inline-flex items-center gap-1.5 min-h-9 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer ${focusRing}`}
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>İlk Projeyi Oluştur</span>
                     </button>
                   )}
                 </div>
               ) : filteredProjects.length === 0 ? (
                 <div className="p-10 text-center space-y-2.5">
-                  <p className="text-sm font-semibold text-slate-800">
+                  <p className={`text-sm font-semibold ${textPrimary}`}>
                     Arama ve filtre kriterlerine uyan proje bulunamadı
                   </p>
                   <button
@@ -867,7 +902,11 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                       setSearchQuery('');
                       setStatusFilter('all');
                     }}
-                    className="px-3.5 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors cursor-pointer"
+                    className={`min-h-9 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${focusRing} ${
+                      isDark
+                        ? 'text-indigo-300 bg-indigo-950/60 hover:bg-indigo-900/60'
+                        : 'text-indigo-700 bg-indigo-50 hover:bg-indigo-100'
+                    }`}
                   >
                     Filtreleri Temizle
                   </button>
@@ -877,7 +916,9 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
+                        <tr className={`border-b text-[11px] font-semibold ${borderHairline} ${
+                          isDark ? 'bg-slate-800/60 text-slate-400' : 'bg-slate-50/70 text-slate-500'
+                        }`}>
                           <th className="py-2.5 px-4">Proje / Adres</th>
                           <th className="py-2.5 px-3 whitespace-nowrap">Durum</th>
                           <th className="py-2.5 px-3 text-right whitespace-nowrap">Alan · Bölüm</th>
@@ -886,10 +927,11 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                           <th className="py-2.5 px-4 text-right whitespace-nowrap">İşlemler</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 text-xs">
+                      <tbody className={`divide-y text-xs ${divideHairline}`}>
                         {visibleProjects.map((proj, idx) => {
                           const status = resolveProjectStatus(proj);
-                          const statusMeta = getStatusMeta(status);
+                          const statusBucket = getProjectStatusBucket(status);
+                          const statusMeta = getProjectStatusMeta(status, isDark);
                           const isCurrentActive =
                             Boolean(params?.projectAddress) &&
                             params?.projectAddress === proj.projectAddress;
@@ -897,33 +939,41 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                             proj.params?.projectName?.trim() ||
                             proj.projectAddress ||
                             'İsimsiz Proje';
-                          const flatCount = proj.results?.flatCount || proj.params?.flatCount || 0;
+                          const flatCount = getProjectFlatCount(proj);
                           const area = proj.results?.totalArea || 0;
 
                           return (
                             <tr
                               key={`${proj.projectAddress}-${proj.savedAt || idx}`}
                               className={`transition-colors ${
-                                isCurrentActive ? 'bg-indigo-50/40 hover:bg-indigo-50/70' : 'hover:bg-slate-50'
+                                isCurrentActive
+                                  ? isDark
+                                    ? 'bg-indigo-950/40 hover:bg-indigo-950/60'
+                                    : 'bg-indigo-50/40 hover:bg-indigo-50/70'
+                                  : isDark
+                                  ? 'hover:bg-slate-800/50'
+                                  : 'hover:bg-slate-50'
                               }`}
                             >
                               <td className="py-3 px-4 max-w-[260px]">
                                 <button
                                   type="button"
                                   onClick={() => onSelectProject?.(proj, 'kurulum')}
-                                  className="text-left group block w-full cursor-pointer"
+                                  className={`text-left group block w-full rounded cursor-pointer ${focusRing}`}
                                 >
-                                  <div className="font-semibold text-slate-900 group-hover:text-indigo-600 transition-colors truncate">
+                                  <div className={`font-semibold transition-colors truncate ${
+                                    isDark ? 'text-slate-100 group-hover:text-indigo-400' : 'text-slate-900 group-hover:text-indigo-600'
+                                  }`}>
                                     {displayName}
                                   </div>
-                                  <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                                  <div className={`text-[11px] truncate mt-0.5 ${textMuted}`}>
                                     <span>{proj.projectAddress || 'Adres girilmedi'}</span>
                                     <span aria-hidden="true"> · </span>
                                     <span>{getProjectModelLabel(proj.params?.projectModel)}</span>
                                     {isCurrentActive && (
                                       <>
                                         <span aria-hidden="true"> · </span>
-                                        <span className="text-indigo-600 font-semibold">Açık</span>
+                                        <span className={`font-semibold ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`}>Açık</span>
                                       </>
                                     )}
                                   </div>
@@ -936,20 +986,20 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                                 </span>
                               </td>
 
-                              <td className="py-3 px-3 text-right whitespace-nowrap font-mono tabular-nums text-slate-700">
+                              <td className={`py-3 px-3 text-right whitespace-nowrap font-mono tabular-nums ${textSecondary}`}>
                                 <span>{area > 0 ? `${Math.round(area).toLocaleString('tr-TR')} m²` : '—'}</span>
                                 <span className="text-slate-400"> · </span>
                                 <span>{flatCount} blm</span>
                               </td>
 
-                              <td className="py-3 px-3 text-right whitespace-nowrap font-mono tabular-nums font-semibold text-slate-900">
+                              <td className={`py-3 px-3 text-right whitespace-nowrap font-mono tabular-nums font-semibold ${textPrimary}`}>
                                 {proj.results?.grandTotal
                                   ? formatCompactCurrency(proj.results.grandTotal)
                                   : '—'}
                               </td>
 
-                              <td className="py-3 px-3 text-right whitespace-nowrap font-mono tabular-nums text-slate-500 hidden sm:table-cell">
-                                {formatShortDate(proj.updatedAt || proj.savedAt)}
+                              <td className={`py-3 px-3 text-right whitespace-nowrap font-mono tabular-nums hidden sm:table-cell ${textMuted}`}>
+                                {formatProjectDate(proj.updatedAt || proj.savedAt)}
                               </td>
 
                               <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -957,16 +1007,24 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => onSelectProject?.(proj, 'kurulum')}
-                                    className="px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:text-indigo-700 bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 rounded-md transition-colors cursor-pointer"
+                                    className={`min-h-9 px-3 py-1.5 text-xs font-semibold border rounded-md transition-colors cursor-pointer ${focusRing} ${
+                                      isDark
+                                        ? 'text-slate-200 hover:text-indigo-300 bg-slate-800 hover:bg-slate-700 border-slate-700'
+                                        : 'text-slate-700 hover:text-indigo-700 bg-white hover:bg-indigo-50 border-slate-200 hover:border-indigo-200'
+                                    }`}
                                   >
                                     Aç
                                   </button>
 
-                                  {(status === 'active_site' || status === 'accepted') && (
+                                  {statusBucket === 'active_site' && (
                                     <button
                                       type="button"
                                       onClick={() => onSelectProject?.(proj, 'surec')}
-                                      className="px-2.5 py-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition-colors cursor-pointer"
+                                      className={`min-h-9 px-3 py-1.5 text-xs font-semibold border rounded-md transition-colors cursor-pointer ${focusRing} ${
+                                        isDark
+                                          ? 'text-emerald-300 bg-emerald-950/60 hover:bg-emerald-900/60 border-emerald-800'
+                                          : 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border-emerald-200'
+                                      }`}
                                     >
                                       Şantiye
                                     </button>
@@ -981,14 +1039,18 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   </div>
 
                   {filteredProjects.length > 8 && (
-                    <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between text-xs">
-                      <span className="text-slate-500 font-mono tabular-nums">
+                    <div className={`px-4 py-3 border-t flex items-center justify-between text-xs ${borderHairline} ${
+                      isDark ? 'bg-slate-800/40' : 'bg-slate-50/50'
+                    }`}>
+                      <span className={`font-mono tabular-nums ${textMuted}`}>
                         {visibleProjects.length} / {filteredProjects.length} proje gösteriliyor
                       </span>
                       <button
                         type="button"
                         onClick={() => setShowAllProjects((prev) => !prev)}
-                        className="font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer"
+                        className={`min-h-9 px-2 font-semibold rounded-md cursor-pointer ${focusRing} ${
+                          isDark ? 'text-indigo-400 hover:text-indigo-300' : 'text-indigo-600 hover:text-indigo-700'
+                        }`}
                       >
                         {showAllProjects ? 'Daha Az Göster' : `Tümünü Göster (${filteredProjects.length})`}
                       </button>
@@ -1001,11 +1063,11 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
             {/* SAĞ 4 KOLON: İŞ TAKİBİ (GERÇEK ÖNCELİKLER VE UYARILAR) */}
             <aside aria-label="İş Takibi ve Öncelikler" className="xl:col-span-4 space-y-4">
               {/* 4A. Aktif Proje Kritik Kontrolleri */}
-              <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+              <div className={`${surfaceCard} border rounded-xl p-4 sm:p-5 space-y-3`}>
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-sm font-bold text-slate-900">Aktif Proje Kontrolleri</h2>
+                  <h2 className={`text-sm font-bold ${textPrimary}`}>Aktif Proje Kontrolleri</h2>
                   {activeEvaluation && (
-                    <span className="text-xs font-mono tabular-nums text-slate-500">
+                    <span className={`text-xs font-mono tabular-nums ${textMuted}`}>
                       {activeEvaluation.requiredCompleted}/{activeEvaluation.requiredTotal} zorunlu
                     </span>
                   )}
@@ -1013,7 +1075,7 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
 
                 {activeEvaluation ? (
                   activeCriticalIssues.length > 0 ? (
-                    <div className="divide-y divide-slate-100">
+                    <div className={`divide-y ${divideHairline}`}>
                       {activeCriticalIssues.slice(0, 4).map((issue) => {
                         const target = mapIssueToTarget(issue);
                         return (
@@ -1021,32 +1083,34 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                             key={issue.id}
                             type="button"
                             onClick={() => onContinueActiveProject?.(target.tab, target.setupStep, target.focusFieldId)}
-                            className="w-full py-2.5 first:pt-1 last:pb-0 flex items-start justify-between gap-2.5 text-left group cursor-pointer"
+                            className={`w-full py-2.5 first:pt-1 last:pb-0 flex items-start justify-between gap-2.5 text-left group rounded cursor-pointer ${focusRing}`}
                           >
                             <div className="flex items-start gap-2 min-w-0">
-                              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                              <AlertCircle className={`w-4 h-4 shrink-0 mt-0.5 ${isDark ? 'text-rose-400' : 'text-rose-600'}`} aria-hidden="true" />
                               <div className="min-w-0">
-                                <p className="text-xs font-medium text-slate-800 group-hover:text-indigo-600 transition-colors leading-snug">
+                                <p className={`text-xs font-medium transition-colors leading-snug ${
+                                  isDark ? 'text-slate-200 group-hover:text-indigo-400' : 'text-slate-800 group-hover:text-indigo-600'
+                                }`}>
                                   {issue.message}
                                 </p>
-                                <span className="text-[11px] text-slate-400">{issue.stageLabel}</span>
+                                <span className={`text-[11px] ${textMuted}`}>{issue.stageLabel}</span>
                               </div>
                             </div>
-                            <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-600 shrink-0 mt-0.5" />
+                            <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-500 shrink-0 mt-0.5" aria-hidden="true" />
                           </button>
                         );
                       })}
                       {activeWarningIssues.length > 0 && (
-                        <p className="pt-2.5 text-[11px] text-amber-700 flex items-center gap-1.5">
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        <p className={`pt-2.5 text-[11px] flex items-center gap-1.5 ${isDark ? 'text-amber-400' : 'text-amber-700'}`}>
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           <span>Ayrıca {activeWarningIssues.length} teknik kontrol uyarısı var.</span>
                         </p>
                       )}
                     </div>
                   ) : (
                     <div className="space-y-2.5">
-                      <div className="flex items-start gap-2 text-xs text-emerald-700">
-                        <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                      <div className={`flex items-start gap-2 text-xs ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                        <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                         <span>
                           Aktif projede kritik eksik yok; teklif ve sözleşme çıktısı hazırlanabilir.
                         </span>
@@ -1058,47 +1122,51 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                             const firstTarget = mapIssueToTarget(activeWarningIssues[0]);
                             onContinueActiveProject?.(firstTarget.tab, firstTarget.setupStep, firstTarget.focusFieldId);
                           }}
-                          className="w-full text-left text-xs text-amber-700 hover:text-amber-800 flex items-center justify-between gap-2 pt-2 border-t border-slate-100 cursor-pointer"
+                          className={`w-full min-h-9 text-left text-xs flex items-center justify-between gap-2 pt-2 border-t rounded cursor-pointer ${borderHairline} ${focusRing} ${
+                            isDark ? 'text-amber-400 hover:text-amber-300' : 'text-amber-700 hover:text-amber-800'
+                          }`}
                         >
                           <span className="truncate">{activeWarningIssues[0].message}</span>
-                          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                          <ChevronRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         </button>
                       )}
                     </div>
                   )
                 ) : (
-                  <p className="text-xs text-slate-500">
+                  <p className={`text-xs ${textMuted}`}>
                     Aktif proje verisi yüklendiğinde eksik ve kritik kontroller burada listelenir.
                   </p>
                 )}
               </div>
 
               {/* 4B. Takip / Onay Bekleyen Teklifler */}
-              <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+              <div className={`${surfaceCard} border rounded-xl p-4 sm:p-5 space-y-3`}>
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-sm font-bold text-slate-900">Bekleyen Teklifler</h2>
-                  <span className="text-xs font-mono tabular-nums text-slate-500">
+                  <h2 className={`text-sm font-bold ${textPrimary}`}>Bekleyen Teklifler</h2>
+                  <span className={`text-xs font-mono tabular-nums ${textMuted}`}>
                     {companyMetrics.presentedCount + companyMetrics.draftCount} proje
                   </span>
                 </div>
 
                 {pendingProposalProjects.length > 0 ? (
-                  <div className="divide-y divide-slate-100">
+                  <div className={`divide-y ${divideHairline}`}>
                     {pendingProposalProjects.map((proj, idx) => {
                       const status = resolveProjectStatus(proj);
-                      const statusMeta = getStatusMeta(status);
+                      const statusMeta = getProjectStatusMeta(status, isDark);
                       return (
                         <button
                           key={`pending-${proj.projectAddress}-${idx}`}
                           type="button"
                           onClick={() => onSelectProject?.(proj, 'teklif')}
-                          className="w-full py-2.5 first:pt-1 last:pb-0 flex items-center justify-between gap-3 text-left group cursor-pointer"
+                          className={`w-full py-2.5 first:pt-1 last:pb-0 flex items-center justify-between gap-3 text-left group rounded cursor-pointer ${focusRing}`}
                         >
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-slate-800 group-hover:text-indigo-600 transition-colors truncate">
+                            <p className={`text-xs font-semibold transition-colors truncate ${
+                              isDark ? 'text-slate-200 group-hover:text-indigo-400' : 'text-slate-800 group-hover:text-indigo-600'
+                            }`}>
                               {proj.params?.projectName || proj.projectAddress || 'İsimsiz Proje'}
                             </p>
-                            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-0.5">
+                            <div className={`flex items-center gap-1.5 text-[11px] mt-0.5 ${textMuted}`}>
                               <span className={statusMeta.textClass}>{statusMeta.label}</span>
                               <span aria-hidden="true">·</span>
                               <span className="font-mono tabular-nums">
@@ -1106,13 +1174,13 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                               </span>
                             </div>
                           </div>
-                          <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-600 shrink-0" />
+                          <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-500 shrink-0" aria-hidden="true" />
                         </button>
                       );
                     })}
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-500">
+                  <p className={`text-xs ${textMuted}`}>
                     Onay veya teklif hazırlığı bekleyen kayıtlı proje bulunmuyor.
                   </p>
                 )}
@@ -1120,16 +1188,16 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
 
               {/* 4C. Kurumsal Profil Eksikliği (Yalnızca gerçekten eksik varsa gösterilir) */}
               {missingProfileFields.length > 0 && (
-                <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-2.5">
+                <div className={`${surfaceCard} border rounded-xl p-4 sm:p-5 space-y-2.5`}>
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-bold text-slate-900">Kurumsal Çıktı Hazırlığı</h2>
-                    <span className="text-xs font-mono tabular-nums text-amber-700 font-semibold">
+                    <h2 className={`text-sm font-bold ${textPrimary}`}>Kurumsal Çıktı Hazırlığı</h2>
+                    <span className={`text-xs font-mono tabular-nums font-semibold ${isDark ? 'text-amber-400' : 'text-amber-700'}`}>
                       {missingProfileFields.length} eksik
                     </span>
                   </div>
-                  <p className="text-xs text-slate-600 leading-relaxed">
+                  <p className={`text-xs leading-relaxed ${textSecondary}`}>
                     Teklif ve sözleşme PDF çıktılarında görünmesi için şu bilgiler eksik:{' '}
-                    <span className="font-medium text-slate-800">
+                    <span className={`font-medium ${textPrimary}`}>
                       {missingProfileFields.join(', ')}
                     </span>
                     .
@@ -1137,10 +1205,12 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveView('profile')}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer"
+                    className={`inline-flex items-center gap-1.5 min-h-9 text-xs font-semibold rounded-md cursor-pointer ${focusRing} ${
+                      isDark ? 'text-indigo-400 hover:text-indigo-300' : 'text-indigo-600 hover:text-indigo-700'
+                    }`}
                   >
                     <span>Firma Profilini Tamamla</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
               )}
@@ -1148,9 +1218,9 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
           </div>
 
           {/* 5. ALT BÖLÜM: ARŞİV VE GEÇMİŞ İŞLEMLER */}
-          <footer className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-            <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-slate-500">
-              <span className="font-medium text-slate-700">Arşiv ve Portföy</span>
+          <footer className={`pt-4 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${borderHairline}`}>
+            <div className={`flex items-center flex-wrap gap-x-3 gap-y-1 ${textMuted}`}>
+              <span className={`font-medium ${textSecondary}`}>Arşiv ve Portföy</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">
                 {companyMetrics.totalProjects} kayıtlı proje
@@ -1170,9 +1240,9 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                 <button
                   type="button"
                   onClick={onNavigateToArchive}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                  className={`inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 text-xs font-semibold border rounded-lg transition-colors cursor-pointer ${secondaryBtn} ${focusRing}`}
                 >
-                  <Archive className="w-3.5 h-3.5 text-slate-500" />
+                  <Archive className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
                   <span>Proje Arşivi & Yedekleme</span>
                 </button>
               )}
@@ -1180,9 +1250,9 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                 <button
                   type="button"
                   onClick={onNavigateToPortfolio}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                  className={`inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 text-xs font-semibold border rounded-lg transition-colors cursor-pointer ${secondaryBtn} ${focusRing}`}
                 >
-                  <HardHat className="w-3.5 h-3.5 text-slate-500" />
+                  <HardHat className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
                   <span>Referans Tamamlanan Projeler</span>
                 </button>
               )}
@@ -1196,15 +1266,17 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
          ======================================================== */}
       {activeView === 'profile' && (
       <div className="space-y-6">
-          {/* HEADER & ACTIONS */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-slate-200">
+      {/* HEADER & ACTIONS */}
+      <div className={`flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b ${borderHairline}`}>
         <div className="flex items-center gap-3">
-          <div className="p-3 bg-indigo-50 border border-indigo-100 rounded-xl text-indigo-600">
-            <Building className="w-7 h-7" />
+          <div className={`p-3 border rounded-xl ${
+            isDark ? 'bg-indigo-950/60 border-indigo-800 text-indigo-400' : 'bg-indigo-50 border-indigo-100 text-indigo-600'
+          }`}>
+            <Building className="w-7 h-7" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-slate-900 tracking-tight">Firma & Yetkili Profili</h2>
-            <p className="text-xs text-slate-500">
+            <h2 className={`text-xl font-black tracking-tight ${textPrimary}`}>Firma & Yetkili Profili</h2>
+            <p className={`text-xs ${textMuted}`}>
               Yazdırma, resmî teklif, sözleşme ve keşif raporlarında yer alacak kurumsal kimlik ve imza yetkilileri.
             </p>
           </div>
@@ -1212,18 +1284,20 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
 
         <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
           <button
+            type="button"
             onClick={handleExportJson}
             title="Yedekle / JSON İndir"
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition"
+            className={`min-h-9 flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border rounded-lg transition cursor-pointer ${secondaryBtn} ${focusRing}`}
           >
-            <Download className="w-4 h-4" /> JSON İndir
+            <Download className="w-4 h-4" aria-hidden="true" /> JSON İndir
           </button>
           <button
+            type="button"
             onClick={() => jsonImportRef.current?.click()}
             title="Geri Yükle / JSON Yükle"
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition"
+            className={`min-h-9 flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border rounded-lg transition cursor-pointer ${secondaryBtn} ${focusRing}`}
           >
-            <UploadCloud className="w-4 h-4" /> İçe Aktar
+            <UploadCloud className="w-4 h-4" aria-hidden="true" /> İçe Aktar
           </button>
           <input
             type="file"
@@ -1233,36 +1307,69 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
             className="hidden"
           />
           <button
-            onClick={() => {
-              if (confirm('Firma bilgileri fabrika ayarlarına döndürülecek. Emin misiniz?')) {
-                resetToDefault();
-              }
-            }}
+            type="button"
+            onClick={() => setConfirmAction({ type: 'reset' })}
             title="Varsayılanlara Sıfırla"
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg hover:bg-rose-100 transition"
+            className={`min-h-9 flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border rounded-lg transition cursor-pointer ${focusRing} ${
+              isDark
+                ? 'text-rose-300 bg-rose-950/50 border-rose-800 hover:bg-rose-900/50'
+                : 'text-rose-700 bg-rose-50 border-rose-200 hover:bg-rose-100'
+            }`}
           >
-            <RotateCcw className="w-4 h-4" /> Sıfırla
+            <RotateCcw className="w-4 h-4" aria-hidden="true" /> Sıfırla
           </button>
           <button
+            type="button"
             onClick={handleSave}
-            className="flex items-center gap-2 px-5 py-2 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm transition active:scale-95"
+            className={`min-h-9 flex items-center gap-2 px-5 py-2 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm transition cursor-pointer ${focusRing}`}
           >
-            <Save className="w-4 h-4" /> Kaydet
+            <Save className="w-4 h-4" aria-hidden="true" /> Kaydet
           </button>
         </div>
       </div>
 
+      {profileFeedback && (
+        <div
+          role={profileFeedback.type === 'error' ? 'alert' : 'status'}
+          className={`p-4 border rounded-xl flex items-center justify-between gap-3 text-sm font-medium ${
+            profileFeedback.type === 'error'
+              ? isDark
+                ? 'bg-rose-950/50 border-rose-800 text-rose-200'
+                : 'bg-rose-50 border-rose-200 text-rose-800'
+              : isDark
+              ? 'bg-emerald-950/50 border-emerald-800 text-emerald-200'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            {profileFeedback.type === 'error' ? (
+              <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
+            ) : (
+              <CheckCircle2 className="w-5 h-5 shrink-0" aria-hidden="true" />
+            )}
+            <span>{profileFeedback.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setProfileFeedback(null)}
+            className={`min-h-8 px-2 text-xs font-semibold rounded cursor-pointer ${focusRing}`}
+          >
+            Kapat
+          </button>
+        </div>
+      )}
+
       {validationError && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-3 text-rose-800 text-sm font-medium animate-fadeIn">
-          <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+        <div role="alert" className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-3 text-rose-800 text-sm font-medium">
+          <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{validationError}</span>
         </div>
       )}
 
       {(cloudSyncWarning || mediaWarning) && (
-        <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-start justify-between gap-3 text-amber-900 text-sm font-medium animate-fadeIn">
+        <div role="status" className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-start justify-between gap-3 text-amber-900 text-sm font-medium">
           <div className="flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{mediaWarning || cloudSyncWarning}</span>
           </div>
           <button
@@ -1271,7 +1378,7 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
               setMediaWarning(null);
               clearCloudSyncWarning();
             }}
-            className="text-xs font-bold text-amber-700 hover:text-amber-900 shrink-0"
+            className={`min-h-8 px-2 text-xs font-bold text-amber-700 hover:text-amber-900 shrink-0 rounded cursor-pointer ${focusRing}`}
           >
             Kapat
           </button>
@@ -1279,8 +1386,8 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
       )}
 
       {saveSuccess && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-3 text-emerald-800 text-sm font-medium animate-fadeIn">
-          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+        <div role="status" className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-3 text-emerald-800 text-sm font-medium">
+          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" aria-hidden="true" />
           <span>Firma ve yetkili bilgileri başarıyla kaydedildi. Tüm teklif, rapor ve sözleşmeler otomatik güncellendi.</span>
         </div>
       )}
@@ -1288,22 +1395,26 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
       {/* ========================================================
           MULTI-COMPANY PROFILE SWITCHING & REGISTRATION DECK
          ======================================================== */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-slate-100">
+      <div className={`${surfaceCard} border rounded-2xl p-6 shadow-xs space-y-4`}>
+        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b ${borderHairline}`}>
           <div>
-            <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-              <Users className="w-4 h-4 text-indigo-600" />
+            <h3 className={`text-sm font-extrabold flex items-center gap-2 ${textPrimary}`}>
+              <Users className="w-4 h-4 text-indigo-600" aria-hidden="true" />
               <span>Firma Kayıt ve Geçiş Havuzu</span>
             </h3>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className={`text-xs mt-1 ${textMuted}`}>
               Farklı ticari unvanlar veya konsorsiyum ortaklıkları tanımlayıp aralarında anında geçiş yapabilirsiniz. Aktif seçilen firma tüm teklif, sözleşme ve raporlara otomatik yansır.
             </p>
           </div>
           <button
-            onClick={() => setShowCreateModal(true)}
-            className="shrink-0 flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition active:scale-95 cursor-pointer"
+            type="button"
+            onClick={() => {
+              setCreateModalError(null);
+              setShowCreateModal(true);
+            }}
+            className={`shrink-0 min-h-9 flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition cursor-pointer ${focusRing}`}
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4" aria-hidden="true" />
             Yeni Firma Kaydet
           </button>
         </div>
@@ -1315,49 +1426,62 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
             return (
               <div
                 key={p.companyName}
-                onClick={() => !isActive && switchProfile(p.companyName)}
-                className={`relative border-2 rounded-xl p-4 cursor-pointer transition-all flex flex-col justify-between group ${
+                className={`relative border rounded-xl p-4 transition-all flex flex-col justify-between gap-3 ${
                   isActive
-                    ? 'border-indigo-600 bg-indigo-50/20 shadow-xs'
-                    : 'border-slate-200 bg-white hover:border-indigo-300 hover:bg-slate-50/30'
+                    ? isDark
+                      ? 'border-indigo-500 bg-indigo-950/30 ring-1 ring-indigo-500/40'
+                      : 'border-indigo-600 bg-indigo-50/30 ring-1 ring-indigo-600/20'
+                    : isDark
+                    ? 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
+                    : 'border-slate-200 bg-white hover:border-indigo-300'
                 }`}
               >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => !isActive && switchProfile(p.companyName)}
+                  className={`text-left w-full space-y-2 rounded-lg cursor-pointer ${focusRing}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       {p.logoBase64 ? (
-                        <img src={p.logoBase64} alt={p.companyName} className="h-6 max-w-[60px] object-contain rounded" />
+                        <img src={p.logoBase64} alt={p.companyName} className="h-6 max-w-[60px] object-contain rounded shrink-0" />
                       ) : (
-                        <div className="p-1.5 bg-slate-100 rounded text-slate-500">
-                          <Building className="w-4 h-4" />
+                        <div className={`p-1.5 rounded shrink-0 ${isDark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-500'}`}>
+                          <Building className="w-4 h-4" aria-hidden="true" />
                         </div>
                       )}
-                      <span className="font-bold text-xs text-slate-800 line-clamp-1">{p.companyName}</span>
+                      <span className={`font-bold text-xs truncate ${textPrimary}`}>{p.companyName}</span>
                     </div>
                     {isActive && (
-                      <span className="inline-flex items-center gap-1 text-[10px] bg-indigo-600 text-white font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
-                        <CheckCircle2 className="w-3 h-3" />
+                      <span className={`inline-flex items-center gap-1 text-[11px] font-semibold shrink-0 ${
+                        isDark ? 'text-indigo-400' : 'text-indigo-700'
+                      }`}>
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                         Aktif
                       </span>
                     )}
                   </div>
-                  <p className="text-[10px] text-slate-500 line-clamp-2 min-h-[30px] leading-relaxed">{p.legalName}</p>
-                </div>
+                  <p className={`text-[11px] line-clamp-2 min-h-[32px] leading-relaxed ${textMuted}`}>{p.legalName}</p>
+                </button>
 
-                <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-slate-100">
-                  <span className="text-[10px] text-slate-400 font-mono">Temsilci: {p.authorizedPerson || 'Belirtilmedi'}</span>
+                <div className={`flex items-center justify-between pt-2.5 border-t ${borderHairline}`}>
+                  <span className={`text-[11px] font-mono truncate ${textMuted}`}>
+                    Temsilci: {p.authorizedPerson || 'Belirtilmedi'}
+                  </span>
                   {profiles.length > 1 && (
                     <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (confirm(`"${p.companyName}" firmasını silmek istediğinizden emin misiniz?`)) {
-                          deleteProfile(p.companyName);
-                        }
-                      }}
-                      className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer"
+                      type="button"
+                      aria-label={`${p.companyName} firmasını sil`}
+                      onClick={() => setConfirmAction({ type: 'delete_profile', companyName: p.companyName })}
+                      className={`min-h-8 min-w-8 inline-flex items-center justify-center rounded-lg transition cursor-pointer shrink-0 ${focusRing} ${
+                        isDark
+                          ? 'text-slate-400 hover:text-rose-400 hover:bg-rose-950/60'
+                          : 'text-slate-500 hover:text-rose-600 hover:bg-rose-50'
+                      }`}
                       title="Firmayı Sil"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </button>
                   )}
                 </div>
@@ -1369,76 +1493,119 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
 
       {/* NEW COMPANY REGISTRATION MODAL/OVERLAY */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-fadeIn print:hidden">
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-xl w-full max-w-md space-y-4 animate-scaleUp">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs print:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-company-modal-title"
+          onClick={() => {
+            setShowCreateModal(false);
+            setCreateModalError(null);
+          }}
+        >
+          <div
+            className={`${surfaceCard} border rounded-2xl p-6 shadow-xl w-full max-w-md space-y-4`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={`flex items-center justify-between pb-3 border-b ${borderHairline}`}>
               <div className="flex items-center gap-2">
-                <Building className="w-5 h-5 text-indigo-600" />
-                <h3 className="text-sm font-extrabold text-slate-900">Yeni Firma Profil Kaydı</h3>
+                <Building className="w-5 h-5 text-indigo-600" aria-hidden="true" />
+                <h3 id="create-company-modal-title" className={`text-sm font-extrabold ${textPrimary}`}>
+                  Yeni Firma Profil Kaydı
+                </h3>
               </div>
               <button
-                onClick={() => setShowCreateModal(false)}
-                className="text-slate-400 hover:text-slate-600 text-sm font-semibold"
+                type="button"
+                aria-label="Kapat"
+                onClick={() => {
+                  setShowCreateModal(false);
+                  setCreateModalError(null);
+                }}
+                className={`min-h-8 min-w-8 inline-flex items-center justify-center rounded-lg text-sm font-semibold cursor-pointer ${textMuted} hover:text-slate-700 ${focusRing}`}
               >
-                Kapat
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
+            {createModalError && (
+              <div role="alert" className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-xs font-medium text-rose-800 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{createModalError}</span>
+              </div>
+            )}
+
             <form onSubmit={handleCreateNewProfileSubmit} className="space-y-4">
               <div className="space-y-1">
-                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">Kısa Firma Adı / Marka *</label>
+                <label htmlFor="new-company-name" className={`block text-[11px] font-bold uppercase tracking-wider ${textSecondary}`}>
+                  Kısa Firma Adı / Marka *
+                </label>
                 <input
+                  id="new-company-name"
                   type="text"
                   required
                   placeholder="Örn: AB GÜVEN YAPI"
                   value={newCompanyName}
-                  onChange={(e) => setNewCompanyName(e.target.value)}
-                  className="w-full text-xs font-semibold px-3 py-2 border border-slate-200 rounded-xl focus:border-indigo-500 focus:outline-none bg-slate-50 focus:bg-white transition"
+                  onChange={(e) => {
+                    setNewCompanyName(e.target.value);
+                    setCreateModalError(null);
+                  }}
+                  className={`w-full min-h-10 text-xs font-semibold px-3 py-2 border rounded-xl focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition ${inputSurface}`}
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">Tam Resmî Şirket Ünvanı *</label>
+                <label htmlFor="new-company-legal-name" className={`block text-[11px] font-bold uppercase tracking-wider ${textSecondary}`}>
+                  Tam Resmî Şirket Ünvanı *
+                </label>
                 <input
+                  id="new-company-legal-name"
                   type="text"
                   required
                   placeholder="Örn: AB GÜVEN YAPI TAAHHÜT MÜHENDİSLİK A.Ş."
                   value={newCompanyLegalName}
                   onChange={(e) => setNewCompanyLegalName(e.target.value)}
-                  className="w-full text-xs font-semibold px-3 py-2 border border-slate-200 rounded-xl focus:border-indigo-500 focus:outline-none bg-slate-50 focus:bg-white transition"
+                  className={`w-full min-h-10 text-xs font-semibold px-3 py-2 border rounded-xl focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition ${inputSurface}`}
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">İmza Yetkilisi / Temsilci Personel *</label>
+                <label htmlFor="new-authorized-person" className={`block text-[11px] font-bold uppercase tracking-wider ${textSecondary}`}>
+                  İmza Yetkilisi / Temsilci Personel *
+                </label>
                 <input
+                  id="new-authorized-person"
                   type="text"
                   required
                   placeholder="Örn: İnş. Müh. Alpaslan Beyoğlu"
                   value={newAuthorizedPerson}
                   onChange={(e) => setNewAuthorizedPerson(e.target.value)}
-                  className="w-full text-xs font-semibold px-3 py-2 border border-slate-200 rounded-xl focus:border-indigo-500 focus:outline-none bg-slate-50 focus:bg-white transition"
+                  className={`w-full min-h-10 text-xs font-semibold px-3 py-2 border rounded-xl focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition ${inputSurface}`}
                 />
               </div>
 
-              <div className="p-3 bg-indigo-50/50 rounded-xl flex items-start gap-2.5">
-                <AlertCircle className="w-4 h-4 shrink-0 text-indigo-600 mt-0.5" />
-                <p className="text-[10px] text-indigo-900 leading-relaxed font-medium">
+              <div className={`p-3 rounded-xl flex items-start gap-2.5 border ${
+                isDark ? 'bg-indigo-950/40 border-indigo-900' : 'bg-indigo-50/50 border-indigo-100'
+              }`}>
+                <AlertCircle className={`w-4 h-4 shrink-0 mt-0.5 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} aria-hidden="true" />
+                <p className={`text-[11px] leading-relaxed font-medium ${isDark ? 'text-indigo-200' : 'text-indigo-900'}`}>
                   Yeni firma profili kaydedildiğinde mevcut adres, iletişim, banka ve vergi dairesi şablon bilgileri otomatik olarak kopyalanacaktır. Kayıt işleminden sonra bu alanları dilediğiniz gibi güncelleyebilirsiniz.
                 </p>
               </div>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <div className={`flex items-center justify-end gap-2.5 pt-2 border-t ${borderHairline}`}>
                 <button
                   type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2 text-xs font-bold text-slate-500 hover:text-slate-700 bg-slate-100 rounded-lg transition"
+                  onClick={() => {
+                    setShowCreateModal(false);
+                    setCreateModalError(null);
+                  }}
+                  className={`min-h-10 px-4 py-2 text-xs font-bold border rounded-lg transition cursor-pointer ${secondaryBtn} ${focusRing}`}
                 >
                   İptal
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm transition"
+                  className={`min-h-10 px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm transition cursor-pointer ${focusRing}`}
                 >
                   Firma Kaydet ve Aktif Et
                 </button>
@@ -1911,7 +2078,7 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
             </div>
 
             <p className="text-xs text-slate-600">
-              Aşağıdaki anahtarları kullanarak resmî teklif, hakediş raporu ve sözleşme çıktıverinde hangi firma bilgilerinin ve yetkililerin yer alacağını özelleştirebilirsiniz.
+              Aşağıdaki anahtarları kullanarak resmî teklif, hakediş raporu ve sözleşme çıktılarında hangi firma bilgilerinin ve yetkililerin yer alacağını özelleştirebilirsiniz.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1968,9 +2135,9 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
           <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <span className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Award className="w-4 h-4 text-indigo-600" /> Kurumsal Logo
+                <Award className="w-4 h-4 text-indigo-600" aria-hidden="true" /> Kurumsal Logo
               </span>
-              <span className="text-[10px] text-slate-400 font-medium">PNG / JPG</span>
+              <span className="text-[11px] text-slate-500 font-medium">PNG / JPG</span>
             </div>
 
             <div className="w-full h-36 border-2 border-dashed border-slate-300 rounded-xl flex items-center justify-center overflow-hidden bg-slate-50 relative group">
@@ -1982,36 +2149,37 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                 />
               ) : (
                 <div className="text-center p-4 text-slate-400 space-y-1">
-                  <Building className="w-8 h-8 mx-auto stroke-1" />
+                  <Building className="w-8 h-8 mx-auto stroke-1" aria-hidden="true" />
                   <p className="text-xs font-medium">Logo Yüklenmedi</p>
-                  <p className="text-[10px] text-slate-400">Teklif, sözleşme, şartname ve başlıklarda kurumsal monogram gösterilir</p>
+                  <p className="text-[11px] text-slate-400">Teklif, sözleşme, şartname ve başlıklarda kurumsal monogram gösterilir</p>
                 </div>
               )}
             </div>
 
-            <p className="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border border-slate-100 leading-relaxed">
-              💡 <strong>Tek Merkezden Yönetim:</strong> Yüklediğiniz logo; Üst Başlık, Mobil Ekran, Teklif, Sözleşme, Şartname, Şantiye Takip ve PDF çıktılarının tamamında otomatik olarak tek ve aynı logo olarak kullanılır.
+            <p className="text-xs text-slate-600 leading-relaxed">
+              <strong className="text-slate-800">Tek Merkezden Yönetim:</strong> Yüklediğiniz logo; üst başlık, mobil ekran, teklif, sözleşme, şartname, şantiye takip ve PDF çıktılarının tamamında otomatik olarak kullanılır.
             </p>
 
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => logoInputRef.current?.click()}
-                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg text-xs font-bold transition cursor-pointer"
+                className={`flex-1 min-h-9 flex items-center justify-center gap-1.5 px-3 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-lg text-xs font-bold transition cursor-pointer ${focusRing}`}
               >
-                <Upload className="w-3.5 h-3.5" /> Logo Yükle / Değiştir
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" /> Logo Yükle / Değiştir
               </button>
               {formData.logoBase64 && (
                 <button
                   type="button"
+                  aria-label="Logoyu kaldır"
                   onClick={() => {
                     removeLogo();
                     setFormData((prev) => ({ ...prev, logoBase64: '' }));
                   }}
-                  className="p-2 bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200 rounded-lg text-xs transition cursor-pointer"
+                  className={`min-h-9 min-w-9 inline-flex items-center justify-center bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200 rounded-lg text-xs transition cursor-pointer ${focusRing}`}
                   title="Logoyu Kaldır"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
                 </button>
               )}
               <input
@@ -2028,9 +2196,9 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
           <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <span className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Stamp className="w-4 h-4 text-emerald-600" /> Resmî Kaşe & İmza
+                <Stamp className="w-4 h-4 text-emerald-600" aria-hidden="true" /> Resmî Kaşe & İmza
               </span>
-              <span className="text-[10px] text-slate-400 font-medium">Saydam PNG</span>
+              <span className="text-[11px] text-slate-500 font-medium">Saydam PNG</span>
             </div>
 
             <div className="w-full h-36 border-2 border-dashed border-slate-300 rounded-xl flex items-center justify-center overflow-hidden bg-slate-50 relative group">
@@ -2042,9 +2210,9 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
                 />
               ) : (
                 <div className="text-center p-4 text-slate-400 space-y-1">
-                  <Stamp className="w-8 h-8 mx-auto stroke-1" />
+                  <Stamp className="w-8 h-8 mx-auto stroke-1" aria-hidden="true" />
                   <p className="text-xs font-medium">Kaşe / İmza Yüklenmedi</p>
-                  <p className="text-[10px] text-slate-400">Raporlarda imza çizgisi görünür</p>
+                  <p className="text-[11px] text-slate-400">Raporlarda imza çizgisi görünür</p>
                 </div>
               )}
             </div>
@@ -2053,18 +2221,22 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
               <button
                 type="button"
                 onClick={() => stampInputRef.current?.click()}
-                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-lg text-xs font-bold transition"
+                className={`flex-1 min-h-9 flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-lg text-xs font-bold transition cursor-pointer ${focusRing}`}
               >
-                <Upload className="w-3.5 h-3.5" /> Kaşe/İmza Yükle
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" /> Kaşe/İmza Yükle
               </button>
               {formData.stampBase64 && (
                 <button
                   type="button"
-                  onClick={removeStamp}
-                  className="p-2 bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200 rounded-lg text-xs transition"
+                  aria-label="Kaşeyi kaldır"
+                  onClick={() => {
+                    removeStamp();
+                    setFormData((prev) => ({ ...prev, stampBase64: '' }));
+                  }}
+                  className={`min-h-9 min-w-9 inline-flex items-center justify-center bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200 rounded-lg text-xs transition cursor-pointer ${focusRing}`}
                   title="Kaşeyi Kaldır"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
                 </button>
               )}
               <input
@@ -2081,9 +2253,9 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
           <div className="bg-slate-900 text-white rounded-2xl p-5 shadow-sm space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" /> Resmî Belge İmza Bloğu
+                <ShieldCheck className="w-4 h-4 text-emerald-400" aria-hidden="true" /> Resmî Belge İmza Bloğu
               </span>
-              <span className="text-[10px] text-emerald-400 font-semibold bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800">
+              <span className="text-[11px] text-emerald-400 font-semibold">
                 Canlı Önizleme
               </span>
             </div>
@@ -2135,7 +2307,7 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
             </div>
 
             {validationError && (
-              <div className="p-3 bg-rose-500/20 border border-rose-400/50 rounded-lg text-[11px] text-rose-100 leading-relaxed">
+              <div role="alert" className="p-3 bg-rose-500/20 border border-rose-400/50 rounded-lg text-[11px] text-rose-100 leading-relaxed">
                 {validationError}
               </div>
             )}
@@ -2143,15 +2315,34 @@ export const CompanyProfileTab: React.FC<CompanyProfileTabProps> = ({
             <button
               type="button"
               onClick={handleSave}
-              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-2 shadow-sm"
+              className={`w-full min-h-10 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-2 shadow-sm cursor-pointer ${focusRing}`}
             >
-              <Save className="w-4 h-4" /> Tüm Değişiklikleri Kaydet
+              <Save className="w-4 h-4" aria-hidden="true" /> Tüm Değişiklikleri Kaydet
             </button>
           </div>
         </div>
       </div>
       </div>
       )}
+
+      <ConfirmModal
+        isOpen={confirmAction !== null}
+        title={
+          confirmAction?.type === 'reset'
+            ? 'Firma bilgileri sıfırlansın mı?'
+            : 'Firma profili silinsin mi?'
+        }
+        message={
+          confirmAction?.type === 'reset'
+            ? 'Aktif firma profilindeki tüm unvan, yetkili, banka ve çıktı tercihleri varsayılan fabrika ayarlarına döndürülecek.'
+            : `“${confirmAction?.type === 'delete_profile' ? confirmAction.companyName : ''}” firma profili havuzdan kalıcı olarak silinecek.`
+        }
+        confirmLabel={confirmAction?.type === 'reset' ? 'Varsayılanlara Sıfırla' : 'Firmayı Sil'}
+        isDestructive
+        theme={normalizedTheme}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={handleConfirmAction}
+      />
     </div>
   );
 };

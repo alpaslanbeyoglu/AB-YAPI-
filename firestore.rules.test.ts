@@ -609,4 +609,52 @@ describe('Firestore Security Rules', () => {
       setDoc(doc(userADb, `users/uid_a/projects/${overMaxId}`), VALID_PROJECT(overMaxId))
     );
   });
+
+  it('16. Firma profili kalıcı birim fiyat katalog alanlarını yalnızca geçerli map olarak kabul eder', async () => {
+    const userADb = testEnv
+      .authenticatedContext('uid_a', {
+        email: 'user_a@firma.com',
+        email_verified: true,
+        firebase: { sign_in_provider: 'google.com' },
+      })
+      .firestore();
+
+    await assertSucceeds(
+      setDoc(
+        doc(userADb, 'users/uid_a/companyProfiles/ab_yapi_prices'),
+        VALID_PROFILE({
+          basePrices: {
+            priceGas: { amount: 82000, currency: 'TRY', month: '2026-12', source: 'Kullanıcı Güncel Fiyatı' },
+          },
+          constructionMaterialPrices: {
+            concrete: { c30_37: 4200 },
+            reinforcement: { s420_nervurlu: 38500 },
+            month: '2026-12',
+            source: 'Kullanıcı Güncel Fiyatı',
+            updatedAt: '2026-12-05T10:00:00.000Z',
+          },
+          laborReference: {
+            minimumMonthlyWage: 28075.5,
+            minimumWageType: 'net',
+            artisanDailyPercent: 8,
+            updatedAt: '2026-12',
+          },
+        })
+      )
+    );
+
+    await assertFails(
+      setDoc(
+        doc(userADb, 'users/uid_a/companyProfiles/ab_yapi_bad_prices'),
+        VALID_PROFILE({ basePrices: 'not-a-map' })
+      )
+    );
+
+    await assertFails(
+      setDoc(
+        doc(userADb, 'users/uid_a/companyProfiles/ab_yapi_shadow_prices'),
+        VALID_PROFILE({ basePrices: {}, shadowField: true })
+      )
+    );
+  });
 });

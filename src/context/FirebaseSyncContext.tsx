@@ -25,6 +25,7 @@ import {
   getLegacySafeProfileKey,
   resolveProjectProgressKeys,
   getLocalProgressItemByKeys,
+  buildCompanyProfileCloudPayload,
   validateCompanyProfileForCloud,
   FIRESTORE_DOC_BYTE_LIMIT,
   getUtf8ByteSize,
@@ -525,10 +526,10 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const docRef = doc(db, 'users', userId, 'projects', safeKey);
       const payload = sanitizeForFirestore({
         id: safeKey,
-        version: project.version || '1.0.0',
-        savedAt: project.savedAt || nowIso,
-        updatedAt: project.updatedAt || project.savedAt || nowIso,
-        projectAddress: (project.projectAddress || 'Varsayılan Proje').slice(0, 300),
+        version: String(project.version || '1.0.0').slice(0, 30),
+        savedAt: String(project.savedAt || nowIso).slice(0, 50),
+        updatedAt: String(project.updatedAt || project.savedAt || nowIso).slice(0, 50),
+        projectAddress: (project.projectAddress || 'Varsayılan Proje').trim().slice(0, 300) || 'Varsayılan Proje',
         params: project.params || {},
         results: project.results || {},
         buildingModelParams: project.buildingModelParams || null,
@@ -833,15 +834,15 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setLastSyncError(null);
     const safeKey = getSafeProfileKey(profile.companyName);
     try {
-      const docRef = doc(db, 'users', userId, 'companyProfiles', safeKey);
-      const payload = sanitizeForFirestore({
-        ...profile,
-        updatedAt: profile.updatedAt || new Date().toISOString(),
-      });
-      const validation = validateCompanyProfileForCloud(payload);
+      const validation = validateCompanyProfileForCloud(profile);
       if (!validation.valid) {
         throw new Error(validation.reason || 'Firma profili bulut güvenlik kurallarıyla uyumlu değil.');
       }
+      const docRef = doc(db, 'users', userId, 'companyProfiles', safeKey);
+      const payload = buildCompanyProfileCloudPayload({
+        ...profile,
+        updatedAt: profile.updatedAt || new Date().toISOString(),
+      });
       await setDoc(docRef, payload);
       setSyncStatus('synced');
     } catch (error) {
@@ -906,11 +907,15 @@ export const FirebaseSyncProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setLastSyncError(null);
     try {
       const docRef = doc(db, 'users', userId, 'settings', 'activeState');
+      const safeUpdatedAt =
+        typeof updatedAt === 'string' && updatedAt.trim().length >= 10
+          ? updatedAt.trim().slice(0, 50)
+          : new Date().toISOString();
       const payload = sanitizeForFirestore({
         params: params || {},
         buildingModel: buildingModel || null,
         uiState: uiState || null,
-        updatedAt: updatedAt || new Date().toISOString(),
+        updatedAt: safeUpdatedAt,
       });
       await setDoc(docRef, payload);
       setSyncStatus('synced');

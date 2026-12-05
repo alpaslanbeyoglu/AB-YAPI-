@@ -89,11 +89,7 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({ children }) => {
     }
   };
 
-  const handleOpenInNewTab = () => {
-    if (typeof window !== 'undefined') {
-      window.open(window.location.origin, '_blank', 'noopener,noreferrer');
-    }
-  };
+  const newTabHref = typeof window !== 'undefined' ? window.location.origin : '/';
 
   if (loading || licenseLoading) {
     return (
@@ -190,14 +186,15 @@ export const LicenseGate: React.FC<LicenseGateProps> = ({ children }) => {
             </button>
 
             {(isInsideIframe || (isStandalonePWA && !!displayedError)) && (
-              <button
-                type="button"
-                onClick={handleOpenInNewTab}
+              <a
+                href={newTabHref}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-sm transition-all text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 active:scale-[0.98] cursor-pointer"
               >
                 <ExternalLink className="h-4 w-4" />
                 {isStandalonePWA ? 'Tarayıcıda Aç ve Giriş Yap' : 'Uygulamayı Yeni Sekmede Aç'}
-              </button>
+              </a>
             )}
           </div>
         </div>

@@ -471,6 +471,151 @@ export function mergeCompanyProfiles(
   };
 }
 
+export const COMPANY_PROFILE_STRING_LIMITS = {
+  companyName: 100,
+  legalName: 250,
+  slogan: 200,
+  tagline: 300,
+  authorizedPerson: 100,
+  authorizedTitle: 100,
+  authorizedChamberNo: 50,
+  authorizedChamber: 50,
+  authorizedPerson2: 100,
+  authorizedTitle2: 100,
+  authorizedChamberNo2: 50,
+  authorizedChamber2: 50,
+  phone: 50,
+  email: 100,
+  website: 100,
+  address: 500,
+  taxOffice: 100,
+  taxNumber: 50,
+  tradeRegistryNo: 100,
+  mersisNo: 50,
+  contractorLicenceNo: 100,
+  chamberNo: 100,
+  iban: 100,
+  bankName: 150,
+  logoBase64: FIRESTORE_MEDIA_CHAR_LIMIT,
+  stampBase64: FIRESTORE_MEDIA_CHAR_LIMIT,
+  stampUrl: FIRESTORE_MEDIA_CHAR_LIMIT,
+  updatedAt: 50,
+} as const;
+
+export const COMPANY_PROFILE_MAP_KEYS = [
+  'printOptions',
+  'basePrices',
+  'laborReference',
+  'basePriceExchange',
+  'urbanTransformationSupport',
+  'constructionMaterialPrices',
+] as const;
+
+const MEDIA_PROFILE_KEYS = new Set<keyof typeof COMPANY_PROFILE_STRING_LIMITS>([
+  'logoBase64',
+  'stampBase64',
+  'stampUrl',
+]);
+
+function sanitizeMapValueForFirestore(value: unknown): unknown {
+  if (value === undefined) return undefined;
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') {
+    return value;
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => {
+      const cleanItem = sanitizeMapValueForFirestore(item);
+      return cleanItem === undefined ? null : cleanItem;
+    });
+  }
+  if (typeof value === 'object') {
+    const cleanObj: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      const cleanVal = sanitizeMapValueForFirestore(v);
+      if (cleanVal !== undefined) {
+        cleanObj[k] = cleanVal;
+      }
+    }
+    return cleanObj;
+  }
+  return undefined;
+}
+
+/**
+ * Builds a Firestore-safe CompanyProfile payload strictly matching the allowlisted
+ * keys, types, and maxLength bounds in firebase-blueprint.json and firestore.rules.
+ * Unknown/legacy shadow fields are stripped so hasOnly checks never reject valid profiles.
+ */
+export function buildCompanyProfileCloudPayload(
+  profile: CompanyProfile | Record<string, unknown>
+): Record<string, unknown> {
+  const source = profile as Record<string, unknown>;
+  const payload: Record<string, unknown> = {};
+
+  for (const [key, maxLen] of Object.entries(COMPANY_PROFILE_STRING_LIMITS) as Array<
+    [keyof typeof COMPANY_PROFILE_STRING_LIMITS, number]
+  >) {
+    const raw = source[key];
+    if (key === 'companyName' || key === 'legalName') {
+      const text =
+        typeof raw === 'string'
+          ? raw.trim()
+          : typeof raw === 'number' || typeof raw === 'boolean'
+          ? String(raw).trim()
+          : '';
+      payload[key] = text.slice(0, maxLen);
+      continue;
+    }
+
+    if (key === 'updatedAt') {
+      const rawUpdated = typeof raw === 'string' ? raw.trim() : '';
+      payload.updatedAt = (rawUpdated || new Date().toISOString()).slice(0, maxLen);
+      continue;
+    }
+
+    if (MEDIA_PROFILE_KEYS.has(key)) {
+      if (typeof raw === 'string') {
+        payload[key] = raw;
+      } else if (raw === null) {
+        payload[key] = null;
+      }
+      continue;
+    }
+
+    if (raw === undefined) continue;
+    if (raw === null) {
+      payload[key] = null;
+    } else if (typeof raw === 'string') {
+      payload[key] = raw.slice(0, maxLen);
+    } else if (typeof raw === 'number' || typeof raw === 'boolean') {
+      payload[key] = String(raw).slice(0, maxLen);
+    }
+  }
+
+  for (const mapKey of COMPANY_PROFILE_MAP_KEYS) {
+    const raw = source[mapKey];
+    if (raw === undefined) continue;
+    if (raw === null) {
+      payload[mapKey] = null;
+      continue;
+    }
+    if (typeof raw === 'object' && !Array.isArray(raw) && !(raw instanceof Date)) {
+      const cleanMap = sanitizeMapValueForFirestore(raw);
+      if (cleanMap && typeof cleanMap === 'object' && !Array.isArray(cleanMap)) {
+        payload[mapKey] = cleanMap;
+      }
+    }
+  }
+
+  return payload;
+}
+
 export interface CompanyProfileCloudValidationResult {
   valid: boolean;
   reason?: string;
@@ -483,28 +628,28 @@ export interface CompanyProfileCloudValidationResult {
 export function validateCompanyProfileForCloud(
   profile: CompanyProfile
 ): CompanyProfileCloudValidationResult {
-  const companyName = typeof profile.companyName === 'string' ? profile.companyName.trim() : '';
-  const legalName = typeof profile.legalName === 'string' ? profile.legalName.trim() : '';
+  const rawCompanyName = typeof profile.companyName === 'string' ? profile.companyName.trim() : '';
+  const rawLegalName = typeof profile.legalName === 'string' ? profile.legalName.trim() : '';
 
-  if (!companyName) {
+  if (!rawCompanyName) {
     return {
       valid: false,
       reason: 'Kısa Firma Adı (Marka) boş bırakılamaz. Lütfen kısa firma adını giriniz.',
     };
   }
-  if (companyName.length > 100) {
+  if (rawCompanyName.length > COMPANY_PROFILE_STRING_LIMITS.companyName) {
     return {
       valid: false,
       reason: 'Kısa Firma Adı en fazla 100 karakter olabilir.',
     };
   }
-  if (!legalName) {
+  if (!rawLegalName) {
     return {
       valid: false,
       reason: 'Tam Ticari Ünvan (Resmî Şirket Adı) boş bırakılamaz. Lütfen şirket unvanını giriniz.',
     };
   }
-  if (legalName.length > 250) {
+  if (rawLegalName.length > COMPANY_PROFILE_STRING_LIMITS.legalName) {
     return {
       valid: false,
       reason: 'Tam Ticari Ünvan en fazla 250 karakter olabilir.',
@@ -535,7 +680,8 @@ export function validateCompanyProfileForCloud(
     };
   }
 
-  const totalBytes = getUtf8ByteSize(JSON.stringify(profile));
+  const cloudPayload = buildCompanyProfileCloudPayload(profile);
+  const totalBytes = getUtf8ByteSize(JSON.stringify(cloudPayload));
   if (totalBytes > FIRESTORE_DOC_BYTE_LIMIT) {
     return {
       valid: false,

@@ -405,7 +405,9 @@ export interface ProjectParams {
 
   // İnovatif Seçenekler (Yerden Isıtma, Su Arıtma, Klima, Banyo & Mutfak Konforu)
   hasUnderfloorHeating?: boolean;
+  underfloorHeatingPricePerM2?: number; // Yerden ısıtma m² birim fiyatı (TL/m²)
   hasWaterFiltration?: boolean;
+  waterFiltrationPrice?: number; // Merkezi su arıtma sistem toplam fiyatı (TL)
   hasAcOption?: boolean; // Klima konfor paketi aktif mi?
   acType?: '12k_btu' | '18k_btu' | '24k_btu' | 'multi_split' | 'infrastructure_only'; // Seçilen klima tipi ve BTU gücü
   acCustomPricePerFlat?: number; // Daire başı özel klima birim fiyatı (opsiyonel)

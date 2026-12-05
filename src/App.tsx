@@ -400,7 +400,18 @@ export default function App() {
     return true;
   });
 
+  const isFlowCompactMode = activeTab === 'kurulum' && isProjectFlowOpen;
+  const effectiveSidebarOpen = sidebarOpen && !isFlowCompactMode;
+
   const toggleSidebar = useCallback(() => {
+    if (isFlowCompactMode) {
+      setIsProjectFlowOpen(false);
+      setSidebarOpen(true);
+      try {
+        localStorage.setItem('ab_yapi_sidebar', 'true');
+      } catch (e) {}
+      return;
+    }
     setSidebarOpen((prev) => {
       const next = !prev;
       try {
@@ -408,7 +419,7 @@ export default function App() {
       } catch (e) {}
       return next;
     });
-  }, []);
+  }, [isFlowCompactMode]);
 
   const focusElementById = (targetId?: string) => {
     if (!targetId) return;
@@ -508,7 +519,7 @@ export default function App() {
 
   const activateProjectTabs = () => {
     setTabsConfig(prev => prev.map(t => {
-      if (t.category === 'project_studio') return { ...t, visible: true };
+      if (t.id === 'kurulum') return { ...t, visible: true };
       return t;
     }));
   };
@@ -1387,7 +1398,10 @@ const handleQuickSave = () => {
 };
 
 
-  const handleStartNewProject = (customAddress?: string) => {
+  const handleStartNewProject = (
+    customAddress?: string,
+    options?: { targetTab?: TabId; projectName?: string }
+  ) => {
     if (
       !addressBelongsToAnotherProject &&
       !isAddressDeleted(params.projectAddress) &&
@@ -1398,7 +1412,10 @@ const handleQuickSave = () => {
     }
 
     openedArchiveKeyRef.current = null;
-    const initialP = { ...getInitialProjectParams(customAddress ?? ''), ...newPriceDefaults() };
+    const baseInitial = { ...getInitialProjectParams(customAddress ?? ''), ...newPriceDefaults() };
+    const initialP = options?.projectName
+      ? { ...baseInitial, projectName: options.projectName }
+      : baseInitial;
     const initialModel = getInitialBuildingModelParams();
 
     setParams(initialP);
@@ -1409,11 +1426,19 @@ const handleQuickSave = () => {
     } catch (e) {}
 
     activateProjectTabs();
-    setActiveTab('kurulum');
-    setRequestedSetupStep(1);
-    showNotification('success', addressBelongsToAnotherProject
-      ? 'Kayıtlı proje korunarak yeni çalışma alanı açıldı.'
-      : 'Yeni proje çalışma alanı açıldı.');
+    const targetTab = options?.targetTab ?? 'kurulum';
+    setActiveTab(targetTab);
+    if (targetTab === 'kurulum') {
+      setRequestedSetupStep(1);
+    }
+    showNotification(
+      'success',
+      options?.targetTab === 'surec' && options?.projectName
+        ? `"${options.projectName}" için yeni şantiye takip alanı açıldı.`
+        : addressBelongsToAnotherProject
+        ? 'Kayıtlı proje korunarak yeni çalışma alanı açıldı.'
+        : 'Yeni proje çalışma alanı açıldı.'
+    );
   };
 
   const handleExportJson = (includeHistory = false) => {
@@ -1836,14 +1861,13 @@ const handleQuickSave = () => {
       }`}
     >
       <div className="flex flex-1 relative w-full min-w-0">
-        {/* DESKTOP SIDEBAR (Isolated memoized component; hidden on mobile and at xl+ when Project Flow Diagram is expanded) */}
+        {/* DESKTOP SIDEBAR (Isolated memoized component; automatically compacts to w-16 rail when Project Flow Diagram is open) */}
         <SidebarNav
           categorizedTabs={categorizedTabs}
           activeTab={activeTab}
           isStudioContextActive={isStudioContextActive}
           activeSidebarStage={activeSidebarStage}
-          sidebarOpen={sidebarOpen}
-          isHiddenForFlowDiagram={activeTab === 'kurulum' && isProjectFlowOpen}
+          sidebarOpen={effectiveSidebarOpen}
           theme={theme}
           archiveProjectCount={archiveProjectCount}
           activeProjectName={params.projectName || ''}
@@ -1861,10 +1885,9 @@ const handleQuickSave = () => {
 
         {/* RIGHT CONTENT BODY COLUMN */}
         <div className="flex-1 flex flex-col min-w-0 overflow-x-clip relative">
-          {/* Compact Top Bar (visible only when SidebarNav is hidden: mobile or xl+ flow diagram) */}
+          {/* Compact Top Bar (mobile only; desktop navigation lives persistently in SidebarNav) */}
           <div className="sticky top-0 z-30 print:hidden w-full max-w-full">
             <Header
-              showLogoOnDesktop={activeTab === 'kurulum' && isProjectFlowOpen}
               theme={theme}
               onOpenPageSettings={handleOpenMenuSettings}
             />
@@ -1882,7 +1905,7 @@ const handleQuickSave = () => {
               <select
                 aria-label="Uygulama bölümü"
                 value={activeTab}
-                onChange={(event) => setActiveTab(event.currentTarget.value as TabId)}
+                onChange={(event) => handleSidebarSelectTab(event.currentTarget.value as TabId)}
                 className={`min-h-11 min-w-0 flex-1 rounded-lg border px-3 text-sm font-semibold ${
                   isDark
                     ? 'border-slate-700 bg-slate-800 text-slate-100'
@@ -1893,7 +1916,8 @@ const handleQuickSave = () => {
                   const categoryTabs = tabsConfig.filter(tab =>
                     tab.category === category.id && (
                       tab.id === activeTab ||
-                      (tab.visible && (category.id === 'contractor_core' || tab.id === 'kurulum'))
+                      (category.id === 'contractor_core' && tab.visible) ||
+                      (category.id === 'project_studio' && tab.id === 'kurulum' && effectiveWorkbenchVisible && activeTab !== 'profile')
                     )
                   );
                   if (categoryTabs.length === 0) return null;
@@ -1923,13 +1947,7 @@ const handleQuickSave = () => {
 
           {/* Global Live Summary Bar */}
           {activeTab !== 'profile' && (
-            <div
-              className={`md:sticky ${
-                activeTab === 'kurulum' && isProjectFlowOpen
-                  ? 'md:top-0 xl:top-[56px]'
-                  : 'md:top-0'
-              } z-10 print:hidden w-full max-w-full overflow-hidden`}
-            >
+            <div className="md:sticky md:top-0 z-10 print:hidden w-full max-w-full overflow-hidden">
               <CompactSummaryBar
                 results={results}
                 params={params}
@@ -2152,9 +2170,30 @@ const handleQuickSave = () => {
             <CompletedProjectsTab
               theme={theme}
               onTrackProgress={(title, address) => {
-                updateCalculatorParams({ projectAddress: address || title });
-                showNotification('success', `"${title}" şantiye ve süreç takip paneli yüklendi.`);
-                setActiveTab('surec');
+                const targetAddress = (address || title || '').trim();
+                const targetAddressKey = getSafeProjectKey(targetAddress);
+                const targetTitleKey = getSafeProjectKey(title || '');
+                const normalizedTitle = (title || '').trim().toLowerCase();
+
+                const matchedProject = currentArchive.find((proj) => {
+                  const projAddressKey = getSafeProjectKey(proj.projectAddress || '');
+                  const projName = (proj.params?.projectName || '').trim().toLowerCase();
+                  return (
+                    (targetAddressKey && projAddressKey === targetAddressKey) ||
+                    (targetTitleKey && projAddressKey === targetTitleKey) ||
+                    (normalizedTitle && projName === normalizedTitle)
+                  );
+                });
+
+                if (matchedProject) {
+                  handleLoadProject(matchedProject, 'surec');
+                  return;
+                }
+
+                handleStartNewProject(targetAddress, {
+                  targetTab: 'surec',
+                  projectName: title,
+                });
               }}
             />
           )}
@@ -2168,8 +2207,11 @@ const handleQuickSave = () => {
               onOpenTransferModal={() => setIsProjectTransferOpen(true)}
               theme={theme}
               onNavigate={(targetTab, project) => {
-                if (project) handleLoadProject(project);
-                setActiveTab(targetTab);
+                if (project) {
+                  handleLoadProject(project, targetTab);
+                } else {
+                  setActiveTab(targetTab);
+                }
               }}
               onNewProject={() => handleStartNewProject()}
             />

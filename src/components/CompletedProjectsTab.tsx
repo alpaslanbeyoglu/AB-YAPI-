@@ -1,9 +1,33 @@
-import React, { useState } from 'react';
-import { Building2, Search, Plus, MapPin, Trash2, Printer, CheckCircle2 } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import {
+  Building2,
+  Search,
+  Plus,
+  MapPin,
+  Trash2,
+  Printer,
+  CheckCircle2,
+  X,
+  RotateCcw,
+  ExternalLink,
+  AlertCircle,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
 import { AppTheme } from '../types';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
 import { Logo } from './Logo';
-import { ProjectItem, INITIAL_PROJECTS } from '../utils/completedProjectsData';
+import { ConfirmModal } from './ConfirmModal';
+import {
+  ProjectItem,
+  loadCompletedProjects,
+  saveCompletedProjects,
+  removeCompletedProject,
+  restoreDefaultCompletedProjects,
+  readDeletedDefaultProjectIds,
+  parseSafeCoordinates,
+  buildSafeMapsUrl,
+} from '../utils/completedProjectsData';
 
 interface CompletedProjectsTabProps {
   theme?: AppTheme;
@@ -14,30 +38,41 @@ export const CompletedProjectsTab: React.FC<CompletedProjectsTabProps> = ({
   theme = 'light',
   onTrackProgress,
 }) => {
+  const isDark = theme === 'dark';
   const isGray = theme === 'gray';
-  const cardBg = isGray ? 'bg-slate-200/50' : 'bg-white';
-  const inputBg = isGray
-    ? 'bg-white border-slate-300 focus:ring-slate-500/10 focus:border-slate-500'
-    : 'bg-slate-50 border-slate-200 focus:ring-indigo-500/10 focus:border-indigo-500';
+
+  const cardBg = isDark
+    ? 'bg-slate-900 border-slate-800'
+    : isGray
+    ? 'bg-white border-slate-300'
+    : 'bg-white border-slate-200';
+  const borderHairline = isDark
+    ? 'border-slate-800'
+    : isGray
+    ? 'border-slate-300'
+    : 'border-slate-200';
+  const inputBg = isDark
+    ? 'bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-indigo-500'
+    : isGray
+    ? 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-indigo-500'
+    : 'bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-500';
+  const textTitle = isDark ? 'text-slate-100' : 'text-slate-900';
+  const textSecondary = isDark ? 'text-slate-300' : 'text-slate-700';
+  const textMuted = isDark ? 'text-slate-400' : 'text-slate-500';
+  const focusRing =
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1';
 
   const { profile } = useCompanyProfile();
 
-  const [projects, setProjects] = useState<ProjectItem[]>(() => {
-    try {
-      const saved = localStorage.getItem('abyapi_completed_projects');
-      if (saved) {
-        const parsedSaved = JSON.parse(saved) as ProjectItem[];
-        // Filter out default projects from saved storage (based on IDs 1-22)
-        // so that we always use the freshly updated INITIAL_PROJECTS for the defaults.
-        const customProjects = parsedSaved.filter(p => p.id > 22);
-        return [...INITIAL_PROJECTS, ...customProjects];
-      }
-    } catch (e) {}
-    return INITIAL_PROJECTS;
-  });
+  const [projects, setProjects] = useState<ProjectItem[]>(() => loadCompletedProjects());
+  const [deletedDefaultIds, setDeletedDefaultIds] = useState<number[]>(() =>
+    readDeletedDefaultProjectIds()
+  );
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'completed' | 'ongoing'>('all');
+  const [isAddFormOpen, setIsAddFormOpen] = useState(false);
+  const [pendingDeleteProject, setPendingDeleteProject] = useState<ProjectItem | null>(null);
 
   // Add form fields
   const [newTitle, setNewTitle] = useState('');
@@ -45,259 +80,454 @@ export const CompletedProjectsTab: React.FC<CompletedProjectsTabProps> = ({
   const [newDistrict, setNewDistrict] = useState('Fatih / İstanbul');
   const [newCoords, setNewCoords] = useState('');
   const [newStatus, setNewStatus] = useState<'completed' | 'ongoing'>('completed');
-
-  const saveToStorage = (updatedList: ProjectItem[]) => {
-    try {
-      localStorage.setItem('abyapi_completed_projects', JSON.stringify(updatedList));
-    } catch (e) {}
-  };
+  const [formError, setFormError] = useState<string | null>(null);
 
   const handleAddProject = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim() || !newAddress.trim()) return;
+    const trimmedTitle = newTitle.trim();
+    const trimmedAddress = newAddress.trim();
+    const trimmedDistrict = newDistrict.trim();
 
-    let lat = "41.0048";
-    let lng = "28.9337";
+    if (!trimmedTitle || !trimmedAddress) {
+      setFormError('Lütfen proje başlığı ve açık adres alanlarını doldurun.');
+      return;
+    }
 
-    if (newCoords && newCoords.includes(',')) {
-      const parts = newCoords.split(',');
-      lat = parts[0].trim();
-      lng = parts[1].trim();
+    let lat = '';
+    let lng = '';
+    if (newCoords.trim()) {
+      const parsedCoords = parseSafeCoordinates(newCoords);
+      if (!parsedCoords) {
+        setFormError(
+          'Koordinat formatı geçersiz. Örnek: "41.0047, 28.9337" şeklinde enlem, boylam girin veya alanı boş bırakın.'
+        );
+        return;
+      }
+      lat = parsedCoords.lat;
+      lng = parsedCoords.lng;
     }
 
     const item: ProjectItem = {
       id: Date.now(),
-      title: newTitle.trim(),
-      address: newAddress.trim(),
-      district: newDistrict.trim(),
+      title: trimmedTitle,
+      address: trimmedAddress,
+      district: trimmedDistrict || 'İstanbul',
       lat,
       lng,
       isOffice: false,
-      status: newStatus
+      status: newStatus,
     };
 
     const updated = [...projects, item];
     setProjects(updated);
-    saveToStorage(updated);
+    saveCompletedProjects(updated, deletedDefaultIds);
 
-    // Reset fields
+    setFormError(null);
     setNewTitle('');
     setNewAddress('');
     setNewCoords('');
     setNewStatus('completed');
+    setIsAddFormOpen(false);
   };
 
-  const handleDeleteProject = (id: number) => {
-    if (window.confirm("Bu projeyi listeden kaldırmak istediğinize emin misiniz?")) {
-      const updated = projects.filter(p => p.id !== id);
-      setProjects(updated);
-      saveToStorage(updated);
-    }
+  const confirmDeleteProject = () => {
+    if (!pendingDeleteProject) return;
+    const result = removeCompletedProject(projects, pendingDeleteProject.id);
+    setProjects(result.projects);
+    setDeletedDefaultIds(result.deletedDefaultIds);
+    setPendingDeleteProject(null);
   };
 
-  const filteredProjects = projects.filter(p => {
-    const term = searchQuery.toLowerCase();
-    const matchesSearch =
-      p.title.toLowerCase().includes(term) ||
-      p.address.toLowerCase().includes(term) ||
-      p.district.toLowerCase().includes(term);
+  const handleRestoreDefaults = () => {
+    const restored = restoreDefaultCompletedProjects(projects);
+    setProjects(restored);
+    setDeletedDefaultIds([]);
+  };
 
-    const status = p.status || 'completed';
-    const matchesStatus =
-      statusFilter === 'all' ||
-      (statusFilter === 'completed' && status === 'completed') ||
-      (statusFilter === 'ongoing' && status === 'ongoing');
+  const completedCount = useMemo(
+    () => projects.filter((p) => !p.isOffice && (p.status || 'completed') === 'completed').length,
+    [projects]
+  );
 
-    return matchesSearch && matchesStatus;
-  });
+  const ongoingCount = useMemo(
+    () => projects.filter((p) => !p.isOffice && p.status === 'ongoing').length,
+    [projects]
+  );
+
+  const filteredProjects = useMemo(() => {
+    const term = searchQuery.trim().toLowerCase();
+    return projects.filter((p) => {
+      const matchesSearch =
+        !term ||
+        p.title.toLowerCase().includes(term) ||
+        p.address.toLowerCase().includes(term) ||
+        p.district.toLowerCase().includes(term);
+
+      const status = p.status || 'completed';
+      const matchesStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'completed' && !p.isOffice && status === 'completed') ||
+        (statusFilter === 'ongoing' && !p.isOffice && status === 'ongoing');
+
+      return matchesSearch && matchesStatus;
+    });
+  }, [projects, searchQuery, statusFilter]);
+
+  const printableReferenceCount = useMemo(
+    () => filteredProjects.filter((p) => !p.isOffice).length,
+    [filteredProjects]
+  );
+
+  const printHeadingLabel =
+    statusFilter === 'completed'
+      ? `${printableReferenceCount} Tamamlanan Referans Proje Listesi`
+      : statusFilter === 'ongoing'
+      ? `${printableReferenceCount} Yapılmakta Olan Proje Listesi`
+      : `${printableReferenceCount} Referans Proje Listesi`;
+
+  const brandName = profile.companyName?.trim() || 'AB YAPI';
+  const legalHeading = profile.legalName?.trim() || brandName;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 pb-16">
       {/* HEADER SECTION FOR PRINTING AND CONTROL */}
-      <div className={`${cardBg} rounded-3xl border p-6 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4 print:hidden`}>
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
-            <Building2 className="w-5 h-5" />
+      <div className={`${cardBg} rounded-2xl border p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:hidden`}>
+        <div className="flex items-center gap-3.5">
+          <div className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${
+            isDark
+              ? 'bg-emerald-950/60 border-emerald-800 text-emerald-400'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+          }`}>
+            <Building2 className="w-5 h-5" aria-hidden="true" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-slate-900">Tamamlanan Projelerimiz</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              AB YAPI tarafından başarıyla tamamlanmış ve teslim edilmiş kentsel dönüşüm referans projelerimiz.
+            <h1 className={`text-lg sm:text-xl font-bold tracking-tight ${textTitle}`}>
+              Referans Projelerimiz
+            </h1>
+            <p className={`text-xs sm:text-sm mt-0.5 ${textMuted}`}>
+              {brandName} tarafından tamamlanan ve devam eden kentsel dönüşüm referans projeleri.
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-xs font-semibold shadow-sm transition-all"
-        >
-          <Printer className="w-4 h-4" />
-          <span>Yazdır / PDF Al</span>
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {deletedDefaultIds.length > 0 && (
+            <button
+              type="button"
+              onClick={handleRestoreDefaults}
+              className={`min-h-10 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${focusRing} ${
+                isDark
+                  ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
+              }`}
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="tabular-nums">Varsayılanları Geri Yükle ({deletedDefaultIds.length})</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            aria-expanded={isAddFormOpen}
+            aria-controls="add-reference-project-panel"
+            onClick={() => {
+              setFormError(null);
+              setIsAddFormOpen((prev) => !prev);
+            }}
+            className={`min-h-10 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${focusRing} ${
+              isDark
+                ? 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
+                : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-300'
+            }`}
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>Yeni Referans Ekle</span>
+            {isAddFormOpen ? (
+              <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className={`min-h-10 inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer ${focusRing}`}
+          >
+            <Printer className="w-4 h-4" aria-hidden="true" />
+            <span>Yazdır / PDF Al</span>
+          </button>
+        </div>
       </div>
 
       {/* COMPACT PRINT-ONLY HEADER */}
-      <div className="hidden print:block text-center space-y-3 pb-6 border-b border-slate-200">
+      <div className="hidden print:block text-center space-y-2 pb-6 border-b border-slate-200">
         <div className="flex justify-center mb-2">
-          <Logo size="lg" variant="compact" theme={theme} />
+          <Logo size="lg" variant="compact" theme="light" />
         </div>
-        <h1 className="text-2xl font-black text-slate-900">{profile.companyName} A.Ş.</h1>
-        <p className="text-[10px] font-mono tracking-widest text-indigo-600 uppercase font-bold">{profile.slogan}</p>
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 border text-[10px] font-bold text-slate-700">
-          ✓ {filteredProjects.length} Tamamlanan Proje Listesi
-        </div>
+        <h1 className="text-2xl font-black text-slate-900">{legalHeading}</h1>
+        {profile.slogan && (
+          <p className="text-[11px] font-mono tracking-widest text-indigo-700 uppercase font-semibold">
+            {profile.slogan}
+          </p>
+        )}
+        <p className="text-xs font-semibold text-slate-700 tabular-nums">{printHeadingLabel}</p>
       </div>
 
-      {/* FORM: ADD NEW PROJECT (no-print) */}
-      <div className={`${cardBg} rounded-3xl border p-5 shadow-sm space-y-4 print:hidden`}>
-        <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-          <span className="text-base">🏗️</span>
-          <h4 className="text-xs font-extrabold text-slate-800">Yeni Proje Ekle</h4>
-        </div>
-        <form onSubmit={handleAddProject} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-            <div>
-              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Proje Başlığı / Apartman Adı</label>
-              <input
-                type="text"
-                required
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="Örn: Çınar Sk. No: 18"
-                className={`w-full text-xs px-3.5 py-2.5 rounded-xl border outline-none transition-all ${inputBg}`}
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Açık Adres (Sokak & Kapı No)</label>
-              <input
-                type="text"
-                required
-                value={newAddress}
-                onChange={(e) => setNewAddress(e.target.value)}
-                placeholder="Örn: Çınar Sk. No: 18, Kocamustafapaşa"
-                className={`w-full text-xs px-3.5 py-2.5 rounded-xl border outline-none transition-all ${inputBg}`}
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">İlçe / Şehir</label>
-              <input
-                type="text"
-                required
-                value={newDistrict}
-                onChange={(e) => setNewDistrict(e.target.value)}
-                placeholder="Örn: Fatih / İstanbul"
-                className={`w-full text-xs px-3.5 py-2.5 rounded-xl border outline-none transition-all ${inputBg}`}
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Harita Koordinatları (Opsiyonel)</label>
-              <input
-                type="text"
-                value={newCoords}
-                onChange={(e) => setNewCoords(e.target.value)}
-                placeholder="Örn: 41.0047, 28.9337"
-                className={`w-full text-xs px-3.5 py-2.5 rounded-xl border outline-none transition-all ${inputBg}`}
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Proje Durumu</label>
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setNewStatus('completed')}
-                  className={`flex-1 text-[11px] py-1.5 px-2 rounded-lg font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
-                    newStatus === 'completed'
-                      ? 'bg-emerald-600 text-white shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <CheckCircle2 className="w-3 h-3" />
-                  <span>Tamamlandı</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNewStatus('ongoing')}
-                  className={`flex-1 text-[11px] py-1.5 px-2 rounded-lg font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
-                    newStatus === 'ongoing'
-                      ? 'bg-amber-500 text-white shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Building2 className="w-3 h-3" />
-                  <span>Yapılmakta</span>
-                </button>
-              </div>
-            </div>
-          </div>
-          <div className="flex justify-end">
+      {/* COLLAPSIBLE FORM: ADD NEW PROJECT (no-print) */}
+      {isAddFormOpen && (
+        <section
+          id="add-reference-project-panel"
+          aria-label="Yeni referans proje ekleme formu"
+          className={`${cardBg} rounded-2xl border p-5 space-y-4 print:hidden`}
+        >
+          <div className={`flex items-center justify-between pb-3 border-b ${borderHairline}`}>
+            <h2 className={`text-sm font-bold ${textTitle}`}>Yeni Referans Proje Ekle</h2>
             <button
-              type="submit"
-              className="flex items-center gap-1.5 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-bold rounded-xl text-xs transition-all shadow-md shadow-indigo-600/15 cursor-pointer"
+              type="button"
+              aria-label="Formu kapat"
+              onClick={() => {
+                setIsAddFormOpen(false);
+                setFormError(null);
+              }}
+              className={`min-h-8 min-w-8 inline-flex items-center justify-center rounded-lg cursor-pointer ${textMuted} hover:text-slate-700 ${focusRing}`}
             >
-              <Plus className="w-4 h-4" />
-              <span>Projeyi Listeye Ekle</span>
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
-        </form>
-      </div>
+
+          {formError && (
+            <div role="alert" className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-xs font-medium text-rose-800 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{formError}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleAddProject} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+              <div>
+                <label htmlFor="ref-project-title" className={`block text-[11px] font-semibold mb-1 ${textSecondary}`}>
+                  Proje Başlığı / Apartman Adı *
+                </label>
+                <input
+                  id="ref-project-title"
+                  type="text"
+                  required
+                  value={newTitle}
+                  onChange={(e) => {
+                    setNewTitle(e.target.value);
+                    setFormError(null);
+                  }}
+                  placeholder="Örn: Çınar Sk. No: 18"
+                  className={`w-full min-h-10 text-xs px-3 py-2 rounded-lg border outline-none transition-colors focus:ring-2 focus:ring-indigo-500/20 ${inputBg}`}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="ref-project-address" className={`block text-[11px] font-semibold mb-1 ${textSecondary}`}>
+                  Açık Adres (Sokak & Kapı No) *
+                </label>
+                <input
+                  id="ref-project-address"
+                  type="text"
+                  required
+                  value={newAddress}
+                  onChange={(e) => {
+                    setNewAddress(e.target.value);
+                    setFormError(null);
+                  }}
+                  placeholder="Örn: Çınar Sk. No: 18, Kocamustafapaşa"
+                  className={`w-full min-h-10 text-xs px-3 py-2 rounded-lg border outline-none transition-colors focus:ring-2 focus:ring-indigo-500/20 ${inputBg}`}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="ref-project-district" className={`block text-[11px] font-semibold mb-1 ${textSecondary}`}>
+                  İlçe / Şehir *
+                </label>
+                <input
+                  id="ref-project-district"
+                  type="text"
+                  required
+                  value={newDistrict}
+                  onChange={(e) => setNewDistrict(e.target.value)}
+                  placeholder="Örn: Fatih / İstanbul"
+                  className={`w-full min-h-10 text-xs px-3 py-2 rounded-lg border outline-none transition-colors focus:ring-2 focus:ring-indigo-500/20 ${inputBg}`}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="ref-project-coords" className={`block text-[11px] font-semibold mb-1 ${textSecondary}`}>
+                  Koordinatlar (Opsiyonel)
+                </label>
+                <input
+                  id="ref-project-coords"
+                  type="text"
+                  value={newCoords}
+                  onChange={(e) => {
+                    setNewCoords(e.target.value);
+                    setFormError(null);
+                  }}
+                  placeholder="41.0047, 28.9337"
+                  className={`w-full min-h-10 text-xs font-mono tabular-nums px-3 py-2 rounded-lg border outline-none transition-colors focus:ring-2 focus:ring-indigo-500/20 ${inputBg}`}
+                />
+              </div>
+
+              <div>
+                <span className={`block text-[11px] font-semibold mb-1 ${textSecondary}`}>Proje Durumu</span>
+                <div
+                  role="group"
+                  aria-label="Yeni proje durumu"
+                  className={`flex items-center gap-1 p-1 rounded-lg border min-h-10 ${
+                    isDark ? 'bg-slate-950 border-slate-700' : 'bg-slate-100 border-slate-200'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={newStatus === 'completed'}
+                    onClick={() => setNewStatus('completed')}
+                    className={`flex-1 min-h-8 text-xs py-1 px-2 rounded-md font-semibold transition-colors cursor-pointer ${focusRing} ${
+                      newStatus === 'completed'
+                        ? 'bg-emerald-600 text-white'
+                        : isDark
+                        ? 'text-slate-300 hover:text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Tamamlandı
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={newStatus === 'ongoing'}
+                    onClick={() => setNewStatus('ongoing')}
+                    className={`flex-1 min-h-8 text-xs py-1 px-2 rounded-md font-semibold transition-colors cursor-pointer ${focusRing} ${
+                      newStatus === 'ongoing'
+                        ? 'bg-amber-600 text-white'
+                        : isDark
+                        ? 'text-slate-300 hover:text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Yapılmakta
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAddFormOpen(false);
+                  setFormError(null);
+                }}
+                className={`min-h-9 px-4 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${focusRing} ${
+                  isDark
+                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                    : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
+                }`}
+              >
+                Vazgeç
+              </button>
+              <button
+                type="submit"
+                className={`min-h-9 inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg text-xs transition-colors cursor-pointer ${focusRing}`}
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span>Projeyi Listeye Ekle</span>
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
 
       {/* SEARCH AND FILTER STATUS TABS (no-print) */}
       <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 print:hidden">
         <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="Sokak adı, proje başlığı veya ilçe ara"
             placeholder="Sokak adı, proje başlığı veya ilçe ara..."
-            className={`w-full text-xs pl-9 pr-4 py-2.5 rounded-xl border outline-none transition-all ${inputBg}`}
+            className={`w-full min-h-10 text-xs pl-9 pr-8 py-2 rounded-lg border outline-none transition-colors focus:ring-2 focus:ring-indigo-500/20 ${inputBg}`}
           />
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="Aramayı temizle"
+              onClick={() => setSearchQuery('')}
+              className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-slate-400 hover:text-slate-600 cursor-pointer ${focusRing}`}
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* Status Filter Buttons */}
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
+        <div className="flex items-center gap-3 flex-wrap">
+          <div
+            role="group"
+            aria-label="Referans durumu filtresi"
+            className={`flex items-center gap-1 p-1 rounded-lg border text-xs ${
+              isDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
+            }`}
+          >
             <button
               type="button"
+              aria-pressed={statusFilter === 'all'}
               onClick={() => setStatusFilter('all')}
-              className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
+              className={`min-h-9 px-3 py-1.5 rounded-md font-semibold transition-colors cursor-pointer ${focusRing} ${
                 statusFilter === 'all'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-500 hover:text-slate-800'
+                  ? isDark
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-white text-slate-900 shadow-2xs'
+                  : isDark
+                  ? 'text-slate-300 hover:text-white'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Tümü ({projects.length})
+              Tümü <span className="font-mono tabular-nums ml-1">({projects.length})</span>
             </button>
             <button
               type="button"
+              aria-pressed={statusFilter === 'completed'}
               onClick={() => setStatusFilter('completed')}
-              className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer flex items-center gap-1 ${
+              className={`min-h-9 px-3 py-1.5 rounded-md font-semibold transition-colors cursor-pointer inline-flex items-center gap-1 ${focusRing} ${
                 statusFilter === 'completed'
-                  ? 'bg-emerald-600 text-white shadow-2xs'
-                  : 'text-slate-500 hover:text-slate-800'
+                  ? 'bg-emerald-600 text-white'
+                  : isDark
+                  ? 'text-slate-300 hover:text-white'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              Tamamlananlar ({projects.filter(p => (p.status || 'completed') === 'completed').length})
+              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                Tamamlananlar <span className="font-mono tabular-nums">({completedCount})</span>
+              </span>
             </button>
             <button
               type="button"
+              aria-pressed={statusFilter === 'ongoing'}
               onClick={() => setStatusFilter('ongoing')}
-              className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer flex items-center gap-1 ${
+              className={`min-h-9 px-3 py-1.5 rounded-md font-semibold transition-colors cursor-pointer inline-flex items-center gap-1 ${focusRing} ${
                 statusFilter === 'ongoing'
-                  ? 'bg-amber-500 text-white shadow-2xs'
-                  : 'text-slate-500 hover:text-slate-800'
+                  ? 'bg-amber-600 text-white'
+                  : isDark
+                  ? 'text-slate-300 hover:text-white'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Building2 className="w-3.5 h-3.5" />
-              Yapılmakta Olanlar ({projects.filter(p => p.status === 'ongoing').length})
+              <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                Yapılmakta <span className="font-mono tabular-nums">({ongoingCount})</span>
+              </span>
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 border border-indigo-100 text-indigo-700 rounded-xl text-xs font-bold shrink-0">
-            <span className="w-2 h-2 bg-indigo-600 rounded-full animate-pulse shrink-0"></span>
-            <span>{filteredProjects.length} Kayıt</span>
-          </div>
+          <span className={`text-xs font-mono tabular-nums font-semibold shrink-0 ${textMuted}`}>
+            {filteredProjects.length} kayıt
+          </span>
         </div>
       </div>
 
@@ -305,85 +535,126 @@ export const CompletedProjectsTab: React.FC<CompletedProjectsTabProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 print:grid-cols-2 print:gap-4">
         {filteredProjects.length > 0 ? (
           filteredProjects.map((p) => {
-            const isOffice = p.isOffice;
+            const isOffice = Boolean(p.isOffice);
             const status = p.status || 'completed';
 
-            let badgeStyle = 'bg-emerald-50 text-emerald-700 border-emerald-200';
-            let badgeLabel = '✓ Tamamlandı';
+            let statusTextClass = isDark ? 'text-emerald-400' : 'text-emerald-700';
+            let statusLabel = 'Tamamlandı';
 
             if (isOffice) {
-              badgeStyle = 'bg-blue-50 text-blue-700 border-blue-200';
-              badgeLabel = '📍 Merkez Ofis';
+              statusTextClass = isDark ? 'text-indigo-400' : 'text-indigo-700';
+              statusLabel = 'Merkez Ofis';
             } else if (status === 'ongoing') {
-              badgeStyle = 'bg-amber-50 text-amber-800 border-amber-200';
-              badgeLabel = '🚧 Yapılmakta Olan';
+              statusTextClass = isDark ? 'text-amber-400' : 'text-amber-700';
+              statusLabel = 'Yapılmakta Olan';
             }
 
+            const mapsUrl = buildSafeMapsUrl(p);
+
             return (
-              <div
+              <article
                 key={p.id}
-                className={`${cardBg} rounded-2xl border border-slate-200 p-5 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between`}
+                className={`${cardBg} rounded-2xl border p-5 flex flex-col justify-between gap-4`}
               >
-                <div className="space-y-3">
-                  <span className={`inline-block px-2.5 py-0.5 rounded-full border text-[9px] font-bold tracking-widest uppercase ${badgeStyle}`}>
-                    {badgeLabel}
-                  </span>
-                  <h4 className="text-sm font-extrabold text-slate-900 tracking-tight leading-tight">{p.title}</h4>
-                  
-                  <div className="bg-slate-50/80 p-3 rounded-xl border border-slate-100 text-xs text-slate-600 space-y-1.5 leading-relaxed">
-                    <div className="flex items-start gap-1.5">
-                      <span className="text-indigo-600 font-bold shrink-0">📍 Adres:</span>
-                      <span className="break-words">{p.address}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 pt-1.5 border-t border-slate-200/40">
-                      <span className="text-slate-400 font-bold shrink-0">🏢 Bölge:</span>
-                      <span className="font-semibold text-slate-700">{p.district}</span>
-                    </div>
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className={`font-semibold ${statusTextClass}`}>{statusLabel}</span>
+                    <span className={`text-[11px] truncate ${textMuted}`}>{p.district}</span>
+                  </div>
+
+                  <h2 className={`text-sm font-bold tracking-tight leading-snug ${textTitle}`}>
+                    {p.title}
+                  </h2>
+
+                  <div className={`pt-2.5 border-t flex items-start gap-2 text-xs leading-relaxed ${borderHairline} ${textSecondary}`}>
+                    <MapPin className="w-3.5 h-3.5 text-indigo-500 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span className="break-words">{p.address}</span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 mt-4 pt-3 border-t border-slate-100/80 print:hidden">
+                <div className={`flex items-center gap-2 pt-3 border-t print:hidden ${borderHairline}`}>
                   <a
-                    href={`https://maps.google.com/?q=${p.lat},${p.lng}`}
+                    href={mapsUrl}
                     target="_blank"
-                    rel="noreferrer"
-                    className="flex-1 text-center py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] rounded-xl transition border border-slate-200/60 shadow-2xs"
+                    rel="noopener noreferrer"
+                    className={`flex-1 min-h-9 inline-flex items-center justify-center gap-1.5 px-3 py-2 font-semibold text-xs rounded-lg transition-colors border ${focusRing} ${
+                      isDark
+                        ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                        : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
+                    }`}
                   >
-                    Haritada Aç ↗
+                    <span>Haritada Aç</span>
+                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                   </a>
-                  {onTrackProgress && !isOffice && (
+
+                  {onTrackProgress && !isOffice && status === 'ongoing' && (
                     <button
                       type="button"
                       onClick={() => onTrackProgress(p.title, p.address || p.title, status)}
-                      className={`flex-1 text-center py-2 font-bold text-[11px] rounded-xl transition border shadow-2xs cursor-pointer ${
-                        status === 'ongoing'
-                          ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
-                          : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                      className={`flex-1 min-h-9 px-3 py-2 font-semibold text-xs rounded-lg transition-colors border cursor-pointer ${focusRing} ${
+                        isDark
+                          ? 'bg-amber-950/60 hover:bg-amber-900/60 text-amber-300 border-amber-800'
+                          : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
                       }`}
                     >
-                      {status === 'ongoing' ? 'Şantiye Süreci 🏗️' : 'Süreç Takip 📊'}
+                      Şantiye Süreci
                     </button>
                   )}
+
                   {!isOffice && (
                     <button
                       type="button"
-                      onClick={() => handleDeleteProject(p.id)}
-                      className="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl transition border border-rose-100/60 cursor-pointer"
+                      aria-label={`${p.title} referans kaydını sil`}
+                      onClick={() => setPendingDeleteProject(p)}
+                      className={`min-h-9 min-w-9 inline-flex items-center justify-center rounded-lg transition-colors border cursor-pointer ${focusRing} ${
+                        isDark
+                          ? 'bg-slate-800 hover:bg-rose-950/60 text-slate-400 hover:text-rose-400 border-slate-700 hover:border-rose-800'
+                          : 'bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 border-slate-200 hover:border-rose-200'
+                      }`}
                       title="Projeyi Sil"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </button>
                   )}
                 </div>
-              </div>
+              </article>
             );
           })
         ) : (
-          <div className="col-span-full py-12 text-center text-slate-400 text-xs">
-            Arama kriterlerine uygun tamamlanmış proje kaydı bulunamadı.
+          <div className={`col-span-full py-12 text-center rounded-2xl border border-dashed space-y-2.5 ${cardBg}`}>
+            <p className={`text-sm font-semibold ${textTitle}`}>
+              Arama ve filtre kriterlerine uygun referans proje kaydı bulunamadı.
+            </p>
+            {(searchQuery || statusFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setStatusFilter('all');
+                }}
+                className={`min-h-9 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${focusRing} ${
+                  isDark
+                    ? 'text-indigo-300 bg-indigo-950/60 hover:bg-indigo-900/60'
+                    : 'text-indigo-700 bg-indigo-50 hover:bg-indigo-100'
+                }`}
+              >
+                Filtreleri Temizle
+              </button>
+            )}
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        isOpen={pendingDeleteProject !== null}
+        title="Referans proje kaldırılsın mı?"
+        message={`“${pendingDeleteProject?.title || ''}” kaydı referans listesinden kaldırılacak. Varsayılan referanslar gerektiğinde tek tıkla geri yüklenebilir.`}
+        confirmLabel="Listeden Kaldır"
+        isDestructive
+        theme={theme}
+        onCancel={() => setPendingDeleteProject(null)}
+        onConfirm={confirmDeleteProject}
+      />
     </div>
   );
 };

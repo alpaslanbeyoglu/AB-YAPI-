@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useFirebaseSync, LicenseInfo } from '../context/FirebaseSyncContext';
+import { ConfirmModal } from './ConfirmModal';
 import { 
   ShieldCheck, 
   UserPlus, 
@@ -8,11 +9,11 @@ import {
   UserCheck, 
   UserMinus, 
   Search, 
-  Plus, 
   X, 
   Clock, 
   Building2, 
-  AlertCircle 
+  AlertCircle,
+  CheckCircle2
 } from 'lucide-react';
 
 export const AdminLicenseManager: React.FC = () => {
@@ -26,6 +27,8 @@ export const AdminLicenseManager: React.FC = () => {
   const [licenses, setLicenses] = useState<LicenseInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [pendingDeleteEmail, setPendingDeleteEmail] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   
   // Create / Edit Form State
@@ -59,6 +62,17 @@ export const AdminLicenseManager: React.FC = () => {
       fetchLicenses();
     }
   }, [isAdmin]);
+
+  useEffect(() => {
+    if (!showAddModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowAddModal(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showAddModal]);
 
   // Set default expiration date (e.g., 1 year from now) in form
   const handleOpenAddModal = () => {
@@ -95,10 +109,11 @@ export const AdminLicenseManager: React.FC = () => {
 
       await createOrUpdateLicense(newLicense);
       setShowAddModal(false);
+      setActionFeedback({ type: 'success', message: `${normalizedEmail} lisansı kaydedildi.` });
       await fetchLicenses();
     } catch (err) {
       console.error(err);
-      alert('Lisans kaydedilirken bir hata oluştu.');
+      setActionFeedback({ type: 'error', message: 'Lisans kaydedilirken bir hata oluştu.' });
     }
   };
 
@@ -109,24 +124,32 @@ export const AdminLicenseManager: React.FC = () => {
         status: license.status === 'active' ? 'suspended' : 'active'
       };
       await createOrUpdateLicense(updated);
+      setActionFeedback({
+        type: 'success',
+        message: `${license.email} lisansı ${updated.status === 'active' ? 'aktif' : 'askıya alındı'} olarak güncellendi.`
+      });
       await fetchLicenses();
     } catch (err) {
       console.error(err);
-      alert('Durum güncellenirken bir hata oluştu.');
+      setActionFeedback({ type: 'error', message: 'Durum güncellenirken bir hata oluştu.' });
     }
   };
 
-  const handleDeleteLicense = async (emailToDelete: string) => {
-    if (!window.confirm(`${emailToDelete} e-postalı lisansı tamamen silmek istediğinize emin misiniz?`)) {
-      return;
-    }
+  const handleDeleteLicense = (emailToDelete: string) => {
+    setPendingDeleteEmail(emailToDelete);
+  };
 
+  const handleConfirmDeleteLicense = async () => {
+    if (!pendingDeleteEmail) return;
+    const targetEmail = pendingDeleteEmail;
+    setPendingDeleteEmail(null);
     try {
-      await deleteLicense(emailToDelete);
+      await deleteLicense(targetEmail);
+      setActionFeedback({ type: 'success', message: `${targetEmail} lisansı silindi.` });
       await fetchLicenses();
     } catch (err) {
       console.error(err);
-      alert('Lisans silinirken bir hata oluştu.');
+      setActionFeedback({ type: 'error', message: 'Lisans silinirken bir hata oluştu.' });
     }
   };
 
@@ -176,9 +199,37 @@ export const AdminLicenseManager: React.FC = () => {
       </div>
 
       {error && (
-        <div className="mb-6 p-4 bg-rose-50 border border-rose-100 rounded-xl flex items-start gap-3 text-rose-700 text-sm">
+        <div role="alert" className="mb-6 p-4 bg-rose-50 border border-rose-100 rounded-xl flex items-start gap-3 text-rose-700 text-sm">
           <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" />
           <p>{error}</p>
+        </div>
+      )}
+
+      {actionFeedback && (
+        <div
+          role={actionFeedback.type === 'error' ? 'alert' : 'status'}
+          className={`mb-6 p-3.5 border rounded-xl flex items-start justify-between gap-3 text-sm ${
+            actionFeedback.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          <div className="flex items-start gap-2.5">
+            {actionFeedback.type === 'error' ? (
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600" />
+            )}
+            <p>{actionFeedback.message}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionFeedback(null)}
+            className="p-0.5 opacity-70 hover:opacity-100 rounded cursor-pointer"
+            aria-label="Bildirimi kapat"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
@@ -305,13 +356,24 @@ export const AdminLicenseManager: React.FC = () => {
 
       {/* Add / Edit License Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs z-50 p-4">
-          <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden animate-in fade-in-50 duration-200">
+        <div
+          className="fixed inset-0 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs z-50 p-4"
+          onClick={() => setShowAddModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-license-modal-title"
+            className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden animate-in fade-in-50 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/50">
-              <h3 className="font-bold text-slate-900">Lisans Ekle / Düzenle</h3>
-              <button 
+              <h3 id="admin-license-modal-title" className="font-bold text-slate-900">Lisans Ekle / Düzenle</h3>
+              <button
+                type="button"
                 onClick={() => setShowAddModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
+                className="p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                aria-label="Modalı kapat"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -396,6 +458,17 @@ export const AdminLicenseManager: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={pendingDeleteEmail !== null}
+        title="Lisansı Sil"
+        message={`${pendingDeleteEmail ?? ''} e-postalı lisansı tamamen silmek istediğinize emin misiniz? Bu işlem geri alınamaz.`}
+        confirmLabel="Lisansı Sil"
+        cancelLabel="Vazgeç"
+        isDestructive
+        onConfirm={handleConfirmDeleteLicense}
+        onCancel={() => setPendingDeleteEmail(null)}
+      />
     </div>
   );
 };

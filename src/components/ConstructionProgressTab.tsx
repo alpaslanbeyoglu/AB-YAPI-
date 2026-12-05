@@ -89,6 +89,7 @@ import {
 } from '../utils/customerOfferBoundary';
 import { exportElementToPdf, printHtmlContent } from '../utils/pdfExport';
 import { Logo } from './Logo';
+import { ConfirmModal } from './ConfirmModal';
 
 interface ConstructionProgressTabProps {
   params: ProjectParams;
@@ -413,7 +414,10 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
   const { profile } = useCompanyProfile();
   const { user, saveProjectToCloud } = useFirebaseSync();
   const isGray = theme === 'gray';
-  const cardBg = isGray ? 'bg-slate-100 border-slate-300' : 'bg-white border-slate-200';
+  const isDark = theme === 'dark';
+  const cardBg = isDark ? 'bg-slate-50 border-slate-300' : isGray ? 'bg-slate-100 border-slate-300' : 'bg-white border-slate-200';
+  const focusRingClass =
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1';
   const printDocRef = useRef<HTMLDivElement>(null);
 
   const proposalNumber = useMemo(
@@ -599,6 +603,14 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
     setToastNotification({ type, text });
     setTimeout(() => setToastNotification(null), 3500);
   };
+
+  type PendingDeleteAction =
+    | { kind: 'log'; id: string; title: string }
+    | { kind: 'subcontractor'; id: string; name: string }
+    | { kind: 'payment'; subId: string; paymentId: string; description: string }
+    | { kind: 'site'; siteKey: string; name: string };
+
+  const [pendingDeleteAction, setPendingDeleteAction] = useState<PendingDeleteAction | null>(null);
 
   // Portfolio filter states
   const [portfolioSearchQuery, setPortfolioSearchQuery] = useState<string>('');
@@ -811,6 +823,41 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
   const [copySuccess, setCopySuccess] = useState<boolean>(false);
   const [shareSuccess, setShareSuccess] = useState<boolean>(false);
 
+  // Close open modals/drawers on Escape key
+  useEffect(() => {
+    if (
+      !isResetModalOpen &&
+      !isNewProjectModalOpen &&
+      !isAddLogOpen &&
+      !selectedSubcontractorId &&
+      !pendingDeleteAction
+    ) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (pendingDeleteAction) {
+        setPendingDeleteAction(null);
+      } else if (isNewProjectModalOpen) {
+        setIsNewProjectModalOpen(false);
+      } else if (isResetModalOpen) {
+        setIsResetModalOpen(false);
+      } else if (isAddLogOpen) {
+        setIsAddLogOpen(false);
+      } else if (selectedSubcontractorId) {
+        setSelectedSubcontractorId(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    isResetModalOpen,
+    isNewProjectModalOpen,
+    isAddLogOpen,
+    selectedSubcontractorId,
+    pendingDeleteAction,
+  ]);
+
   // Save history to localStorage (only when state is synchronized to current safeProjectKey)
   useEffect(() => {
     if (activeLoadedKey !== safeProjectKey) return;
@@ -1000,11 +1047,14 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
     setNewLogPlanned('');
   };
 
-  // Delete Log Entry
+  // Delete Log Entry (opens ConfirmModal)
   const handleDeleteLog = (id: string) => {
-    if (window.confirm('Bu şantiye günlüğü kaydını silmek istediğinize emin misiniz?')) {
-      setLogs(logs.filter(l => l.id !== id));
-    }
+    const targetLog = logs.find(l => l.id === id);
+    setPendingDeleteAction({
+      kind: 'log',
+      id,
+      title: targetLog?.title || 'Şantiye günlüğü kaydı',
+    });
   };
 
   // Add Subcontractor
@@ -1042,14 +1092,14 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
     setSubStatus('not_started');
   };
 
-  // Delete Subcontractor
+  // Delete Subcontractor (opens ConfirmModal)
   const handleDeleteSubcontractor = (id: string) => {
-    if (window.confirm('Bu taşeron kaydını ve yapılan tüm ödeme geçmişini silmek istediğinize emin misiniz?')) {
-      setSubcontractors(subcontractors.filter(s => s.id !== id));
-      if (selectedSubcontractorId === id) {
-        setSelectedSubcontractorId(null);
-      }
-    }
+    const targetSub = subcontractors.find(s => s.id === id);
+    setPendingDeleteAction({
+      kind: 'subcontractor',
+      id,
+      name: targetSub?.name || 'Taşeron kaydı',
+    });
   };
 
   // Add Subcontractor Payment
@@ -1080,17 +1130,46 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
     setPayDescription('');
   };
 
-  // Delete Subcontractor Payment
+  // Delete Subcontractor Payment (opens ConfirmModal)
   const handleDeletePayment = (subId: string, paymentId: string) => {
-    if (window.confirm('Bu ödeme kaydını silmek istediğinize emin misiniz?')) {
+    const targetSub = subcontractors.find(s => s.id === subId);
+    const targetPay = targetSub?.payments.find(p => p.id === paymentId);
+    setPendingDeleteAction({
+      kind: 'payment',
+      subId,
+      paymentId,
+      description: targetPay?.description || 'Ödeme kaydı',
+    });
+  };
+
+  // Execute confirmed deletion from ConfirmModal
+  const handleConfirmDelete = () => {
+    if (!pendingDeleteAction) return;
+    if (pendingDeleteAction.kind === 'log') {
+      setLogs(prev => prev.filter(l => l.id !== pendingDeleteAction.id));
+      showToast('Şantiye günlüğü kaydı silindi.', 'info');
+    } else if (pendingDeleteAction.kind === 'subcontractor') {
+      setSubcontractors(prev => prev.filter(s => s.id !== pendingDeleteAction.id));
+      if (selectedSubcontractorId === pendingDeleteAction.id) {
+        setSelectedSubcontractorId(null);
+      }
+      showToast(`"${pendingDeleteAction.name}" taşeron kaydı silindi.`, 'info');
+    } else if (pendingDeleteAction.kind === 'payment') {
       setSubcontractors(prev => prev.map(sub => {
-        if (sub.id !== subId) return sub;
+        if (sub.id !== pendingDeleteAction.subId) return sub;
         return {
           ...sub,
-          payments: sub.payments.filter(p => p.id !== paymentId)
+          payments: sub.payments.filter(p => p.id !== pendingDeleteAction.paymentId)
         };
       }));
+      showToast('Ödeme kaydı silindi.', 'info');
+    } else if (pendingDeleteAction.kind === 'site') {
+      if (onDeleteProject) {
+        onDeleteProject(pendingDeleteAction.siteKey);
+        showToast(`"${pendingDeleteAction.name}" şantiyesi silindi.`, 'info');
+      }
     }
+    setPendingDeleteAction(null);
   };
 
   // Execute Reset with either Clean 0% or Demo state
@@ -1680,30 +1759,63 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
     setNotificationHistory(prev => [newHistoryItem, ...prev.slice(0, 19)]);
   };
 
-  // Copy to clipboard
-  const handleCopyMessage = () => {
-    const cleanText = sanitizeCustomerMessageText(messageBody);
-    if (cleanText !== messageBody) {
-      setMessageBody(cleanText);
+  // Safe clipboard helper with execCommand fallback for iframe environments
+  const copyTextSafely = async (rawText: string): Promise<boolean> => {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(rawText);
+        return true;
+      } catch {
+        // Fallback below
+      }
     }
-    navigator.clipboard.writeText(cleanText);
-    setCopySuccess(true);
-    recordNotificationSent(messageChannel, cleanText);
-    setTimeout(() => setCopySuccess(false), 2500);
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = rawText;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.left = '-9999px';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const copied = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      return copied;
+    } catch {
+      return false;
+    }
   };
 
-  // Open WhatsApp
-  const handleSendWhatsApp = () => {
+  // Copy to clipboard
+  const handleCopyMessage = async () => {
     const cleanText = sanitizeCustomerMessageText(messageBody);
     if (cleanText !== messageBody) {
       setMessageBody(cleanText);
     }
+    const ok = await copyTextSafely(cleanText);
+    if (ok) {
+      setCopySuccess(true);
+      recordNotificationSent(messageChannel, cleanText);
+      setTimeout(() => setCopySuccess(false), 2500);
+    } else {
+      showToast('Pano kopyalama izni alınamadı. Metni manuel kopyalayabilirsiniz.', 'info');
+    }
+  };
+
+  // Declarative WhatsApp URL (avoids iframe-restricted window.open)
+  const whatsAppShareUrl = useMemo(() => {
+    const cleanText = sanitizeCustomerMessageText(messageBody);
     const text = encodeURIComponent(cleanText);
     const cleanPhone = recipientPhone ? recipientPhone.replace(/[^0-9]/g, '') : '';
-    const url = cleanPhone
+    return cleanPhone
       ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${text}`
       : `https://api.whatsapp.com/send?text=${text}`;
-    window.open(url, '_blank');
+  }, [messageBody, recipientPhone]);
+
+  const handleWhatsAppLinkClick = () => {
+    const cleanText = sanitizeCustomerMessageText(messageBody);
+    if (cleanText !== messageBody) {
+      setMessageBody(cleanText);
+    }
     recordNotificationSent('whatsapp', cleanText);
   };
 
@@ -1797,7 +1909,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
             <CheckCircle className="w-4 h-4 shrink-0" />
             <span>{toastNotification.text}</span>
           </div>
-          <button type="button" onClick={() => setToastNotification(null)} className="text-white/80 hover:text-white font-black text-sm">&times;</button>
+          <button type="button" onClick={() => setToastNotification(null)} aria-label="Bildirimi kapat" className={`text-white/80 hover:text-white font-black text-sm px-1.5 rounded ${focusRingClass}`}>&times;</button>
         </div>
       )}
 
@@ -1807,7 +1919,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
       <div className={`${cardBg} rounded-3xl border p-6 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 print:hidden`}>
         <div className="space-y-2 max-w-2xl">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-indigo-50 text-indigo-700 border border-indigo-200 uppercase tracking-wider">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black bg-indigo-50 text-indigo-700 border border-indigo-200 uppercase tracking-wider">
               <HardHat className="w-3.5 h-3.5" />
               İnşaat Süreç & İlerleme Portalı
             </span>
@@ -1816,7 +1928,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                 type="button"
                 disabled={isClientMode}
                 onClick={() => setIsOfferAccepted(false)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 transition-all ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 transition-all ${focusRingClass} ${
                   !isClientMode ? 'hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 cursor-pointer' : ''
                 }`}
                 title={!isClientMode ? "Teklif durumunu 'Değerlendirmede' olarak değiştirmek için tıklayın" : undefined}
@@ -1829,7 +1941,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                 type="button"
                 disabled={isClientMode}
                 onClick={() => setIsOfferAccepted(true)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 transition-all ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 transition-all ${focusRingClass} ${
                   !isClientMode ? 'hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 cursor-pointer' : ''
                 }`}
                 title={!isClientMode ? "Teklif durumunu 'Kabul Edildi' olarak değiştirmek için tıklayın" : undefined}
@@ -1838,7 +1950,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                 Teklif Değerlendirme Aşamasında
               </button>
             )}
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-bold bg-slate-100 text-slate-700 border border-slate-200">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono font-bold bg-slate-100 text-slate-700 border border-slate-200 tabular-nums">
               <FileText className="w-3.5 h-3.5 text-indigo-600" />
               Teklif No: {proposalNumber}
             </span>
@@ -1905,7 +2017,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
           </div>
           <div className="my-2">
             <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-black text-slate-900">%{overallProgress}</span>
+              <span className="text-3xl font-black text-slate-900 tabular-nums">%{overallProgress}</span>
               <span className="text-xs font-bold text-emerald-600">
                 {overallProgress >= 100 ? 'Teslime Hazır' : 'Faal Şantiye'}
               </span>
@@ -1937,8 +2049,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
               {currentActiveStage?.name || 'Temel & Bodrum'}
             </h4>
             <div className="mt-2 flex items-center gap-1.5">
-              <span className="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-              <span className="text-xs font-bold text-slate-600">
+              <span className="text-xs font-bold text-slate-600 tabular-nums">
                 Aşama İlerlemesi: %{currentActiveStage?.progressPercent || 0}
               </span>
             </div>
@@ -1959,7 +2070,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
           </div>
           <div className="my-2">
             <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-black text-slate-900">{remainingDays}</span>
+              <span className="text-3xl font-black text-slate-900 tabular-nums">{remainingDays}</span>
               <span className="text-xs font-bold text-slate-500">Gün Kaldı</span>
             </div>
             <p className="text-xs text-slate-600 font-semibold mt-1">
@@ -1982,7 +2093,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
           </div>
           <div className="my-2">
             <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-black text-slate-900">
+              <span className="text-3xl font-black text-slate-900 tabular-nums">
                 {stages.filter(s => s.status === 'completed').length} / {stages.length}
               </span>
               <span className="text-xs font-bold text-slate-500">Tamamlandı</span>
@@ -2034,10 +2145,10 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
           <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white rounded-3xl p-6 shadow-xl border border-indigo-900/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             <div className="space-y-2 max-w-2xl">
               <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-500/30 text-indigo-300 border border-indigo-500/40">
+                <span className="px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-indigo-500/30 text-indigo-300 border border-indigo-500/40">
                   Çoklu Şantiye & Portföy Portalı
                 </span>
-                <span className="text-xs text-slate-400 font-medium">
+                <span className="text-xs text-slate-400 font-medium tabular-nums">
                   {portfolioList.length} Şantiye Kayıtlı
                 </span>
               </div>
@@ -2052,10 +2163,10 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
             <button
               type="button"
               onClick={() => setIsNewProjectModalOpen(true)}
-              className="flex items-center gap-2 px-5 py-3 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white rounded-2xl text-xs font-black shadow-lg shadow-indigo-600/30 transition-all cursor-pointer shrink-0"
+              className={`flex items-center gap-2 px-5 py-3 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white rounded-2xl text-xs font-black shadow-lg shadow-indigo-600/30 transition-all cursor-pointer shrink-0 ${focusRingClass}`}
             >
               <PlusCircle className="w-4 h-4" />
-              <span>+ Yeni Şantiye Başlat</span>
+              <span>Yeni Şantiye Başlat</span>
             </button>
           </div>
 
@@ -2063,12 +2174,12 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-1">
               <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block">
-                🏗️ Aktif Şantiye Sayısı
+                Aktif Şantiye Sayısı
               </span>
-              <div className="text-2xl font-black font-mono text-slate-900 tracking-tight">
+              <div className="text-2xl font-black font-mono tabular-nums text-slate-900 tracking-tight">
                 {portfolioAggregates.totalSites} <span className="text-xs font-bold text-slate-500">Proje</span>
               </div>
-              <div className="flex items-center gap-2 text-[11px] text-slate-500">
+              <div className="flex items-center gap-2 text-[11px] text-slate-500 tabular-nums">
                 <span className="text-emerald-600 font-bold">{portfolioAggregates.inProgressCount} Devam Eden</span>
                 <span>&bull;</span>
                 <span className="text-slate-400">{portfolioAggregates.completedCount} Tamamlandı</span>
@@ -2077,9 +2188,9 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
 
             <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-1">
               <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block">
-                📐 Toplam İnşaat Alanı
+                Toplam İnşaat Alanı
               </span>
-              <div className="text-2xl font-black font-mono text-slate-900 tracking-tight">
+              <div className="text-2xl font-black font-mono tabular-nums text-slate-900 tracking-tight">
                 {portfolioAggregates.totalArea.toLocaleString('tr-TR')} <span className="text-xs font-bold text-slate-500">m²</span>
               </div>
               <p className="text-[11px] text-slate-400">
@@ -2089,9 +2200,9 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
 
             <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-1">
               <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block">
-                🏢 Bağımsız Bölüm Hacmi
+                Bağımsız Bölüm Hacmi
               </span>
-              <div className="text-2xl font-black font-mono text-slate-900 tracking-tight">
+              <div className="text-2xl font-black font-mono tabular-nums text-slate-900 tracking-tight">
                 {portfolioAggregates.totalFlats} <span className="text-xs font-bold text-slate-500">Daire / Bölüm</span>
               </div>
               <p className="text-[11px] text-slate-400">
@@ -2102,9 +2213,9 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
             <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-1 flex flex-col justify-between">
               <div>
                 <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block">
-                  📊 Ortalama Fiziki İlerleme
+                  Ortalama Fiziki İlerleme
                 </span>
-                <div className="text-2xl font-black font-mono text-indigo-600 tracking-tight">
+                <div className="text-2xl font-black font-mono tabular-nums text-indigo-600 tracking-tight">
                   %{portfolioAggregates.avgProgress}
                 </div>
               </div>
@@ -2125,6 +2236,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                 type="text"
                 value={portfolioSearchQuery}
                 onChange={(e) => setPortfolioSearchQuery(e.target.value)}
+                aria-label="Şantiye ara"
                 placeholder="Şantiye adı, adres veya ada/parsel ara..."
                 className="w-full pl-9 pr-8 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 placeholder:text-slate-400"
               />
@@ -2132,7 +2244,8 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                 <button
                   type="button"
                   onClick={() => setPortfolioSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded cursor-pointer"
+                  aria-label="Şantiye aramasını temizle"
+                  className={`absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded cursor-pointer ${focusRingClass}`}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -2200,12 +2313,11 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
                         {isCurrent ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-600 text-white shadow-xs">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse" />
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider bg-indigo-600 text-white shadow-xs">
                             Aktif Yönetilen Şantiye
                           </span>
                         ) : (
-                          <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+                          <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider border ${
                             site.status === 'completed'
                               ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                               : site.status === 'in_progress'
@@ -2216,7 +2328,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                           </span>
                         )}
 
-                        <span className="text-[11px] font-mono font-bold text-slate-400">
+                        <span className="text-[11px] font-mono tabular-nums font-bold text-slate-400">
                           {site.remainingDays > 0 ? `${site.remainingDays} Gün Kaldı` : 'Süre Doldu'}
                         </span>
                       </div>
@@ -2235,7 +2347,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     <div className="space-y-2 bg-slate-50 p-3 rounded-2xl border border-slate-100">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-slate-500 font-semibold">Fiziki Gerçekleşme</span>
-                        <span className="font-mono font-black text-slate-900">%{site.overallProgress}</span>
+                        <span className="font-mono tabular-nums font-black text-slate-900">%{site.overallProgress}</span>
                       </div>
                       <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
                         <div
@@ -2254,7 +2366,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     </div>
 
                     {/* Quick Specs */}
-                    <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                    <div className="grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
                       <div className="bg-slate-50/70 p-2 rounded-xl border border-slate-100">
                         <span className="text-[10px] text-slate-400 font-bold block">Alan</span>
                         <span className="font-bold text-slate-800">{site.totalArea} m²</span>
@@ -2280,7 +2392,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                               showToast(`"${site.name}" şantiyesine geçildi.`);
                             }
                           }}
-                          className="w-full py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-xs font-black shadow-md shadow-indigo-600/20 transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                          className={`w-full py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-xs font-black shadow-md shadow-indigo-600/20 transition-all cursor-pointer flex items-center justify-center gap-1.5 ${focusRingClass}`}
                         >
                           <Building className="w-3.5 h-3.5" />
                           <span>Bu Şantiyeye Geç & Yönet</span>
@@ -2301,7 +2413,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                             }
                             setActiveSubTab('timeline');
                           }}
-                          className="py-1.5 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold transition text-center cursor-pointer"
+                          className={`py-1.5 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold transition text-center cursor-pointer ${focusRingClass}`}
                           title="12 Aşamalı Süreç Takvimini Aç"
                         >
                           Aşamalar
@@ -2315,7 +2427,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                             }
                             setActiveSubTab('notification');
                           }}
-                          className="py-1.5 px-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-lg text-[11px] font-bold transition text-center cursor-pointer"
+                          className={`py-1.5 px-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-lg text-[11px] font-bold transition text-center cursor-pointer ${focusRingClass}`}
                           title="Kat Maliklerine Bildirim Gönder"
                         >
                           Malik Bildir
@@ -2329,7 +2441,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                             }
                             setActiveSubTab('report');
                           }}
-                          className="py-1.5 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold transition text-center cursor-pointer"
+                          className={`py-1.5 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold transition text-center cursor-pointer ${focusRingClass}`}
                           title="Resmî A4 Durum Raporunu Aç"
                         >
                           A4 Rapor
@@ -2342,12 +2454,14 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                           <button
                             type="button"
                             onClick={() => {
-                              if (window.confirm(`"${site.name}" şantiyesini ve tüm verilerini silmek istediğinize emin misiniz?`)) {
-                                onDeleteProject(site.rawProject?.projectAddress || site.address || site.id);
-                                showToast(`"${site.name}" şantiyesi silindi.`, 'info');
-                              }
+                              setPendingDeleteAction({
+                                kind: 'site',
+                                siteKey: site.rawProject?.projectAddress || site.address || site.id,
+                                name: site.name,
+                              });
                             }}
-                            className="text-[10px] font-bold text-rose-500 hover:text-rose-700 flex items-center gap-1 cursor-pointer"
+                            aria-label={`${site.name} şantiyesini sil`}
+                            className={`text-[10px] font-bold text-rose-500 hover:text-rose-700 flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded ${focusRingClass}`}
                           >
                             <Trash2 className="w-3 h-3" />
                             <span>Şantiyeyi Sil</span>
@@ -2429,6 +2543,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                 type="text"
                 value={stageSearchQuery}
                 onChange={(e) => setStageSearchQuery(e.target.value)}
+                aria-label="Aşama veya sorumlu ara"
                 placeholder="Aşama, görev veya sorumlu ara..."
                 className="w-full pl-9 pr-8 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 placeholder:text-slate-400"
               />
@@ -2436,7 +2551,8 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                 <button
                   type="button"
                   onClick={() => setStageSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded cursor-pointer"
+                  aria-label="Aşama aramasını temizle"
+                  className={`absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded cursor-pointer ${focusRingClass}`}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -2529,7 +2645,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                           {stage.name}
                         </h4>
                       </div>
-                      <span className={`px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-wider shrink-0 ${statusBadgeClass}`}>
+                      <span className={`px-2.5 py-1 rounded-md border text-[10px] font-black uppercase tracking-wider shrink-0 ${statusBadgeClass}`}>
                         {statusLabel}
                       </span>
                     </div>
@@ -2538,7 +2654,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-slate-500 font-semibold">İlerleme Oranı</span>
-                        <span className="font-extrabold text-slate-900">%{stage.progressPercent}</span>
+                        <span className="font-extrabold text-slate-900 tabular-nums">%{stage.progressPercent}</span>
                       </div>
                       <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden border border-slate-200">
                         <div
@@ -2719,13 +2835,14 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
               <div className="w-full max-w-xl bg-white rounded-3xl p-6 shadow-xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                   <div className="flex items-center gap-2">
-                    <span className="text-base">📝</span>
+                    <FileText className="w-4 h-4 text-indigo-600 shrink-0" />
                     <h4 className="text-sm font-extrabold text-slate-900">Yeni Şantiye Bülteni Ekle</h4>
                   </div>
                   <button
                     type="button"
                     onClick={() => setIsAddLogOpen(false)}
-                    className="text-slate-400 hover:text-slate-700 text-lg leading-none"
+                    aria-label="Bülten ekleme penceresini kapat"
+                    className={`text-slate-400 hover:text-slate-700 text-lg leading-none px-1.5 rounded cursor-pointer ${focusRingClass}`}
                   >
                     &times;
                   </button>
@@ -2864,14 +2981,15 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     </div>
 
                     <div className="flex items-center gap-2 self-start sm:self-auto">
-                      <span className="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-extrabold rounded-full">
+                      <span className="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-extrabold rounded-md tabular-nums">
                         İlerleme: %{log.overallProgress}
                       </span>
                       {!isClientMode && (
                         <button
                           type="button"
                           onClick={() => handleDeleteLog(log.id)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                          aria-label={`${log.title} bültenini sil`}
+                          className={`p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer ${focusRingClass}`}
                           title="Bülteni Sil"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -2950,7 +3068,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                   <h3 className="text-sm font-black text-slate-900">
                     Otomatik Müşteri & Hak Sahibi Bilgilendirme Motoru
                   </h3>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
                     Canlı Şantiye Senkron
                   </span>
                 </div>
@@ -2963,7 +3081,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
             <div className="flex items-center gap-2 shrink-0">
               <div className="bg-white/80 backdrop-blur-xs border border-slate-200 px-3 py-1.5 rounded-xl text-right">
                 <span className="text-[10px] uppercase font-bold text-slate-400 block">Şantiye İlerlemesi</span>
-                <span className="text-xs font-black text-emerald-600">%{overallProgress} Tamamlandı</span>
+                <span className="text-xs font-black text-emerald-600 tabular-nums">%{overallProgress} Tamamlandı</span>
               </div>
             </div>
           </div>
@@ -2980,7 +3098,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     <Calendar className="w-4 h-4 text-indigo-600" />
                     <span>1. Şantiye Süreci & Bilgilendirme Formatı</span>
                   </label>
-                  <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">
+                  <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md">
                     {periodMode === 'active_stage_live' ? 'Canlı Aşama' :
                      periodMode === 'milestone_stage' ? 'Aşama Müjdesi' :
                      periodMode === 'stage_payment_call' ? 'Hakediş & Taksit' :
@@ -2999,16 +3117,14 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                       setPeriodMode('active_stage_live');
                       setIsManuallyEdited(false);
                     }}
-                    className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${
+                    className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${focusRingClass} ${
                       periodMode === 'active_stage_live'
                         ? 'bg-indigo-50/90 border-indigo-300 text-indigo-900 font-bold shadow-xs'
                         : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold flex items-center gap-1.5">
-                        <span>🏗️</span> Canlı Aşama Durumu
-                      </span>
+                      <span className="font-bold">Canlı Aşama Durumu</span>
                       {periodMode === 'active_stage_live' && <Check className="w-3.5 h-3.5 text-indigo-600" />}
                     </div>
                     <p className="text-[10px] text-slate-500 mt-1 font-normal">
@@ -3022,16 +3138,14 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                       setPeriodMode('milestone_stage');
                       setIsManuallyEdited(false);
                     }}
-                    className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${
+                    className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${focusRingClass} ${
                       periodMode === 'milestone_stage'
                         ? 'bg-indigo-50/90 border-indigo-300 text-indigo-900 font-bold shadow-xs'
                         : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold flex items-center gap-1.5">
-                        <span>🏆</span> Aşama Tamamlandı Müjdesi
-                      </span>
+                      <span className="font-bold">Aşama Tamamlandı Müjdesi</span>
                       {periodMode === 'milestone_stage' && <Check className="w-3.5 h-3.5 text-indigo-600" />}
                     </div>
                     <p className="text-[10px] text-slate-500 mt-1 font-normal">
@@ -3045,16 +3159,14 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                       setPeriodMode('stage_payment_call');
                       setIsManuallyEdited(false);
                     }}
-                    className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${
+                    className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${focusRingClass} ${
                       periodMode === 'stage_payment_call'
                         ? 'bg-amber-50/90 border-amber-300 text-amber-900 font-bold shadow-xs'
                         : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold flex items-center gap-1.5">
-                        <span>💳</span> Aşama Hakediş / Taksit Çağrısı
-                      </span>
+                      <span className="font-bold">Aşama Hakediş / Taksit Çağrısı</span>
                       {periodMode === 'stage_payment_call' && <Check className="w-3.5 h-3.5 text-amber-600" />}
                     </div>
                     <p className="text-[10px] text-slate-500 mt-1 font-normal">
@@ -3068,16 +3180,14 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                       setPeriodMode('full_stage_scorecard');
                       setIsManuallyEdited(false);
                     }}
-                    className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${
+                    className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${focusRingClass} ${
                       periodMode === 'full_stage_scorecard'
                         ? 'bg-indigo-50/90 border-indigo-300 text-indigo-900 font-bold shadow-xs'
                         : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold flex items-center gap-1.5">
-                        <span>📊</span> 12 Aşamalı Süreç Karnesi
-                      </span>
+                      <span className="font-bold">12 Aşamalı Süreç Karnesi</span>
                       {periodMode === 'full_stage_scorecard' && <Check className="w-3.5 h-3.5 text-indigo-600" />}
                     </div>
                     <p className="text-[10px] text-slate-500 mt-1 font-normal">
@@ -3091,16 +3201,14 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                       setPeriodMode('weekly_current');
                       setIsManuallyEdited(false);
                     }}
-                    className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${
+                    className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${focusRingClass} ${
                       periodMode === 'weekly_current'
                         ? 'bg-indigo-50/90 border-indigo-300 text-indigo-900 font-bold shadow-xs'
                         : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold flex items-center gap-1.5">
-                        <span>📢</span> Haftalık Şantiye Bülteni
-                      </span>
+                      <span className="font-bold">Haftalık Şantiye Bülteni</span>
                       {periodMode === 'weekly_current' && <Check className="w-3.5 h-3.5 text-indigo-600" />}
                     </div>
                     <p className="text-[10px] text-slate-500 mt-1 font-normal">
@@ -3114,16 +3222,14 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                       setPeriodMode('monthly_current');
                       setIsManuallyEdited(false);
                     }}
-                    className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${
+                    className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${focusRingClass} ${
                       periodMode === 'monthly_current'
                         ? 'bg-indigo-50/90 border-indigo-300 text-indigo-900 font-bold shadow-xs'
                         : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold flex items-center gap-1.5">
-                        <span>🗓️</span> Aylık Faaliyet Raporu
-                      </span>
+                      <span className="font-bold">Aylık Faaliyet Raporu</span>
                       {periodMode === 'monthly_current' && <Check className="w-3.5 h-3.5 text-indigo-600" />}
                     </div>
                     <p className="text-[10px] text-slate-500 mt-1 font-normal">
@@ -3137,16 +3243,14 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                       setPeriodMode('specific_log');
                       setIsManuallyEdited(false);
                     }}
-                    className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${
+                    className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${focusRingClass} ${
                       periodMode === 'specific_log'
                         ? 'bg-indigo-50/90 border-indigo-300 text-indigo-900 font-bold shadow-xs'
                         : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold flex items-center gap-1.5">
-                        <span>📜</span> Kayıtlı Şantiye Günlüğü
-                      </span>
+                      <span className="font-bold">Kayıtlı Şantiye Günlüğü</span>
                       {periodMode === 'specific_log' && <Check className="w-3.5 h-3.5 text-indigo-600" />}
                     </div>
                     <p className="text-[10px] text-slate-500 mt-1 font-normal">
@@ -3160,16 +3264,14 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                       setPeriodMode('custom_period');
                       setIsManuallyEdited(false);
                     }}
-                    className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${
+                    className={`p-3 rounded-xl border text-left text-xs transition cursor-pointer ${focusRingClass} ${
                       periodMode === 'custom_period'
                         ? 'bg-indigo-50/90 border-indigo-300 text-indigo-900 font-bold shadow-xs'
                         : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold flex items-center gap-1.5">
-                        <span>📣</span> Özel Şantiye Duyurusu
-                      </span>
+                      <span className="font-bold">Özel Şantiye Duyurusu</span>
                       {periodMode === 'custom_period' && <Check className="w-3.5 h-3.5 text-indigo-600" />}
                     </div>
                     <p className="text-[10px] text-slate-500 mt-1 font-normal">
@@ -3183,7 +3285,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                   <div className="bg-indigo-50/70 p-3.5 rounded-xl border border-indigo-100 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-black text-indigo-950">Mevcut Canlı Şantiye Fazı:</span>
-                      <span className="text-xs font-black text-indigo-600 bg-white px-2 py-0.5 rounded-md border border-indigo-200">
+                      <span className="text-xs font-black text-indigo-600 bg-white px-2 py-0.5 rounded-md border border-indigo-200 tabular-nums">
                         {currentActiveStage?.name} (%{currentActiveStage?.progressPercent})
                       </span>
                     </div>
@@ -3216,7 +3318,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     </select>
                     {periodMode === 'stage_payment_call' && (
                       <p className="text-[10px] text-amber-800 font-medium">
-                        💡 <b>Not:</b> Mesajda şirket unvanınız ve sözleşme protokolü uyarınca ilgili aşamanın hakediş taksitinin ödeneceği belirtilir.
+                        <b>Not:</b> Mesajda şirket unvanınız ve sözleşme protokolü uyarınca ilgili aşamanın hakediş taksitinin ödeneceği belirtilir.
                       </p>
                     )}
                   </div>
@@ -3562,7 +3664,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">
                       Canlı Mesaj Önizlemesi ({messageChannel.toUpperCase()})
                     </h4>
-                    <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-full">
+                    <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md">
                       <Sparkles className="w-3 h-3 text-emerald-600" />
                       <span>İmla Düzeltme Aktif (İmalat Standartı)</span>
                     </span>
@@ -3570,7 +3672,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
 
                   <div className="flex items-center gap-3">
                     {/* Character & SMS count badge */}
-                    <div className="flex items-center gap-1 text-[11px] font-mono text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">
+                    <div className="flex items-center gap-1 text-[11px] font-mono tabular-nums text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">
                       <span>{messageBody.length} Karakter</span>
                       {messageChannel === 'sms' && (
                         <span className="font-bold text-indigo-700">
@@ -3586,7 +3688,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                           setIsManuallyEdited(false);
                           setMessageBody(generateMessageContent());
                         }}
-                        className="text-[11px] font-bold text-amber-700 hover:text-amber-800 flex items-center gap-1 cursor-pointer"
+                        className={`text-[11px] font-bold text-amber-700 hover:text-amber-800 flex items-center gap-1 cursor-pointer rounded px-1 ${focusRingClass}`}
                         title="Manuel düzenlemeleri sıfırlayıp şablon ayarlarına döner"
                       >
                         <RefreshCw className="w-3 h-3" />
@@ -3677,7 +3779,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                         <span>Yazımı Düzelt (İmaalat ➔ İmalat)</span>
                       </button>
                       <span className="text-[10px] text-slate-400">
-                        {isManuallyEdited ? '✏️ Özel düzenlendi' : 'Otomatik şablon'}
+                        {isManuallyEdited ? 'Özel düzenlendi' : 'Otomatik şablon'}
                       </span>
                     </div>
                   </div>
@@ -3691,6 +3793,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     onBlur={() => {
                       setMessageBody(prev => sanitizeCustomerMessageText(prev));
                     }}
+                    aria-label="Müşteri bilgilendirme mesajı metni"
                     className="w-full font-mono text-xs p-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-500 transition outline-none"
                     placeholder="Mesaj metnini burada doğrudan değiştirebilirsiniz..."
                   />
@@ -3702,7 +3805,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     <button
                       type="button"
                       onClick={handleCopyMessage}
-                      className="flex items-center gap-1.5 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer active:scale-95"
+                      className={`flex items-center gap-1.5 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer active:scale-95 ${focusRingClass}`}
                     >
                       {copySuccess ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                       <span>{copySuccess ? 'Metin Kopyalandı!' : 'Metni Kopyala'}</span>
@@ -3711,7 +3814,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     <button
                       type="button"
                       onClick={handleNativeShare}
-                      className="flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition cursor-pointer"
+                      className={`flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition cursor-pointer ${focusRingClass}`}
                       title="Cihazınızın paylaşım menüsünü açar"
                     >
                       {shareSuccess ? <Check className="w-4 h-4 text-emerald-600" /> : <Share2 className="w-4 h-4" />}
@@ -3723,7 +3826,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     <button
                       type="button"
                       onClick={handleSendSMS}
-                      className="flex items-center gap-1.5 px-3.5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-bold transition cursor-pointer"
+                      className={`flex items-center gap-1.5 px-3.5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-bold transition cursor-pointer ${focusRingClass}`}
                       title="Varsayılan SMS uygulamasını açar"
                     >
                       <Smartphone className="w-4 h-4" />
@@ -3733,20 +3836,22 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     <button
                       type="button"
                       onClick={handleSendEmail}
-                      className="flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
+                      className={`flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer ${focusRingClass}`}
                     >
                       <Mail className="w-4 h-4" />
                       <span>E-Posta</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={handleSendWhatsApp}
-                      className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-xl text-xs font-extrabold shadow-md shadow-emerald-600/20 transition cursor-pointer"
+                    <a
+                      href={whatsAppShareUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={handleWhatsAppLinkClick}
+                      className={`flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-xl text-xs font-extrabold shadow-md shadow-emerald-600/20 transition cursor-pointer ${focusRingClass}`}
                     >
                       <MessageCircle className="w-4 h-4" />
                       <span>WhatsApp ile Gönder</span>
-                    </button>
+                    </a>
                   </div>
                 </div>
               </div>
@@ -3758,7 +3863,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     <History className="w-4 h-4 text-slate-500" />
                     <span>Son Gönderilen / Kopyalanan Bildirimler</span>
                   </div>
-                  <span className="text-[10px] text-slate-400 font-mono">
+                  <span className="text-[10px] text-slate-400 font-mono tabular-nums">
                     {notificationHistory.length} Kayıt
                   </span>
                 </div>
@@ -3788,17 +3893,22 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[10px] text-slate-400 font-mono">{item.timestamp}</span>
+                          <span className="text-[10px] text-slate-400 font-mono tabular-nums">{item.timestamp}</span>
                           <button
                             type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(item.text);
+                            onClick={async () => {
                               setMessageBody(item.text);
                               setIsManuallyEdited(true);
-                              setCopySuccess(true);
-                              setTimeout(() => setCopySuccess(false), 2000);
+                              const ok = await copyTextSafely(item.text);
+                              if (ok) {
+                                setCopySuccess(true);
+                                setTimeout(() => setCopySuccess(false), 2000);
+                              } else {
+                                showToast('Bildirim taslağa yüklendi ancak panoya kopyalanamadı.', 'info');
+                              }
                             }}
-                            className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 transition cursor-pointer"
+                            aria-label={`${item.periodLabel} bildirimini kopyala`}
+                            className={`p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 transition cursor-pointer ${focusRingClass}`}
                             title="Bu bildirimi yeniden yükle ve kopyala"
                           >
                             <Copy className="w-3.5 h-3.5" />
@@ -3864,7 +3974,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
               </div>
 
               <div className="text-right space-y-1">
-                <span className="inline-block px-3 py-1 rounded-full bg-slate-900 text-white text-[10px] font-black uppercase tracking-wider">
+                <span className="inline-block px-3 py-1 rounded-md bg-slate-900 text-white text-[10px] font-black uppercase tracking-wider">
                   Resmî Şantiye Durum Raporu
                 </span>
                 <p className="text-xs font-bold text-slate-800">
@@ -3887,13 +3997,13 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                 </div>
                 <div className="text-right">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Toplam Fiziki Gerçekleşme</span>
-                  <div className="text-2xl font-black text-indigo-600">
+                  <div className="text-2xl font-black text-indigo-600 tabular-nums">
                     %{overallProgress}
                   </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-200 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-200 text-xs tabular-nums">
                 <div>
                   <span className="text-slate-400 text-[10px] block">Kat Adedi</span>
                   <span className="font-bold text-slate-800">{params.floorCount} Kat</span>
@@ -4004,8 +4114,13 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                 <p className="font-bold text-slate-900">{profile.authorizedPerson || 'Müh. Alpaslan Beyoğlu'}</p>
                 <p className="text-[10px] text-slate-500">{profile.authorizedTitle || 'Genel Müdür / İnşaat Mühendisi'}</p>
                 <div className="h-12 border-b border-dashed border-slate-300 mt-2 flex justify-end items-center">
-                  {profile.stampBase64 && (
-                    <img src={profile.stampBase64} alt="Kaşe" className="h-10 object-contain" referrerPolicy="no-referrer" />
+                  {(profile.stampBase64 || profile.stampUrl) && (
+                    <img
+                      src={profile.stampBase64 || profile.stampUrl}
+                      alt={`${profile.companyName || 'Firma'} kaşesi`}
+                      className="h-10 object-contain"
+                      referrerPolicy="no-referrer"
+                    />
                   )}
                 </div>
                 <span className="text-[9px] text-slate-400">Kaşe / Islak İmza</span>
@@ -4024,9 +4139,9 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-1">
               <span className="text-[10px] font-black uppercase text-slate-500 tracking-wider block">
-                🤝 Toplam Taşeron Taahhütleri
+                Toplam Taşeron Taahhütleri
               </span>
-              <div className="text-xl sm:text-2xl font-black font-mono text-slate-900 tracking-tight">
+              <div className="text-xl sm:text-2xl font-black font-mono tabular-nums text-slate-900 tracking-tight">
                 {subcontractorSummary.totalContract.toLocaleString('tr-TR')} <span className="text-xs font-bold text-slate-500">TL</span>
               </div>
               <p className="text-[10px] text-slate-400 font-medium">
@@ -4036,9 +4151,9 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
 
             <div className="p-4 rounded-2xl bg-emerald-50/40 border border-emerald-100 shadow-2xs space-y-1">
               <span className="text-[10px] font-black uppercase text-emerald-800 tracking-wider block">
-                💵 Toplam Yapılan Ödemeler
+                Toplam Yapılan Ödemeler
               </span>
-              <div className="text-xl sm:text-2xl font-black font-mono text-emerald-900 tracking-tight">
+              <div className="text-xl sm:text-2xl font-black font-mono tabular-nums text-emerald-900 tracking-tight">
                 {subcontractorSummary.totalPaid.toLocaleString('tr-TR')} <span className="text-xs font-bold text-emerald-600">TL</span>
               </div>
               <p className="text-[10px] text-emerald-700 font-medium">
@@ -4048,9 +4163,9 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
 
             <div className="p-4 rounded-2xl bg-amber-50/40 border border-amber-100 shadow-2xs space-y-1">
               <span className="text-[10px] font-black uppercase text-amber-800 tracking-wider block">
-                ⏳ Kalan Finansal Bakiye
+                Kalan Finansal Bakiye
               </span>
-              <div className="text-xl sm:text-2xl font-black font-mono text-amber-900 tracking-tight">
+              <div className="text-xl sm:text-2xl font-black font-mono tabular-nums text-amber-900 tracking-tight">
                 {subcontractorSummary.totalRemaining.toLocaleString('tr-TR')} <span className="text-xs font-bold text-amber-600">TL</span>
               </div>
               <p className="text-[10px] text-amber-700 font-medium">
@@ -4061,8 +4176,8 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
             <div className="p-4 rounded-2xl bg-indigo-50/40 border border-indigo-100 shadow-2xs flex flex-col justify-between min-h-[105px]">
               <div className="space-y-1">
                 <span className="text-[10px] font-black uppercase text-indigo-800 tracking-wider flex items-center justify-between">
-                  <span>📊 Ödeme Oranı</span>
-                  <span className="font-mono text-xs font-extrabold text-indigo-700">%{subcontractorSummary.paymentProgress}</span>
+                  <span>Ödeme Oranı</span>
+                  <span className="font-mono tabular-nums text-xs font-extrabold text-indigo-700">%{subcontractorSummary.paymentProgress}</span>
                 </span>
                 <div className="w-full bg-indigo-100 h-2 rounded-full overflow-hidden mt-1.5">
                   <div 
@@ -4097,7 +4212,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
               <form onSubmit={handleAddSubcontractor} className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-bold text-slate-700">👤 Taşeron / Firma Adı</label>
+                    <label className="block text-[11px] font-bold text-slate-700">Taşeron / Firma Adı</label>
                     <input 
                       type="text"
                       required
@@ -4109,7 +4224,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-bold text-slate-700">🏗️ Yapacağı İş Kolu / Kategori</label>
+                    <label className="block text-[11px] font-bold text-slate-700">Yapacağı İş Kolu / Kategori</label>
                     <input 
                       type="text"
                       required
@@ -4121,7 +4236,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-bold text-slate-700">📞 Yetkili Kişi & İletişim</label>
+                    <label className="block text-[11px] font-bold text-slate-700">Yetkili Kişi & İletişim</label>
                     <input 
                       type="text"
                       value={subContact}
@@ -4132,7 +4247,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-bold text-slate-700">📱 Telefon Numarası</label>
+                    <label className="block text-[11px] font-bold text-slate-700">Telefon Numarası</label>
                     <input 
                       type="text"
                       value={subPhone}
@@ -4145,7 +4260,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-bold text-slate-700">💰 Toplam Sözleşme Tutarı (TL)</label>
+                    <label className="block text-[11px] font-bold text-slate-700">Toplam Sözleşme Tutarı (TL)</label>
                     <div className="relative flex items-center">
                       <input 
                         type="number"
@@ -4154,14 +4269,14 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                         value={subContractAmount || ''}
                         onChange={(e) => setSubContractAmount(Math.max(0, parseFloat(e.target.value) || 0))}
                         placeholder="Örn: 750000"
-                        className="w-full text-xs font-black font-mono pl-3.5 pr-8 py-3 rounded-xl border border-slate-200 bg-white focus:outline-hidden focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition-all duration-200"
+                        className="w-full text-xs font-black font-mono tabular-nums pl-3.5 pr-8 py-3 rounded-xl border border-slate-200 bg-white focus:outline-hidden focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition-all duration-200"
                       />
                       <span className="absolute right-3.5 text-xs font-black text-slate-400 font-mono">TL</span>
                     </div>
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-bold text-slate-700">📅 Sözleşme İmza Tarihi</label>
+                    <label className="block text-[11px] font-bold text-slate-700">Sözleşme İmza Tarihi</label>
                     <input 
                       type="date"
                       value={subContractDate}
@@ -4171,7 +4286,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-bold text-slate-700">🚀 İşe Başlama Tarihi</label>
+                    <label className="block text-[11px] font-bold text-slate-700">İşe Başlama Tarihi</label>
                     <input 
                       type="date"
                       value={subStartDate}
@@ -4181,7 +4296,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-bold text-slate-700">🏁 Planlanan İmalat Bitiş Tarihi</label>
+                    <label className="block text-[11px] font-bold text-slate-700">Planlanan İmalat Bitiş Tarihi</label>
                     <input 
                       type="date"
                       value={subEndDatePlanned}
@@ -4193,7 +4308,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-bold text-slate-700">📊 Başlangıç İlerleme Yüzdesi (%)</label>
+                    <label className="block text-[11px] font-bold text-slate-700">Başlangıç İlerleme Yüzdesi (%)</label>
                     <input 
                       type="number"
                       min="0"
@@ -4201,12 +4316,12 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                       value={subProgress}
                       onChange={(e) => setSubProgress(Math.min(100, Math.max(0, parseInt(e.target.value) || 0)))}
                       placeholder="Örn: 0"
-                      className="w-full text-xs font-bold px-3.5 py-3 rounded-xl border border-slate-200 bg-white focus:outline-hidden focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition-all duration-200"
+                      className="w-full text-xs font-bold tabular-nums px-3.5 py-3 rounded-xl border border-slate-200 bg-white focus:outline-hidden focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition-all duration-200"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-bold text-slate-700">🚦 Taşeronun Aktif Durumu</label>
+                    <label className="block text-[11px] font-bold text-slate-700">Taşeronun Aktif Durumu</label>
                     <select 
                       value={subStatus}
                       onChange={(e) => setSubStatus(e.target.value as any)}
@@ -4220,7 +4335,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-bold text-slate-700">📝 Genel Notlar & Sözleşme Detayları</label>
+                    <label className="block text-[11px] font-bold text-slate-700">Genel Notlar & Sözleşme Detayları</label>
                     <input 
                       type="text"
                       value={subNotes}
@@ -4257,8 +4372,8 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div>
                   <h3 className="text-sm font-black text-slate-800 flex items-center gap-2">
-                    <span>📋 Aktif Alt Yükleniciler & Sözleşmeler</span>
-                    <span className="text-[10px] font-black bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">
+                    <span>Aktif Alt Yükleniciler & Sözleşmeler</span>
+                    <span className="text-[10px] font-black bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md tabular-nums">
                       {subcontractors.length} Firma
                     </span>
                   </h3>
@@ -4321,17 +4436,17 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                                 {sub.trade}
                               </div>
                             </td>
-                            <td className="p-3 font-mono font-bold text-slate-900 whitespace-nowrap">
+                            <td className="p-3 font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
                               {sub.contractAmount.toLocaleString('tr-TR')} <span className="text-[10px] font-bold text-slate-400">TL</span>
                             </td>
-                            <td className="p-3 font-mono font-bold text-emerald-700 whitespace-nowrap">
+                            <td className="p-3 font-mono tabular-nums font-bold text-emerald-700 whitespace-nowrap">
                               {subPaid.toLocaleString('tr-TR')} <span className="text-[10px] font-bold text-emerald-400">TL</span>
                             </td>
-                            <td className="p-3 font-mono font-bold text-amber-700 whitespace-nowrap">
+                            <td className="p-3 font-mono tabular-nums font-bold text-amber-700 whitespace-nowrap">
                               {subRemaining.toLocaleString('tr-TR')} <span className="text-[10px] font-bold text-amber-400">TL</span>
                             </td>
                             <td className="p-3 text-center space-y-1 min-w-[80px]">
-                              <span className="font-mono font-black text-[11px] text-slate-800">%{sub.progressPercent}</span>
+                              <span className="font-mono tabular-nums font-black text-[11px] text-slate-800">%{sub.progressPercent}</span>
                               <div className="w-16 bg-slate-100 h-1 rounded-full overflow-hidden mx-auto">
                                 <div 
                                   className="bg-emerald-500 h-full" 
@@ -4340,7 +4455,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                               </div>
                             </td>
                             <td className="p-3">
-                              <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${
+                              <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-md ${
                                 sub.status === 'completed' 
                                   ? 'bg-emerald-100 text-emerald-800'
                                   : sub.status === 'in_progress'
@@ -4357,7 +4472,8 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                                 <button 
                                   type="button"
                                   onClick={() => setSelectedSubcontractorId(sub.id)}
-                                  className="p-1 text-slate-400 hover:text-indigo-600 rounded hover:bg-slate-100 cursor-pointer"
+                                  aria-label={`${sub.name} detay ve ödemeleri`}
+                                  className={`p-1 text-slate-400 hover:text-indigo-600 rounded hover:bg-slate-100 cursor-pointer ${focusRingClass}`}
                                   title="Detay ve Ödemeler"
                                 >
                                   <FileText className="w-4 h-4" />
@@ -4366,7 +4482,8 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                                   <button 
                                     type="button"
                                     onClick={() => handleDeleteSubcontractor(sub.id)}
-                                    className="p-1 text-slate-400 hover:text-red-600 rounded hover:bg-slate-100 cursor-pointer"
+                                    aria-label={`${sub.name} taşeron kaydını sil`}
+                                    className={`p-1 text-slate-400 hover:text-red-600 rounded hover:bg-slate-100 cursor-pointer ${focusRingClass}`}
                                     title="Taşeronu Sil"
                                   >
                                     <Trash2 className="w-4 h-4" />
@@ -4510,14 +4627,14 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     {/* PAYMENTS HISTORY LIST */}
                     <div className="p-4 space-y-3">
                       <div className="flex items-center justify-between">
-                        <h5 className="text-[10px] font-black text-slate-800 uppercase tracking-wider">
-                          💵 Ödeme & Hakediş Geçmişi ({selectedSub.payments.length})
+                        <h5 className="text-[10px] font-black text-slate-800 uppercase tracking-wider tabular-nums">
+                          Ödeme & Hakediş Geçmişi ({selectedSub.payments.length})
                         </h5>
                         {!isClientMode && (
                           <button 
                             type="button"
                             onClick={() => setIsAddPaymentOpen(!isAddPaymentOpen)}
-                            className="text-[10px] font-black text-indigo-600 hover:text-indigo-800 flex items-center gap-0.5 cursor-pointer"
+                            className={`text-[10px] font-black text-indigo-600 hover:text-indigo-800 flex items-center gap-0.5 cursor-pointer rounded px-1 ${focusRingClass}`}
                           >
                             <Plus className="w-3 h-3" />
                             <span>Ödeme Ekle</span>
@@ -4625,7 +4742,9 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                                 <button 
                                   type="button"
                                   onClick={() => handleDeletePayment(selectedSub.id, p.id)}
-                                  className="p-1 text-slate-400 hover:text-red-600 rounded-md cursor-pointer hover:bg-white flex-shrink-0"
+                                  aria-label={`${p.description} ödeme kaydını sil`}
+                                  className={`p-1 text-slate-400 hover:text-red-600 rounded-md cursor-pointer hover:bg-white flex-shrink-0 ${focusRingClass}`}
+                                  title="Ödeme Kaydını Sil"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -4666,7 +4785,8 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
               <button
                 type="button"
                 onClick={() => setIsResetModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center text-sm font-bold transition cursor-pointer"
+                aria-label="Sıfırlama penceresini kapat"
+                className={`w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center text-sm font-bold transition cursor-pointer ${focusRingClass}`}
               >
                 &times;
               </button>
@@ -4756,7 +4876,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
               <button
                 type="button"
                 onClick={() => setIsResetModalOpen(false)}
-                className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold transition cursor-pointer"
+                className={`px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold transition cursor-pointer ${focusRingClass}`}
               >
                 Vazgeç
               </button>
@@ -4764,7 +4884,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
               <button
                 type="button"
                 onClick={() => handleExecuteReset(resetModeOption)}
-                className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white rounded-xl text-xs font-extrabold shadow-md shadow-rose-600/20 transition cursor-pointer flex items-center gap-1.5"
+                className={`px-5 py-2.5 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white rounded-xl text-xs font-extrabold shadow-md shadow-rose-600/20 transition cursor-pointer flex items-center gap-1.5 ${focusRingClass}`}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Sıfırlamayı Onayla & Uygula</span>
@@ -4797,7 +4917,8 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
               <button
                 type="button"
                 onClick={() => setIsNewProjectModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center text-sm font-bold transition cursor-pointer"
+                aria-label="Yeni şantiye penceresini kapat"
+                className={`w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center text-sm font-bold transition cursor-pointer ${focusRingClass}`}
               >
                 &times;
               </button>
@@ -4806,7 +4927,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
             <form onSubmit={handleCreateNewSite} className="space-y-4">
               <div className="space-y-1">
                 <label className="block text-[11px] font-bold text-slate-700">
-                  🏗️ Proje / Şantiye Adı
+                  Proje / Şantiye Adı
                 </label>
                 <input
                   type="text"
@@ -4819,7 +4940,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
 
               <div className="space-y-1">
                 <label className="block text-[11px] font-bold text-slate-700">
-                  📍 Şantiye Adresi / Ada-Parsel <span className="text-rose-500">*</span>
+                  Şantiye Adresi / Ada-Parsel <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
@@ -4834,7 +4955,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="block text-[11px] font-bold text-slate-700">
-                    ⏱️ Sözleşme Süresi (Ay)
+                    Sözleşme Süresi (Ay)
                   </label>
                   <input
                     type="number"
@@ -4842,13 +4963,13 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     max="48"
                     value={newSiteMonths}
                     onChange={(e) => setNewSiteMonths(Math.max(6, parseInt(e.target.value) || 12))}
-                    className="w-full text-xs font-bold px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white"
+                    className="w-full text-xs font-bold tabular-nums px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <label className="block text-[11px] font-bold text-slate-700">
-                    📐 Taban Oturumu (m²)
+                    Taban Oturumu (m²)
                   </label>
                   <input
                     type="number"
@@ -4856,7 +4977,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     max="5000"
                     value={newSiteBaseArea}
                     onChange={(e) => setNewSiteBaseArea(Math.max(50, parseInt(e.target.value) || 120))}
-                    className="w-full text-xs font-bold px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white"
+                    className="w-full text-xs font-bold tabular-nums px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white"
                   />
                 </div>
               </div>
@@ -4864,7 +4985,7 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="block text-[11px] font-bold text-slate-700">
-                    🏢 Kat Sayısı
+                    Kat Sayısı
                   </label>
                   <input
                     type="number"
@@ -4872,13 +4993,13 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     max="50"
                     value={newSiteFloorCount}
                     onChange={(e) => setNewSiteFloorCount(Math.max(1, parseInt(e.target.value) || 5))}
-                    className="w-full text-xs font-bold px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white"
+                    className="w-full text-xs font-bold tabular-nums px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <label className="block text-[11px] font-bold text-slate-700">
-                    🚪 Kat Başı Daire Sayısı
+                    Kat Başı Daire Sayısı
                   </label>
                   <input
                     type="number"
@@ -4886,13 +5007,13 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                     max="10"
                     value={newSiteFlatsPerFloor}
                     onChange={(e) => setNewSiteFlatsPerFloor(Math.max(1, parseInt(e.target.value) || 2))}
-                    className="w-full text-xs font-bold px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white"
+                    className="w-full text-xs font-bold tabular-nums px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white"
                   />
                 </div>
               </div>
 
               {/* Dynamic summary */}
-              <div className="bg-indigo-50/70 p-3.5 rounded-2xl border border-indigo-100 flex items-center justify-between text-xs">
+              <div className="bg-indigo-50/70 p-3.5 rounded-2xl border border-indigo-100 flex items-center justify-between text-xs tabular-nums">
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-400 block">Hesaplanan Hacim</span>
                   <span className="font-extrabold text-slate-800">
@@ -4909,14 +5030,14 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
                 <button
                   type="button"
                   onClick={() => setIsNewProjectModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold transition cursor-pointer"
+                  className={`px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold transition cursor-pointer ${focusRingClass}`}
                 >
                   İptal
                 </button>
 
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-xs font-extrabold shadow-md shadow-indigo-600/20 transition cursor-pointer flex items-center gap-1.5"
+                  className={`px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-xs font-extrabold shadow-md shadow-indigo-600/20 transition cursor-pointer flex items-center gap-1.5 ${focusRingClass}`}
                 >
                   <PlusCircle className="w-4 h-4" />
                   <span>Şantiyeyi Başlat & Portföye Ekle</span>
@@ -4926,6 +5047,36 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={pendingDeleteAction !== null}
+        title={
+          pendingDeleteAction?.kind === 'log'
+            ? 'Şantiye Bültenini Sil'
+            : pendingDeleteAction?.kind === 'subcontractor'
+            ? 'Taşeron Kaydını Sil'
+            : pendingDeleteAction?.kind === 'payment'
+            ? 'Ödeme Kaydını Sil'
+            : 'Şantiye Projesini Sil'
+        }
+        message={
+          pendingDeleteAction?.kind === 'log'
+            ? `"${pendingDeleteAction.title}" şantiye günlüğü kaydını silmek istediğinize emin misiniz?`
+            : pendingDeleteAction?.kind === 'subcontractor'
+            ? `"${pendingDeleteAction.name}" taşeron kaydını ve yapılan tüm ödeme geçmişini silmek istediğinize emin misiniz?`
+            : pendingDeleteAction?.kind === 'payment'
+            ? `"${pendingDeleteAction.description}" ödeme kaydını silmek istediğinize emin misiniz?`
+            : pendingDeleteAction?.kind === 'site'
+            ? `"${pendingDeleteAction.name}" şantiyesini ve tüm verilerini silmek istediğinize emin misiniz?`
+            : ''
+        }
+        confirmLabel="Evet, Sil"
+        cancelLabel="Vazgeç"
+        isDestructive
+        theme={theme}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setPendingDeleteAction(null)}
+      />
     </div>
   );
 };

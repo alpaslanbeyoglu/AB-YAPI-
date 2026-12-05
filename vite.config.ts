@@ -6,7 +6,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ mode }) => {
   return {
-    base: './',
+    base: mode === 'production' ? './' : '/',
     server: {
       host: '0.0.0.0',
       port: 3000,
@@ -28,13 +28,23 @@ export default defineConfig(({ mode }) => {
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
-              urlPattern: ({ request, url }) =>
-                request.destination === 'document' ||
-                request.destination === 'script' ||
-                request.destination === 'style' ||
-                url.pathname.endsWith('.js') ||
-                url.pathname.endsWith('.css') ||
-                url.pathname.includes('/assets/'),
+              urlPattern: ({ request, url }) => {
+                if (
+                  url.pathname.startsWith('/src/') ||
+                  url.pathname.startsWith('/@') ||
+                  url.pathname.startsWith('/node_modules/')
+                ) {
+                  return false;
+                }
+                return (
+                  request.destination === 'document' ||
+                  request.destination === 'script' ||
+                  request.destination === 'style' ||
+                  url.pathname.endsWith('.js') ||
+                  url.pathname.endsWith('.css') ||
+                  url.pathname.includes('/assets/')
+                );
+              },
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'app-assets-v4',

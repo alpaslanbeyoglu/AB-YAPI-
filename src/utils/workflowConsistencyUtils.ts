@@ -1263,8 +1263,17 @@ export function buildComfortSystemTakeoffItems(
             category: 'tesisat' as const,
             name: 'Lüks Sulu Yerden Isıtma Sistemi (Konfor Upgrade)',
             unit: 'm²',
-            quantity: Math.round(results.underfloorHeatingCost / 750),
-            unitPrice: 750,
+            quantity: (() => {
+              const unitP =
+                params.underfloorHeatingPricePerM2 !== undefined && params.underfloorHeatingPricePerM2 > 0
+                  ? params.underfloorHeatingPricePerM2
+                  : 750;
+              return Math.round(results.underfloorHeatingCost / unitP);
+            })(),
+            unitPrice:
+              params.underfloorHeatingPricePerM2 !== undefined && params.underfloorHeatingPricePerM2 >= 0
+                ? params.underfloorHeatingPricePerM2
+                : 750,
             total: results.underfloorHeatingCost,
             laborShare: 30,
           },

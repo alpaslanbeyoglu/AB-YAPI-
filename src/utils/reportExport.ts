@@ -63,7 +63,7 @@ export function generateOfferHtml(
   const compIban = companyProfile?.iban || '';
 
   const compLogo = companyProfile?.logoBase64 || '';
-  const compStamp = companyProfile?.stampBase64 || '';
+  const compStamp = companyProfile?.stampBase64 || companyProfile?.stampUrl || '';
 
   const supportText =
     params.transformationStatus === 'currentSupport'
@@ -644,7 +644,7 @@ export function generateContractHtml(
   const compAuthTitle2 = companyProfile?.authorizedTitle2 || '';
   const compAuthChamber2 = companyProfile?.authorizedChamberNo2 || '';
   const compLogo = companyProfile?.logoBase64 || '';
-  const compStamp = companyProfile?.stampBase64 || '';
+  const compStamp = companyProfile?.stampBase64 || companyProfile?.stampUrl || '';
   const compTax = companyProfile?.taxOffice && companyProfile?.taxNumber ? `${companyProfile.taxOffice} - V.No: ${companyProfile.taxNumber}` : '';
   const compBank = companyProfile?.bankName || '';
   const compIban = companyProfile?.iban || '';

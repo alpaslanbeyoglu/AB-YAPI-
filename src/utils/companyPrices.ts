@@ -21,9 +21,35 @@ export const priceGroups = {
   },
 } as const;
 export type PriceKey = { [G in keyof typeof priceGroups]: keyof typeof priceGroups[G] }[keyof typeof priceGroups];
+export type ExtendedPriceKey =
+  | 'underfloorHeatingPricePerM2'
+  | 'waterFiltrationPrice'
+  | 'acCustomPricePerFlat'
+  | 'thermostaticMixerPricePerFlat'
+  | 'linearDrainPricePerFlat'
+  | 'bathroomHumidityFanPricePerFlat'
+  | 'touchlessKitchenFaucetPricePerFlat'
+  | 'smartDoorLockPricePerFlat'
+  | 'generatorPrice'
+  | 'porcelainCountertopPricePerFlat'
+  | 'soilImprovementCostPerBaseM2';
+export type AnyCompanyPriceKey = PriceKey | ExtendedPriceKey;
+export const EXTENDED_PRICE_KEYS: readonly ExtendedPriceKey[] = [
+  'underfloorHeatingPricePerM2',
+  'waterFiltrationPrice',
+  'acCustomPricePerFlat',
+  'thermostaticMixerPricePerFlat',
+  'linearDrainPricePerFlat',
+  'bathroomHumidityFanPricePerFlat',
+  'touchlessKitchenFaucetPricePerFlat',
+  'smartDoorLockPricePerFlat',
+  'generatorPrice',
+  'porcelainCountertopPricePerFlat',
+  'soilImprovementCostPerBaseM2',
+];
 export type BasePrice = { amount: number; currency: 'TRY' | 'USD'; month: string; source: string };
 export type Exchange = { rate: number; date: string };
-export type Catalog = Partial<Record<PriceKey, BasePrice>>;
+export type Catalog = Partial<Record<AnyCompanyPriceKey, BasePrice>>;
 export type LaborReference = { minimumMonthlyWage: number; minimumWageType: 'net' | 'gross'; artisanDailyPercent: number; updatedAt: string };
 export type ConcreteGradeKey = Exclude<NonNullable<ProjectParams['concreteGrade']>, 'custom'>;
 export type ReinforcementKey = 's420_nervurlu' | 'b500c_nervurlu' | 'hasir_celik';
@@ -76,7 +102,7 @@ export function getReinforcementBasePrice(profile: CompanyProfile, type: string,
   if (generic !== undefined) return generic;
   return Object.values(catalog?.reinforcement ?? {}).some(Number.isFinite) ? defaultPrice('priceSteel') : undefined;
 }
-function getCatalogParamPrice(profile: CompanyProfile, key: PriceKey, exchange: Exchange | null): number | undefined {
+function getCatalogParamPrice(profile: CompanyProfile, key: AnyCompanyPriceKey, exchange: Exchange | null): number | undefined {
   const item = profile.basePrices?.[key];
   if (!item || !Number.isFinite(item.amount) || item.amount < 0) return undefined;
   if (item.currency === 'USD') {
@@ -88,7 +114,7 @@ function getCatalogParamPrice(profile: CompanyProfile, key: PriceKey, exchange: 
 }
 export function projectBasePrices(profile: CompanyProfile, live: Exchange | null): Partial<ProjectParams> {
   const fx = [live, profile.basePriceExchange].filter((q): q is Exchange => !!q && Number.isFinite(q.rate) && q.rate > 0).sort((a,b) => b.date.localeCompare(a.date))[0];
-  const prices: Partial<Record<PriceKey, number>> = {};
+  const prices: Partial<Record<AnyCompanyPriceKey, number>> = {};
   for (const group of Object.values(priceGroups)) {
     for (const key of Object.keys(group) as PriceKey[]) {
       const item = profile.basePrices?.[key];
@@ -96,6 +122,12 @@ export function projectBasePrices(profile: CompanyProfile, live: Exchange | null
       if (item.currency === 'USD' && !fx) continue;
       prices[key] = Math.round(item.amount * (item.currency === 'USD' ? fx!.rate : 1) * 100) / 100;
     }
+  }
+  for (const key of EXTENDED_PRICE_KEYS) {
+    const item = profile.basePrices?.[key];
+    if (!item || !Number.isFinite(item.amount) || item.amount < 0) continue;
+    if (item.currency === 'USD' && !fx) continue;
+    prices[key] = Math.round(item.amount * (item.currency === 'USD' ? fx!.rate : 1) * 100) / 100;
   }
   const specificConcrete = profile.constructionMaterialPrices?.concrete?.c30_37;
   if (Number.isFinite(specificConcrete) && specificConcrete! >= 0) prices.priceConcrete = specificConcrete;

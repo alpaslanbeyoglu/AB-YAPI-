@@ -61,6 +61,7 @@ import {
   Save,
   AlertTriangle,
   History,
+  RefreshCw,
 } from 'lucide-react';
 import { ProjectParams, CalculationResult, AppTheme, ProposalStatus } from '../types';
 import { sanitizeCustomerMessageText } from '../utils/textSanitizer';
@@ -178,7 +179,8 @@ export const OfferTab: React.FC<OfferTabProps> = ({
   // WhatsApp Proposal Modal State
   const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState<boolean>(false);
   const [whatsAppRecipientPhone, setWhatsAppRecipientPhone] = useState<string>('');
-  const [whatsAppCopied, setWhatsAppCopied] = useState<boolean>(false);
+  const [whatsAppCopyStatus, setWhatsAppCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [uploadFeedback, setUploadFeedback] = useState<string | null>(null);
 
   // Teklif Sürüm Notu & Bildirim Durumu (Firma İçi)
   const [versionNoteInput, setVersionNoteInput] = useState<string>('');
@@ -473,9 +475,10 @@ export const OfferTab: React.FC<OfferTabProps> = ({
   const handleAttachSaved3DPreview = () => {
     if (!saved3DPreview) return;
     if (uploadedImages.length >= 6) {
-      alert('En fazla 6 adet görsel ekleyebilirsiniz.');
+      setUploadFeedback('En fazla 6 adet görsel ekleyebilirsiniz.');
       return;
     }
+    setUploadFeedback(null);
     const previewId = `stage6-3d-${saved3DPreview.updatedAt || 'preview'}`;
     if (uploadedImages.some((img) => img.id === previewId || img.url === saved3DPreview.url)) return;
     setUploadedImagesState((prev) => [
@@ -493,9 +496,9 @@ export const OfferTab: React.FC<OfferTabProps> = ({
   };
 
   const processFiles = (files: FileList) => {
-    // Math & boundary check: maximum 6 images allowed
+    setUploadFeedback(null);
     if (uploadedImages.length >= 6) {
-      alert("En fazla 6 adet görsel veya resmi evrak ekleyebilirsiniz.");
+      setUploadFeedback('En fazla 6 adet görsel veya resmi evrak ekleyebilirsiniz.');
       return;
     }
 
@@ -504,11 +507,11 @@ export const OfferTab: React.FC<OfferTabProps> = ({
 
     filesToProcess.forEach((file) => {
       if (!file.type.startsWith('image/')) {
-        alert(`"${file.name}" desteklenen bir görsel formatı değil. Lütfen yalnızca JPG, PNG veya WEBP yükleyin.`);
+        setUploadFeedback(`"${file.name}" desteklenen bir görsel formatı değil. Lütfen yalnızca JPG, PNG veya WEBP yükleyin.`);
         return;
       }
       if (file.size > 4 * 1024 * 1024) {
-        alert(`"${file.name}" boyutu 4MB limitini aşıyor. Lütfen optimize edilmiş daha küçük bir dosya seçin.`);
+        setUploadFeedback(`"${file.name}" boyutu 4MB limitini aşıyor. Lütfen optimize edilmiş daha küçük bir dosya seçin.`);
         return;
       }
 
@@ -600,7 +603,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
   const compAuth2 = profile?.authorizedPerson2 || '';
   const compAuthTitle2 = profile?.authorizedTitle2 || '';
   const compAuthChamber2 = profile?.authorizedChamberNo2 || '';
-  const compStamp = profile?.stampBase64 || '';
+  const compStamp = profile?.stampBase64 || profile?.stampUrl || '';
 
   // Math safety & dimension boundaries
   const residentialFloors = params.hasGroundFloorShop ? Math.max(1, (params.floorCount || 5) - 1) : Math.max(1, params.floorCount || 5);
@@ -819,22 +822,56 @@ export const OfferTab: React.FC<OfferTabProps> = ({
     return generateCustomerWhatsAppSummary(customerPayload);
   };
 
-  const handleCopyWhatsApp = () => {
+  const handleCopyWhatsApp = async () => {
     const sanitizedMsg = sanitizeCustomerMessageText(generateWhatsAppMessageText());
-    navigator.clipboard.writeText(sanitizedMsg);
-    setWhatsAppCopied(true);
-    setTimeout(() => setWhatsAppCopied(false), 3000);
+    let copied = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(sanitizedMsg);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = sanitizedMsg;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    setWhatsAppCopyStatus(copied ? 'copied' : 'error');
+    setTimeout(() => setWhatsAppCopyStatus('idle'), 3500);
   };
 
-  const handleOpenWhatsAppDirect = () => {
+  const whatsAppShareUrl = useMemo(() => {
     const sanitizedMsg = sanitizeCustomerMessageText(generateWhatsAppMessageText());
     const msg = encodeURIComponent(sanitizedMsg);
     const cleanPhone = whatsAppRecipientPhone.replace(/[^0-9]/g, '');
-    const url = cleanPhone
+    return cleanPhone
       ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${msg}`
       : `https://api.whatsapp.com/send?text=${msg}`;
-    window.open(url, '_blank');
-  };
+  }, [customerPayload, whatsAppRecipientPhone]);
+
+  useEffect(() => {
+    if (!isUnitConfigOpen && !isWhatsAppModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (isWhatsAppModalOpen) setIsWhatsAppModalOpen(false);
+        else if (isUnitConfigOpen) setIsUnitConfigOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isUnitConfigOpen, isWhatsAppModalOpen]);
 
   const handleUpdateOfferMeta = (updater: (base: ReturnType<typeof buildInitializedOfferMeta>) => ReturnType<typeof buildInitializedOfferMeta>) => {
     const baseMeta = buildInitializedOfferMeta(params, compName);
@@ -2286,7 +2323,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-indigo-700/50">
           <div>
             <h3 className="text-sm font-black text-white flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-amber-400 animate-pulse" />
+              <Sparkles className="w-4 h-4 text-amber-400" />
               <span>Yapay Zeka ile Doğal Dilden Teklif Oluşturucu</span>
             </h3>
             <p className="text-xs text-indigo-200 mt-1">
@@ -2294,8 +2331,8 @@ export const OfferTab: React.FC<OfferTabProps> = ({
             </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-800/80 text-amber-300 rounded-full text-[10px] font-bold border border-indigo-600">
-              ⚡ Gemini 3.8 Flash
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-800/80 text-amber-300 rounded-md text-[10px] font-bold border border-indigo-600">
+              <Zap className="w-3 h-3" /> Gemini 3.8 Flash
             </span>
           </div>
         </div>
@@ -2367,17 +2404,18 @@ export const OfferTab: React.FC<OfferTabProps> = ({
             <div className="mt-4 p-4 rounded-2xl bg-indigo-900/90 border border-emerald-500/50 text-white space-y-3 animate-in fade-in slide-in-from-top-2 duration-300 shadow-lg">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="flex h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span className="text-xs font-black text-emerald-300 uppercase tracking-wide">
-                    ✨ Mühendislik & Hukuki Şartname Başarıyla Hazırlandı
+                    Mühendislik & Hukuki Şartname Başarıyla Hazırlandı
                   </span>
                 </div>
                 <button
                   type="button"
+                  aria-label="Özeti kapat"
                   onClick={() => setAiGeneratedSummary(null)}
                   className="text-xs text-indigo-300 hover:text-white px-2 py-0.5 rounded-md hover:bg-indigo-800 transition-colors cursor-pointer"
                 >
-                  ✕ Kapat
+                  Kapat
                 </button>
               </div>
 
@@ -2385,12 +2423,12 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                 <div className="bg-indigo-950/70 p-3 rounded-xl border border-indigo-700/50">
                   <div className="text-[10px] text-indigo-300 font-bold uppercase">Proje & Teslim</div>
                   <div className="text-white font-bold mt-0.5 truncate">{aiGeneratedSummary.projectName}</div>
-                  <div className="text-[11px] text-indigo-200 mt-1">Anahtar Teslim: <strong>{aiGeneratedSummary.months} Ay</strong></div>
+                  <div className="text-[11px] text-indigo-200 mt-1 tabular-nums">Anahtar Teslim: <strong>{aiGeneratedSummary.months} Ay</strong></div>
                 </div>
 
                 <div className="bg-indigo-950/70 p-3 rounded-xl border border-indigo-700/50">
                   <div className="text-[10px] text-indigo-300 font-bold uppercase">Şartname Maddeleri</div>
-                  <div className="text-amber-300 font-bold mt-0.5">
+                  <div className="text-amber-300 font-bold mt-0.5 tabular-nums">
                     {aiGeneratedSummary.clauseCount} Adet Resmi Madde Üretildi
                   </div>
                   <div className="text-[11px] text-indigo-200 mt-1">Deprem, statik, mekanik, ceza ve garanti taahhütleri.</div>
@@ -2402,7 +2440,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                     {aiGeneratedSummary.features.length > 0 ? (
                       aiGeneratedSummary.features.map((f, i) => (
                         <span key={i} className="px-1.5 py-0.5 bg-emerald-900/60 border border-emerald-600/40 text-emerald-200 text-[10px] rounded-md font-medium">
-                          ✓ {f}
+                          {f}
                         </span>
                       ))
                     ) : (
@@ -2413,23 +2451,24 @@ export const OfferTab: React.FC<OfferTabProps> = ({
               </div>
 
               {aiGeneratedSummary.intro && (
-                <div className="p-3 bg-indigo-950/80 rounded-xl border border-indigo-700/50 text-xs text-indigo-100 italic border-l-4 border-l-amber-400">
-                  <div className="text-[10px] text-amber-300 font-bold not-italic mb-1">
-                    📋 Maliklere Özel Sunum Metni & Yönetici Özeti:
+                <div className="p-3 bg-indigo-950/80 rounded-xl border border-amber-400/50 text-xs text-indigo-100 italic">
+                  <div className="text-[10px] text-amber-300 font-bold not-italic mb-1 flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Maliklere Özel Sunum Metni & Yönetici Özeti:</span>
                   </div>
                   "{aiGeneratedSummary.intro.slice(0, 260)}..."
                 </div>
               )}
 
               <div className="text-[11px] text-indigo-200 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-indigo-800/60">
-                <span>💡 Resmi teklif evrakı, 3D model ve birim hesaplamalar bu verilere göre güncellendi.</span>
+                <span>Resmi teklif evrakı, 3D model ve birim hesaplamalar bu verilere göre güncellendi.</span>
                 <button
                   type="button"
                   onClick={() => setActiveView('preview')}
                   className="text-amber-400 hover:text-amber-300 underline font-bold cursor-pointer inline-flex items-center gap-1"
                 >
                   <span>Teklifi Önizle ve PDF İndir</span>
-                  <span>→</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
@@ -2470,11 +2509,31 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   <span>3D Model Görselini Ekle</span>
                 </button>
               )}
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-50 text-slate-700 rounded-full text-xs font-mono border border-slate-200">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-50 text-slate-700 rounded-md text-xs font-mono tabular-nums border border-slate-200">
               Yüklenen: <strong className="text-indigo-600 font-bold">{uploadedImages.length} / 6</strong>
             </span>
           </div>
         </div>
+
+        {uploadFeedback && (
+          <div
+            role="alert"
+            className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{uploadFeedback}</span>
+            </div>
+            <button
+              type="button"
+              aria-label="Uyarıyı kapat"
+              onClick={() => setUploadFeedback(null)}
+              className="p-1 rounded-md text-rose-600 hover:bg-rose-100 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Drag & Drop Zone */}
         {uploadedImages.length < 6 ? (
@@ -2498,7 +2557,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
               onChange={handleFileInputChange}
               className="hidden"
             />
-            <div className="p-3 bg-indigo-50 text-indigo-600 rounded-full group-hover:scale-110 transition-transform">
+            <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl group-hover:scale-105 transition-transform">
               <Upload className="w-5 h-5" />
             </div>
             <div className="space-y-0.5">
@@ -2525,14 +2584,16 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                 <div className="relative aspect-[4/3] bg-white border-b border-slate-100 flex items-center justify-center p-2">
                   <img
                     src={img.url}
-                    alt={img.caption}
+                    alt={img.caption || img.name || 'Teklif eki görseli'}
+                    referrerPolicy="no-referrer"
                     className="max-h-full max-w-full object-contain rounded-md"
                   />
                   {/* Delete Button */}
                   <button
                     type="button"
+                    aria-label="Görseli Sil"
                     onClick={() => removeImage(img.id)}
-                    className="absolute top-2 right-2 p-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg shadow-md transition-all scale-90 opacity-90 hover:scale-100 hover:opacity-100 cursor-pointer"
+                    className="absolute top-2 right-2 p-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg shadow-md transition-all scale-90 opacity-90 hover:scale-100 hover:opacity-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
                     title="Görseli Sil"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -2852,7 +2913,8 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                 <div className="space-y-1.5 col-span-full">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                      <span className="text-amber-500">🏆</span> TAMAMLANAN PROJE ADRESLERİ (REFERANSLAR SAYFASINDAN):
+                      <Award className="w-3.5 h-3.5 text-amber-600" />
+                      <span>TAMAMLANAN PROJE ADRESLERİ (REFERANSLAR SAYFASINDAN):</span>
                     </label>
                     <div className="flex items-center gap-2">
                       <button
@@ -2863,12 +2925,13 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                             onUpdateParam('companyCompletedProjects', refreshed);
                           }
                         }}
-                        className="text-[10px] font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 px-2.5 py-1 rounded-lg border border-purple-200 transition-colors flex items-center gap-1 cursor-pointer active:scale-95"
+                        className="text-[10px] font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 px-2.5 py-1 rounded-lg border border-purple-200 transition-colors flex items-center gap-1.5 cursor-pointer active:scale-95"
                         title="Referanslar sayfasındaki güncel projeleri tekrar yükler"
                       >
-                        🔄 Referanslar Sayfasındaki Tüm Adresleri Yükle
+                        <RefreshCw className="w-3 h-3" />
+                        <span>Referanslar Sayfasındaki Tüm Adresleri Yükle</span>
                       </button>
-                      <span className="text-[10px] text-slate-500 font-semibold bg-slate-100 px-2 py-0.5 rounded-full">
+                      <span className="text-[10px] text-slate-500 font-semibold">
                         Yatay 3-4 Sütun
                       </span>
                     </div>
@@ -3462,7 +3525,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   <span className="text-[10px] text-purple-600 font-bold uppercase tracking-wider block">Proje Önsözü & Değer Sunumu</span>
                 </div>
               </div>
-              <span className="text-[10px] font-bold px-3 py-1 bg-purple-50 border border-purple-200 text-purple-700 rounded-full">Özel Sunum</span>
+              <span className="text-[10px] font-bold px-2.5 py-1 bg-purple-50 border border-purple-200 text-purple-700 rounded-md">Özel Sunum</span>
             </div>
 
             {/* Main Visual Banner */}
@@ -3486,13 +3549,19 @@ export const OfferTab: React.FC<OfferTabProps> = ({
             {/* Value Proposition Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-8">
               <div className="bg-white border border-slate-150 p-4 rounded-xl">
-                <strong className="text-purple-900 font-extrabold text-xs block mb-1">🛡️ Deprem Güvenliği Odaklılık</strong>
+                <strong className="text-purple-900 font-extrabold text-xs flex items-center gap-1.5 mb-1">
+                  <ShieldCheck className="w-4 h-4 text-purple-600 shrink-0" />
+                  <span>Deprem Güvenliği Odaklılık</span>
+                </strong>
                 <span className="text-[11px] text-slate-500 leading-normal block">
                   Taşıyıcı sistem ve malzeme sınıfları, onaylı statik proje, zemin verileri ve yürürlükteki mevzuata göre belirlenir.
                 </span>
               </div>
               <div className="bg-white border border-slate-150 p-4 rounded-xl">
-                <strong className="text-purple-900 font-extrabold text-xs block mb-1">🌱 Sürdürülebilirlik & Enerji Verimliliği</strong>
+                <strong className="text-purple-900 font-extrabold text-xs flex items-center gap-1.5 mb-1">
+                  <Leaf className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Sürdürülebilirlik & Enerji Verimliliği</span>
+                </strong>
                 <span className="text-[11px] text-slate-500 leading-normal block">
                   Yalıtım, mekanik sistemler ve konfor özellikleri, teklif kapsamında açıkça belirtilen tercihlere göre uygulanır.
                 </span>
@@ -3521,7 +3590,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   <span className="text-[10px] text-purple-600 font-bold uppercase tracking-wider block">Kurumsal Profil & Firma Geçmişi</span>
                 </div>
               </div>
-              <span className="text-[10px] font-bold px-3 py-1 bg-purple-50 border border-purple-200 text-purple-700 rounded-full">Kurumsal Profil</span>
+              <span className="text-[10px] font-bold px-2.5 py-1 bg-purple-50 border border-purple-200 text-purple-700 rounded-md">Kurumsal Profil</span>
             </div>
 
             {/* Top Grid: History & Mission/Vision */}
@@ -3529,8 +3598,9 @@ export const OfferTab: React.FC<OfferTabProps> = ({
               {/* Left Column: History */}
               <div className="bg-purple-50/40 border border-purple-100 p-4.5 rounded-2xl flex flex-col justify-between">
                 <div>
-                  <h3 className="text-xs font-black text-purple-950 uppercase tracking-wider mb-2 pb-1.5 border-b border-purple-100">
-                    🏢 Biz Kimiz? Şirket Tarihçemiz
+                  <h3 className="text-xs font-black text-purple-950 uppercase tracking-wider mb-2 pb-1.5 border-b border-purple-100 flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-purple-700 shrink-0" />
+                    <span>Biz Kimiz? Şirket Tarihçemiz</span>
                   </h3>
                   <p className="text-[10.5px] text-slate-700 leading-relaxed text-justify whitespace-pre-wrap font-medium">
                     {params.companyHistoryText || "1960’lı yıllarda kurucumuz Emin Ahmetbeyoğlu’nun vizyonuyla temelleri atılan inşaat serüvenimiz, yarım asrı aşan tecrübesiyle sektördeki köklü yürüyüşünü sürdürmektedir. İkinci kuşak temsilcilerimiz Faruk Ahmetbeyoğlu ve aile büyüklerimizin öncülüğünde; Laleli, Fatih, Kocamustafapaşa, Silivrikapı, Samatya ve Yedikule gibi İstanbul’un tarihi suriçi bölgelerinde onlarca nitelikli projeye imza atarak şehrin dokusuna kalıcı değerler kattık.\n\n2010’lu yıllarda piyasa dinamiklerindeki değişimleri doğru okuyarak kurumsal yatırımlarımızı sağlık ve tarım gibi stratejik sektörlere de yönlendirdik ve vizyonumuzu daha da genişlettik. Bugün ise edindiğimiz bu çok yönlü kurumsal tecrübe ve artan sektörel talepler doğrultusunda, üçüncü nesil olarak inşaat markamızı çağın gereksinimlerine uygun, dinamik ve yenilikçi bir altyapıyla yeniden yapılandırıyoruz.\n\nGeçmişten aldığımız güven mirasını, geleceğin teknolojileriyle harmanlayarak kaldığımız yerden, daha güçlü bir şekilde üretmeye devam ediyoruz."}
@@ -3540,18 +3610,18 @@ export const OfferTab: React.FC<OfferTabProps> = ({
 
               {/* Right Column: Mission, Vision & Assurance */}
               <div className="space-y-3.5 flex flex-col justify-between">
-                <div className="bg-white border-l-4 border-purple-600 p-3.5 rounded-r-xl border border-y-slate-150 border-r-slate-150 shadow-2xs">
+                <div className="bg-white p-3.5 rounded-xl border border-purple-200 shadow-2xs">
                   <h3 className="text-xs font-black text-purple-950 uppercase tracking-wider mb-1">
-                    🎯 Misyonumuz
+                    Misyonumuz
                   </h3>
                   <p className="text-[10.5px] text-slate-600 leading-relaxed text-justify whitespace-pre-wrap">
                     {params.companyMission || "Köklerimizden aldığımız tecrübeyi modern mühendislik çözümlermiyle birleştirerek; insan odaklı, yapısal güvenliği merkeze alan ve yaşam standartlarını daima yukarı taşıyan projeler üretmektir."}
                   </p>
                 </div>
 
-                <div className="bg-white border-l-4 border-indigo-600 p-3.5 rounded-r-xl border border-y-slate-150 border-r-slate-150 shadow-2xs">
+                <div className="bg-white p-3.5 rounded-xl border border-indigo-200 shadow-2xs">
                   <h3 className="text-xs font-black text-indigo-950 uppercase tracking-wider mb-1">
-                    🚀 Vizyonumuz
+                    Vizyonumuz
                   </h3>
                   <p className="text-[10.5px] text-slate-600 leading-relaxed text-justify whitespace-pre-wrap">
                     {params.companyVision || "Geleneksel inşaat kültürümüzü modern mimari trendlerle zenginleştirerek, müşterilerimiz için hem yüksek kaliteli hem de bütçe dostu, ulaşılabilir ve akılcı yaşam alanları inşa eden öncü bir marka olmaktır."}
@@ -3559,7 +3629,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                 </div>
 
                 <div className="bg-gradient-to-r from-slate-50 via-purple-50/30 to-indigo-50/20 p-2.5 rounded-xl flex items-center gap-3 border border-slate-200">
-                  <span className="text-xl shrink-0">⭐</span>
+                  <Award className="w-5 h-5 text-indigo-600 shrink-0" />
                   <div>
                     <strong className="text-slate-800 text-[10.5px] block font-bold">Yüksek Mühendislik & Kalite Güvencesi</strong>
                     <span className="text-[9.5px] text-slate-500 leading-tight block">
@@ -3574,9 +3644,10 @@ export const OfferTab: React.FC<OfferTabProps> = ({
             <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-2xs">
               <div className="flex items-center justify-between mb-2.5 pb-1.5 border-b border-slate-100">
                 <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                  <span className="text-amber-500">🏆</span> Tamamlanan Referans Projeler
+                  <Award className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span>Tamamlanan Referans Projeler</span>
                 </h3>
-                <span className="text-[9.5px] text-purple-700 bg-purple-50 font-bold px-2.5 py-0.5 rounded-full border border-purple-100">
+                <span className="text-[9.5px] text-purple-700 font-bold">
                   İstanbul Geneli Yarım Asırlık Miras
                 </span>
               </div>
@@ -3586,7 +3657,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   .filter(p => p.trim().length > 0)
                   .map((p, idx) => (
                     <li key={idx} className="text-[9px] text-slate-700 bg-slate-50 border border-slate-150 hover:border-purple-200 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 transition-colors">
-                      <span className="text-purple-600 font-extrabold shrink-0 text-[10px]">📍</span>
+                      <MapPin className="w-3 h-3 text-purple-600 shrink-0" />
                       <span className="truncate font-medium">{p.replace(/^\d+[\.\)]\s*/, '')}</span>
                     </li>
                   ))}
@@ -3709,9 +3780,8 @@ export const OfferTab: React.FC<OfferTabProps> = ({
            ======================================================== */}
         <div className="relative z-10 mb-10 space-y-5">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h3 className="text-xs font-black text-slate-900 uppercase tracking-[0.2em] flex items-center gap-3">
-              <div className="w-1 h-4 bg-indigo-600 rounded-full" />
-              <span>I. PROJE KÜNYESİ, ARSA VE BİNA ÖZELLİKLERİ</span>
+            <h3 className="text-xs font-black text-slate-900 uppercase tracking-[0.2em]">
+              I. PROJE KÜNYESİ, ARSA VE BİNA ÖZELLİKLERİ
             </h3>
             <div className="flex items-center gap-2 text-[10px] text-slate-500 font-medium">
               <MapPin className="w-3 h-3" />
@@ -3722,10 +3792,10 @@ export const OfferTab: React.FC<OfferTabProps> = ({
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3.5">
             <div className="p-4 bg-white border border-slate-100 rounded-2xl shadow-sm">
               <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Arsa & İmar</span>
-              <div className="text-sm font-bold text-slate-900">
+              <div className="text-sm font-bold text-slate-900 tabular-nums">
                 {landAreaVal > 0 ? `${landAreaVal.toLocaleString('tr-TR')} m² Arsa` : 'Belirtilmedi'}
               </div>
-              <span className="text-[10px] text-slate-500">
+              <span className="text-[10px] text-slate-500 tabular-nums">
                 Taban: {Math.round(baseAreaVal).toLocaleString('tr-TR')} m²{landAreaVal > 0 ? ` • TAKS %${taksPercent.toFixed(1)}` : ''}
               </span>
             </div>
@@ -3741,10 +3811,10 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   <Sliders className="w-2.5 h-2.5" /> Düzenle
                 </span>
               </div>
-              <div className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">
+              <div className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 transition-colors tabular-nums">
                 {results.floorStructure?.shortLabel || `Z+${Math.max(0, (params.floorCount || 5) - 1)} Kat`}
               </div>
-              <span className="text-[10px] text-slate-500">
+              <span className="text-[10px] text-slate-500 tabular-nums">
                 {results.floorStructure?.detailedLabel || `${params.floorCount || 5} Katlı Yapı`}{landAreaVal > 0 ? ` • KAKS ${kaksRatio.toFixed(2)}` : ''}
               </span>
             </div>
@@ -3760,10 +3830,10 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   <Sliders className="w-2.5 h-2.5" /> Düzenle
                 </span>
               </div>
-              <div className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">
+              <div className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 transition-colors tabular-nums">
                 {results.unitBreakdown?.shortLabel || `${residentialCount} Daire ${shopCount > 0 ? `+ ${shopCount} Dükkan` : ''}`}
               </div>
-              <span className="text-[10px] text-slate-500 font-medium">
+              <span className="text-[10px] text-slate-500 font-medium tabular-nums">
                 {results.totalArea.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} m² İnşaat Alanı
               </span>
             </div>
@@ -3772,13 +3842,13 @@ export const OfferTab: React.FC<OfferTabProps> = ({
               <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1">İmalat Birim Fiyatı</span>
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs font-bold text-slate-900">
-                  <span className="text-[10px] text-slate-500 font-medium">🏠 Konut:</span>
-                  <span className="text-emerald-700 font-mono">~{dualData.baseFlatUnitPrice.toLocaleString('tr-TR')} ₺/m²</span>
+                  <span className="text-[10px] text-slate-500 font-medium">Konut:</span>
+                  <span className="text-emerald-700 font-mono tabular-nums">~{dualData.baseFlatUnitPrice.toLocaleString('tr-TR')} ₺/m²</span>
                 </div>
                 {params.hasGroundFloorShop && (
                   <div className="flex items-center justify-between text-xs font-bold text-slate-900 pt-1 border-t border-slate-100">
-                    <span className="text-[10px] text-indigo-700 font-medium">🏪 Dükkan:</span>
-                    <span className="text-indigo-700 font-mono">~{dualData.baseShopUnitPrice.toLocaleString('tr-TR')} ₺/m²</span>
+                    <span className="text-[10px] text-indigo-700 font-medium">Dükkan:</span>
+                    <span className="text-indigo-700 font-mono tabular-nums">~{dualData.baseShopUnitPrice.toLocaleString('tr-TR')} ₺/m²</span>
                   </div>
                 )}
               </div>
@@ -3786,7 +3856,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
 
             <div className="p-4 bg-white border border-slate-100 rounded-2xl shadow-sm hover:border-indigo-100 transition-colors">
               <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Teslim Süresi</span>
-              <div className="text-sm font-bold text-indigo-600">
+              <div className="text-sm font-bold text-indigo-600 tabular-nums">
                 {results.finalMonths} Ay
               </div>
               <span className="text-[10px] text-slate-500">Anahtar Teslim</span>
@@ -3923,7 +3993,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                           </td>
                           <td className="py-1.5 px-3 text-center">
                             <span
-                              className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold ${
                                 flat.isContractorShare
                                   ? 'bg-indigo-100 text-indigo-800'
                                   : isPlaceholderName
@@ -3939,7 +4009,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                             </span>
                           </td>
                           {!isContractorShareModel && (
-                            <td className="py-1.5 px-3 text-right font-mono font-bold text-slate-900">
+                            <td className="py-1.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900">
                               {flat.isContractorShare ? '—' : `${Math.round(flat.netRemainingDebt || 0).toLocaleString('tr-TR')} ₺`}
                             </td>
                           )}
@@ -3958,15 +4028,16 @@ export const OfferTab: React.FC<OfferTabProps> = ({
            ======================================================== */}
         <div className="relative z-10 mb-10">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-6">
-            <h3 className="text-xs font-black text-slate-900 uppercase tracking-[0.2em] flex items-center gap-3">
-              <div className="w-1 h-4 bg-indigo-600 rounded-full" />
-              <span>III. YAPISAL KALİTE VE TEKNİK STANDARTLAR</span>
+            <h3 className="text-xs font-black text-slate-900 uppercase tracking-[0.2em]">
+              III. YAPISAL KALİTE VE TEKNİK STANDARTLAR
             </h3>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-slate-700 leading-relaxed">
             <div className="p-5 bg-slate-50/50 rounded-2xl border border-slate-100 flex gap-4">
-              <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shrink-0 border border-slate-100 text-indigo-600">🏗️</div>
+              <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shrink-0 border border-slate-100 text-indigo-600">
+                <Building2 className="w-5 h-5" />
+              </div>
               <div>
                 <h5 className="font-bold text-slate-900 mb-1">Deprem Güvenliği ve Altyapı</h5>
                 <p className="text-[10px] text-slate-600">Taşıyıcı sistem, beton sınıfı ve temel yalıtımı; onaylı projeler, zemin verileri ve teknik şartnameye göre uygulanır.</p>
@@ -3974,7 +4045,9 @@ export const OfferTab: React.FC<OfferTabProps> = ({
             </div>
 
             <div className="p-5 bg-slate-50/50 rounded-2xl border border-slate-100 flex gap-4">
-              <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shrink-0 border border-slate-100 text-indigo-600">🏠</div>
+              <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shrink-0 border border-slate-100 text-indigo-600">
+                <Home className="w-5 h-5" />
+              </div>
               <div>
                 <h5 className="font-bold text-slate-900 mb-1">Enerji Verimliliği ve Konfor</h5>
                 <p className="text-[10px] text-slate-600">Taşyünü dış cephe yalıtımı ve Isıcam Konfor serisi camlar ile maksimum enerji tasarrufu. Akıllı mekanik tesisat çözümleri ve konfor odaklı iç mekan tasarımı.</p>
@@ -4023,10 +4096,10 @@ export const OfferTab: React.FC<OfferTabProps> = ({
           >
             <div className="flex items-center justify-between border-b border-purple-100 pb-3">
               <h4 className="text-xs font-black text-purple-950 flex items-center gap-2 uppercase tracking-wider">
-                <Sparkles className="w-4 h-4 text-purple-600 animate-pulse" />
+                <Sparkles className="w-4 h-4 text-purple-600" />
                 Teklif Kapsamındaki Yapısal Kalite ve Yaşam Konforu Donanımları
               </h4>
-              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/80 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/80 border border-emerald-200 px-2.5 py-0.5 rounded-md tabular-nums">
                 Teklif Kapsamına Dahil Donanımlar ({includedOptionIds.size})
               </span>
             </div>
@@ -4047,7 +4120,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                         <Flame className="w-3.5 h-3.5 text-purple-500" />
                         Yerden Isıtma Sistemi (Sulu)
                       </span>
-                      <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                      <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">
                         Teklife Dahil
                       </span>
                     </div>
@@ -4081,7 +4154,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                         <Droplets className="w-3.5 h-3.5 text-blue-500" />
                         Bina Girişi Merkezi Su Arıtma
                       </span>
-                      <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                      <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">
                         Teklife Dahil
                       </span>
                     </div>
@@ -4168,7 +4241,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   {group2Num}. Evin Banyosundaki Yaşam Kalitesine Değer Katan Konfor Dokunuşları (Banyo & Duş Paketi)
                 </span>
                 <span className="text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-medium">
-                  🏠 Yalnızca Konut Daireleri İçindir (Dükkanlarda duş olmadığından hariçtir)
+                  Yalnızca Konut Daireleri İçindir (Dükkanlarda duş olmadığından hariçtir)
                 </span>
               </div>
 
@@ -4182,7 +4255,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                         <Bath className="w-3.5 h-3.5 text-purple-600" />
                         Termostatik Duş Bataryası
                       </span>
-                      <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                      <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">
                         Teklife Dahil
                       </span>
                     </div>
@@ -4225,7 +4298,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                         <Sliders className="w-3.5 h-3.5 text-teal-600" />
                         Lineer Duş Süzgeci & Kanalı
                       </span>
-                      <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                      <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">
                         Teklife Dahil
                       </span>
                     </div>
@@ -4268,7 +4341,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                         <Fan className="w-3.5 h-3.5 text-cyan-600" />
                         Nem Sensörlü Sessiz Banyo Fanı
                       </span>
-                      <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                      <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">
                         Teklife Dahil
                       </span>
                     </div>
@@ -4314,7 +4387,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   {group3Num}. Pratik ve Hijyenik Mutfak & Banyo Çözümleri
                 </span>
                 <span className="text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-medium">
-                  🏠 Yalnızca Konut Daireleri İçindir (Dükkanlar muaftır)
+                  Yalnızca Konut Daireleri İçindir (Dükkanlar muaftır)
                 </span>
               </div>
 
@@ -4342,7 +4415,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                       <Sparkles className="w-3.5 h-3.5 text-purple-600" />
                       Mutfak Eviyesi & Banyo Lavabosu Fotoselli Batarya Paketi
                     </span>
-                    <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">
                       Teklife Dahil
                     </span>
                   </div>
@@ -4362,19 +4435,19 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   </p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[10px] text-slate-600">
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-                      <span className="font-bold text-slate-800 block">✋ Temassız ve Hijyenik Kullanım:</span>
+                      <span className="font-bold text-slate-800 block">Temassız ve Hijyenik Kullanım:</span>
                       <p>Mutfakta yemek hazırlarken veya banyoda sabunlu/kirli ellerle batarya kollarına dokunmadan su akışını temassız kontrol etme imkanı sunar.</p>
                     </div>
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-                      <span className="font-bold text-slate-800 block">🧽 Tezgah ve Lavabo Su Damlamalarına Son:</span>
+                      <span className="font-bold text-slate-800 block">Tezgah ve Lavabo Su Damlamalarına Son:</span>
                       <p>Islak ellerle bataryaya uzanırken tezgah arkasına veya mermer üstüne su damlamasını, kireç lekelerini ve sürekli mermer silme derdini tamamen yok eder.</p>
                     </div>
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-                      <span className="font-bold text-slate-800 block">🦠 Çapraz Bulaşmayı Sıfırlar:</span>
+                      <span className="font-bold text-slate-800 block">Çapraz Bulaşmayı Sıfırlar:</span>
                       <p>Çiğ gıdalarla temas eden bakterilerin musluk kolundan diğer yüzeylere taşınmasını önleyerek en üst düzey mutfak hijyeni sağlar.</p>
                     </div>
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-                      <span className="font-bold text-slate-800 block">💧 Otomatik Kapanma & Tasarruf:</span>
+                      <span className="font-bold text-slate-800 block">Otomatik Kapanma & Tasarruf:</span>
                       <p>El çekildiğinde suyu anında keserek suyun açık unutulmasını önler, ev bütçesine %40'a varan su tasarrufu sağlar.</p>
                     </div>
                   </div>
@@ -4398,7 +4471,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                       <Lock className="w-3.5 h-3.5 text-indigo-600" />
                       Motorlu & Biyometrik Akıllı Daire Kapısı Kilit Sistemi
                     </span>
-                    <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">
                       Teklife Dahil
                     </span>
                   </div>
@@ -4418,19 +4491,19 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   </p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[10px] text-slate-600">
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-                      <span className="font-bold text-slate-800 block">🗝️ Anahtar Taşıma ve Unutma Derdine Son:</span>
+                      <span className="font-bold text-slate-800 block">Anahtar Taşıma ve Unutma Derdine Son:</span>
                       <p>Mekanik anahtar kaybetme, kapıda kalma, çilingir çağırma veya yedek anahtar yaptırma sorunlarını tamamen bitirir.</p>
                     </div>
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-                      <span className="font-bold text-slate-800 block">👆 3 Farklı Güvenli Giriş Yöntemi:</span>
+                      <span className="font-bold text-slate-800 block">3 Farklı Güvenli Giriş Yöntemi:</span>
                       <p>Yüksek hassasiyetli parmak izi okuyucu, dokunmatik şifre tuş takımı ve mobil uygulama (Bluetooth / Wi-Fi) ile anında geçiş sağlar.</p>
                     </div>
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-                      <span className="font-bold text-slate-800 block">🔒 Otomatik Motorlu Kilitleme:</span>
+                      <span className="font-bold text-slate-800 block">Otomatik Motorlu Kilitleme:</span>
                       <p>Kapı kapandığında çelik milleri motor gücüyle otomatik sürer. Kapı tam kapanmadığında sesli ikaz vererek üst düzey güvenlik sağlar.</p>
                     </div>
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-                      <span className="font-bold text-slate-800 block">📱 Mobil Uygulamalı Geçiş Yönetimi:</span>
+                      <span className="font-bold text-slate-800 block">Mobil Uygulamalı Geçiş Yönetimi:</span>
                       <p>DESİ, Kale veya Smart mobil uygulaması üzerinden misafirlere geçici şifre tanımlama ve giriş loglarını takip etme imkanı sunar.</p>
                     </div>
                   </div>
@@ -4454,7 +4527,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                       <Zap className="w-3.5 h-3.5 text-amber-500" />
                       Otomatik Transfer Panolu (ATS) Kabinli Jeneratör Sistemi
                     </span>
-                    <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">
                       Teklife Dahil
                     </span>
                   </div>
@@ -4474,19 +4547,19 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   </p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[10px] text-slate-600">
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-                      <span className="font-bold text-slate-800 block">⚡ Asansörde Mahsur Kalmaya Son:</span>
+                      <span className="font-bold text-slate-800 block">Asansörde Mahsur Kalmaya Son:</span>
                       <p>Elektrik kesintisinde 8 saniye içinde devreye girerek asansörün otomatik hareket etmesini ve güvenle tahliye sağlamasını garantiler.</p>
                     </div>
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-                      <span className="font-bold text-slate-800 block">💧 Suyunuz Asla Kesilmez:</span>
+                      <span className="font-bold text-slate-800 block">Suyunuz Asla Kesilmez:</span>
                       <p>Hidrofor ve yangın pompası jeneratör hattına bağlı olduğundan, şehir elektriği kesilse bile dairelerde tazyikli su akmaya devam eder.</p>
                     </div>
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-                      <span className="font-bold text-slate-800 block">🏢 Ortak Alan ve Güvenlik Aydınlatması:</span>
+                      <span className="font-bold text-slate-800 block">Ortak Alan ve Güvenlik Aydınlatması:</span>
                       <p>Bina girişi, merdivenler, otopark ve çevre aydınlatmaları kesintisiz çalışarak bina güvenliğini 7/24 sağlar.</p>
                     </div>
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-                      <span className="font-bold text-slate-800 block">🔇 Sessiz Kabin & Otomatik ATS:</span>
+                      <span className="font-bold text-slate-800 block">Sessiz Kabin & Otomatik ATS:</span>
                       <p>Özel ses yalıtımlı dış kabini sayesinde çevreye gürültü vermez; ATS panosu elektrik geldiğinde kendini otomatik kapatır.</p>
                     </div>
                   </div>
@@ -4510,7 +4583,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                       <ChefHat className="w-3.5 h-3.5 text-amber-700" />
                       12-15mm Lüks Porselen Mutfak Tezgahı ve Alınlığı
                     </span>
-                    <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">
                       Teklife Dahil
                     </span>
                   </div>
@@ -4530,19 +4603,19 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   </p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[10px] text-slate-600">
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-                      <span className="font-bold text-slate-800 block">🔥 Sıcak Tencere Yanıklarına %100 Dayanım:</span>
+                      <span className="font-bold text-slate-800 block">Sıcak Tencere Yanıklarına %100 Dayanım:</span>
                       <p>Ocak veya fırından çıkan kaynar tencere ve tavayı doğrudan tezgahın üzerine koyabilirsiniz; asla kabarmaz, renk değiştirmez ve yanmaz.</p>
                     </div>
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-                      <span className="font-bold text-slate-800 block">🔪 Çizilmeye Tam Direnç:</span>
+                      <span className="font-bold text-slate-800 block">Çizilmeye Tam Direnç:</span>
                       <p>Sertliği elmas seviyesine yakındır. Üzerinde ekmek ve sebze doğrarken bıçakla kesme tahtası olmadan çalışsanız dahi çizilmez.</p>
                     </div>
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-                      <span className="font-bold text-slate-800 block">🍋 Asit ve Yağ Lekesi Tutmaz:</span>
+                      <span className="font-bold text-slate-800 block">Asit ve Yağ Lekesi Tutmaz:</span>
                       <p>Gözeneksiz sıfır emiciliğe sahip yüzeyi limon, sirke, çay, kahve veya yağ lekelerini kesinlikle içine çekmez; silindiğinde ilk günkü gibi kalır.</p>
                     </div>
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
-                      <span className="font-bold text-slate-800 block">🛡️ Antibakteriyel ve Hijyenik:</span>
+                      <span className="font-bold text-slate-800 block">Antibakteriyel ve Hijyenik:</span>
                       <p>Gıda ile doğrudan temasa %100 uygundur, bakteri veya küf barındırmaz, kimyasal temizleyicilere karşı dayanıklıdır.</p>
                     </div>
                   </div>
@@ -4578,7 +4651,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                     Kat malikleri kurulunun bütçe ve konfor beklentilerine göre tercih edebileceği 2 farklı resmî teklif seçeneği aşağıda karşılaştırmalı olarak sunulmuştur.
                   </p>
                 </div>
-                <span className="px-3 py-1 bg-indigo-100 text-indigo-800 rounded-full text-xs font-bold shrink-0">
+                <span className="px-2.5 py-1 bg-indigo-100 text-indigo-800 rounded-md text-xs font-bold shrink-0">
                   2 Alternatifli Resmî Paket
                 </span>
               </div>
@@ -4605,34 +4678,34 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                     <div className="p-3.5 bg-slate-50 rounded-xl space-y-2 border border-slate-100 text-xs">
                       <div className="flex justify-between items-center text-slate-600">
                         <span>Toplam İmalat Bedeli:</span>
-                        <span className="font-bold font-mono text-slate-900">{dualData.customerBaseGrandTotal.toLocaleString('tr-TR')} ₺</span>
+                        <span className="font-bold font-mono tabular-nums text-slate-900">{dualData.customerBaseGrandTotal.toLocaleString('tr-TR')} ₺</span>
                       </div>
                       <div className="flex justify-between items-center text-slate-700">
-                        <span className="flex items-center gap-1 font-medium">🏠 Daire Başı Pay (Konut):</span>
+                        <span className="font-medium">Daire Başı Pay (Konut):</span>
                         <div className="text-right">
-                          <span className="font-bold font-mono text-slate-900">{dualData.baseFlatShare.toLocaleString('tr-TR')} ₺</span>
-                          <span className="text-[10px] text-slate-400 block font-normal">(~{dualData.baseFlatUnitPrice.toLocaleString('tr-TR')} ₺/m²)</span>
+                          <span className="font-bold font-mono tabular-nums text-slate-900">{dualData.baseFlatShare.toLocaleString('tr-TR')} ₺</span>
+                          <span className="text-[10px] text-slate-400 block font-normal tabular-nums">(~{dualData.baseFlatUnitPrice.toLocaleString('tr-TR')} ₺/m²)</span>
                         </div>
                       </div>
                       {dualData.hasShops && (
                         <div className="flex justify-between items-center text-indigo-900 pt-1 border-t border-slate-200/60">
-                          <span className="flex items-center gap-1 font-medium">🏪 Dükkan Başı Pay (Ticari):</span>
+                          <span className="font-medium">Dükkan Başı Pay (Ticari):</span>
                           <div className="text-right">
-                            <span className="font-bold font-mono text-indigo-950">{dualData.baseShopShare.toLocaleString('tr-TR')} ₺</span>
-                            <span className="text-[10px] text-indigo-400 block font-normal">(~{dualData.baseShopUnitPrice.toLocaleString('tr-TR')} ₺/m²)</span>
+                            <span className="font-bold font-mono tabular-nums text-indigo-950">{dualData.baseShopShare.toLocaleString('tr-TR')} ₺</span>
+                            <span className="text-[10px] text-indigo-400 block font-normal tabular-nums">(~{dualData.baseShopUnitPrice.toLocaleString('tr-TR')} ₺/m²)</span>
                           </div>
                         </div>
                       )}
                       <div className="flex justify-between items-center pt-2 border-t border-slate-200 font-bold text-slate-900">
                         <span>Daire Başı Destek Sonrası Net Pay:</span>
-                        <span className="text-emerald-700 font-mono">
+                        <span className="text-emerald-700 font-mono tabular-nums">
                           {dualData.baseFlatNetDebt.toLocaleString('tr-TR')} ₺
                         </span>
                       </div>
                       {dualData.hasShops && (
                         <div className="flex justify-between items-center font-bold text-slate-900 text-[11px]">
                           <span>Dükkan Başı Destek Sonrası Net Pay:</span>
-                          <span className="text-indigo-800 font-mono">
+                          <span className="text-indigo-800 font-mono tabular-nums">
                             {dualData.baseShopNetDebt.toLocaleString('tr-TR')} ₺
                           </span>
                         </div>
@@ -4640,8 +4713,9 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                     </div>
                   </div>
 
-                  <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 font-medium">
-                    ✅ Standart radyatörlü ısıtma ve klasik bataryalar dahildir.
+                  <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 font-medium flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>Standart radyatörlü ısıtma ve klasik bataryalar dahildir.</span>
                   </div>
                 </div>
 
@@ -4652,7 +4726,8 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                       <div>
                         <span className="text-[10px] font-black text-purple-600 uppercase tracking-wider block">2. Teklif Seçeneği (Tavsiye Edilen)</span>
                         <h5 className="text-base font-black text-purple-950 flex items-center gap-1.5">
-                          <span>✨ {dualData.plusTitle}</span>
+                          <Sparkles className="w-4 h-4 text-purple-600 shrink-0" />
+                          <span>{dualData.plusTitle}</span>
                         </h5>
                       </div>
                       <span className="px-2.5 py-1 bg-purple-600 text-white rounded-lg text-xs font-black shadow-xs">
@@ -4669,34 +4744,34 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                     <div className="p-3.5 bg-purple-100/60 rounded-xl space-y-2 border border-purple-200 text-xs">
                       <div className="flex justify-between items-center text-purple-900">
                         <span>Toplam İmalat Bedeli:</span>
-                        <span className="font-bold font-mono text-purple-950">{dualData.customerPlusGrandTotal.toLocaleString('tr-TR')} ₺</span>
+                        <span className="font-bold font-mono tabular-nums text-purple-950">{dualData.customerPlusGrandTotal.toLocaleString('tr-TR')} ₺</span>
                       </div>
                       <div className="flex justify-between items-center text-purple-950">
-                        <span className="flex items-center gap-1 font-semibold">🏠 Daire Başı Pay (Konut):</span>
+                        <span className="font-semibold">Daire Başı Pay (Konut):</span>
                         <div className="text-right">
-                          <span className="font-bold font-mono text-purple-950">{dualData.plusFlatShare.toLocaleString('tr-TR')} ₺</span>
-                          <span className="text-[10px] text-purple-600 block font-normal">(~{dualData.plusFlatUnitPrice.toLocaleString('tr-TR')} ₺/m²)</span>
+                          <span className="font-bold font-mono tabular-nums text-purple-950">{dualData.plusFlatShare.toLocaleString('tr-TR')} ₺</span>
+                          <span className="text-[10px] text-purple-600 block font-normal tabular-nums">(~{dualData.plusFlatUnitPrice.toLocaleString('tr-TR')} ₺/m²)</span>
                         </div>
                       </div>
                       {dualData.hasShops && (
                         <div className="flex justify-between items-center text-indigo-950 pt-1 border-t border-purple-200/70">
-                          <span className="flex items-center gap-1 font-semibold">🏪 Dükkan Başı Pay (Ticari):</span>
+                          <span className="font-semibold">Dükkan Başı Pay (Ticari):</span>
                           <div className="text-right">
-                            <span className="font-bold font-mono text-indigo-950">{dualData.plusShopShare.toLocaleString('tr-TR')} ₺</span>
-                            <span className="text-[10px] text-indigo-500 block font-normal">(~{dualData.plusShopUnitPrice.toLocaleString('tr-TR')} ₺/m²)</span>
+                            <span className="font-bold font-mono tabular-nums text-indigo-950">{dualData.plusShopShare.toLocaleString('tr-TR')} ₺</span>
+                            <span className="text-[10px] text-indigo-500 block font-normal tabular-nums">(~{dualData.plusShopUnitPrice.toLocaleString('tr-TR')} ₺/m²)</span>
                           </div>
                         </div>
                       )}
                       <div className="flex justify-between items-center pt-2 border-t border-purple-200 font-bold text-purple-950">
                         <span>Daire Başı Destek Sonrası Net Pay:</span>
-                        <span className="text-purple-700 font-mono font-extrabold">
+                        <span className="text-purple-700 font-mono tabular-nums font-extrabold">
                           {dualData.plusFlatNetDebt.toLocaleString('tr-TR')} ₺
                         </span>
                       </div>
                       {dualData.hasShops && (
                         <div className="flex justify-between items-center font-bold text-indigo-950 text-[11px]">
                           <span>Dükkan Başı Destek Sonrası Net Pay:</span>
-                          <span className="text-indigo-800 font-mono font-extrabold">
+                          <span className="text-indigo-800 font-mono tabular-nums font-extrabold">
                             {dualData.plusShopNetDebt.toLocaleString('tr-TR')} ₺
                           </span>
                         </div>
@@ -4706,15 +4781,15 @@ export const OfferTab: React.FC<OfferTabProps> = ({
 
                   <div className="pt-3 border-t border-purple-200 space-y-1.5">
                     <div className="flex items-center justify-between text-xs font-bold text-purple-900">
-                      <span>🏠 Daire Başına Ek Yatırım:</span>
-                      <span className="text-purple-700 bg-purple-100 px-2 py-0.5 rounded-md font-mono font-black">
+                      <span>Daire Başına Ek Yatırım:</span>
+                      <span className="text-purple-700 bg-purple-100 px-2 py-0.5 rounded-md font-mono tabular-nums font-black">
                         +{dualData.customerFlatDelta.toLocaleString('tr-TR')} ₺
                       </span>
                     </div>
                     {dualData.hasShops && (
                       <div className="flex items-center justify-between text-xs font-bold text-indigo-900">
-                        <span>🏪 Dükkan Başına Ek Yatırım:</span>
-                        <span className="text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded-md font-mono font-black">
+                        <span>Dükkan Başına Ek Yatırım:</span>
+                        <span className="text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded-md font-mono tabular-nums font-black">
                           +{dualData.customerShopDelta.toLocaleString('tr-TR')} ₺
                         </span>
                       </div>
@@ -4737,12 +4812,10 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   <tbody className="divide-y divide-slate-100">
                     {customerPayload.dualOffer.features.map((feat) => (
                       <tr key={feat.id} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="p-3.5 font-bold text-slate-800 flex items-center gap-2">
-                          <span className="text-base">{feat.icon}</span>
+                        <td className="p-3.5 font-bold text-slate-800">
                           <span>{feat.name}</span>
                         </td>
                         <td className="p-3.5 text-slate-600">
-                          <span className="inline-block w-2 h-2 rounded-full bg-slate-400 mr-2" />
                           {feat.baseSpec}
                         </td>
                         <td className="p-3.5 text-purple-950 font-semibold bg-purple-50/30">
@@ -4787,9 +4860,8 @@ export const OfferTab: React.FC<OfferTabProps> = ({
            ======================================================== */}
         <div className="relative z-10 mb-10">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-6">
-            <h3 className="text-xs font-black text-slate-900 uppercase tracking-[0.2em] flex items-center gap-3">
-              <div className="w-1 h-4 bg-indigo-600 rounded-full" />
-              <span>II. PROJE ÖZETİ VE FİNANSAL ÇERÇEVE</span>
+            <h3 className="text-xs font-black text-slate-900 uppercase tracking-[0.2em]">
+              II. PROJE ÖZETİ VE FİNANSAL ÇERÇEVE
             </h3>
           </div>
 
@@ -4805,21 +4877,23 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   {shopUnits.length > 0 && (
                     <div className="p-3.5 bg-indigo-50/40 rounded-2xl border border-indigo-100 flex items-center justify-between">
                       <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 bg-white rounded-xl flex items-center justify-center border border-indigo-100 text-indigo-600 shadow-2xs">🏪</div>
+                        <div className="w-9 h-9 bg-white rounded-xl flex items-center justify-center border border-indigo-100 text-indigo-600 shadow-2xs">
+                          <Store className="w-4 h-4" />
+                        </div>
                         <div>
                           <div className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
                             <span>Zemin Kat Ticari Alanlar (Dükkan)</span>
-                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-800 font-bold font-mono">
+                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-800 font-bold font-mono tabular-nums">
                               ~{dualData.baseShopUnitPrice.toLocaleString('tr-TR')} ₺/m²
                             </span>
                           </div>
-                          <div className="text-[10px] text-slate-500">
+                          <div className="text-[10px] text-slate-500 tabular-nums">
                             {shopUnits.length} Adet Bağımsız Dükkan • Ort. ~{avgShopArea} m²
                           </div>
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="text-xs font-black text-indigo-900 font-mono">
+                        <div className="text-xs font-black text-indigo-900 font-mono tabular-nums">
                           ~{dualData.baseShopShare.toLocaleString('tr-TR')} ₺
                         </div>
                         <div className="text-[9px] text-slate-500 uppercase font-bold tracking-tighter">Dükkan Başı Bedel</div>
@@ -4829,21 +4903,23 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   {normalUnits.length > 0 && (
                     <div className="p-3.5 bg-emerald-50/40 rounded-2xl border border-emerald-100 flex items-center justify-between">
                       <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 bg-white rounded-xl flex items-center justify-center border border-emerald-100 text-emerald-600 shadow-2xs">🏠</div>
+                        <div className="w-9 h-9 bg-white rounded-xl flex items-center justify-center border border-emerald-100 text-emerald-600 shadow-2xs">
+                          <Home className="w-4 h-4" />
+                        </div>
                         <div>
                           <div className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
                             <span>Modern Yaşam Daireleri (Konut)</span>
-                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 font-bold font-mono">
+                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 font-bold font-mono tabular-nums">
                               ~{dualData.baseFlatUnitPrice.toLocaleString('tr-TR')} ₺/m²
                             </span>
                           </div>
-                          <div className="text-[10px] text-slate-500">
+                          <div className="text-[10px] text-slate-500 tabular-nums">
                             {normalUnits.length} Adet Aile Konutu • Ort. ~{avgNormalArea} m²
                           </div>
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="text-xs font-black text-emerald-900 font-mono">
+                        <div className="text-xs font-black text-emerald-900 font-mono tabular-nums">
                           ~{dualData.baseFlatShare.toLocaleString('tr-TR')} ₺
                         </div>
                         <div className="text-[9px] text-slate-500 uppercase font-bold tracking-tighter">Daire Başı Bedel</div>
@@ -4853,14 +4929,16 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   {mansardUnits.length > 0 && (
                     <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between">
                       <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 bg-white rounded-xl flex items-center justify-center border border-slate-100 text-indigo-600 shadow-2xs">📐</div>
+                        <div className="w-9 h-9 bg-white rounded-xl flex items-center justify-center border border-slate-100 text-indigo-600 shadow-2xs">
+                          <Layers className="w-4 h-4" />
+                        </div>
                         <div>
                           <div className="text-[11px] font-bold text-slate-900">Mansart ve Çatı Özel Birimler</div>
-                          <div className="text-[10px] text-slate-500">{mansardUnits.length} Adet Ünite • Ort. ~{avgMansardArea} m²</div>
+                          <div className="text-[10px] text-slate-500 tabular-nums">{mansardUnits.length} Adet Ünite • Ort. ~{avgMansardArea} m²</div>
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="text-xs font-bold text-slate-900 font-mono">~{avgMansardArea} m²</div>
+                        <div className="text-xs font-bold text-slate-900 font-mono tabular-nums">~{avgMansardArea} m²</div>
                         <div className="text-[9px] text-slate-400 uppercase font-bold tracking-tighter">Ort. Brüt</div>
                       </div>
                     </div>
@@ -4910,7 +4988,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
             {/* Right: Financial Perspective */}
             <div className="bg-slate-900 rounded-[2.5rem] p-8 text-white flex flex-col justify-between shadow-xl">
               <div>
-                <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/10 rounded-full text-[9px] font-bold tracking-widest uppercase mb-4">
+                <div className="inline-flex items-center gap-2 px-2.5 py-1 bg-white/10 rounded-md text-[9px] font-bold tracking-widest uppercase mb-4">
                   <Sparkles className="w-3 h-3 text-indigo-400" />
                   Yatırım ve Finansman Özeti
                 </div>
@@ -4921,38 +4999,33 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                     <span className="text-[10px] text-slate-400 uppercase tracking-widest font-bold block mb-1">
                       {isContractorShareModel ? 'Proje Yapım Hacmi (Referans)' : 'Toplam Teklif Bedeli'}
                     </span>
-                    <div className="text-3xl font-black text-emerald-400 font-mono">
+                    <div className="text-3xl font-black text-emerald-400 font-mono tabular-nums">
                       {customerPayload.pricing.grandTotal.toLocaleString('tr-TR')} ₺
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 gap-4 pt-4 border-t border-white/10">
                     <div className="flex items-center justify-between group">
-                      <div className="flex items-center gap-3">
-                        <div className="w-2 h-2 rounded-full bg-indigo-500" />
-                        <span className="text-xs text-slate-300">İnşaat ve İmalat Bedeli</span>
-                      </div>
-                      <span className="text-xs font-bold font-mono">{(results.grandTotal * 0.85).toLocaleString('tr-TR')} ₺</span>
+                      <span className="text-xs text-slate-300">İnşaat ve İmalat Bedeli</span>
+                      <span className="text-xs font-bold font-mono tabular-nums">{(results.grandTotal * 0.85).toLocaleString('tr-TR')} ₺</span>
                     </div>
                     <div className="flex items-center justify-between group">
-                      <div className="flex items-center gap-3">
-                        <div className="w-2 h-2 rounded-full bg-emerald-500" />
-                        <span className="text-xs text-slate-300">Ruhsat, Harç ve Müşavirlik</span>
-                      </div>
-                      <span className="text-xs font-bold font-mono">{(results.grandTotal * 0.15).toLocaleString('tr-TR')} ₺</span>
+                      <span className="text-xs text-slate-300">Ruhsat, Harç ve Müşavirlik</span>
+                      <span className="text-xs font-bold font-mono tabular-nums">{(results.grandTotal * 0.15).toLocaleString('tr-TR')} ₺</span>
                     </div>
 
                     {/* Daire ve Dükkan Payı Detayı */}
                     <div className="p-3 bg-white/5 rounded-xl border border-white/10 space-y-2 mt-1">
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-slate-300 flex items-center gap-1.5">
-                          <span>🏠</span> Konut Birim Fiyatı & Daire Payı:
+                          <Home className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span>Konut Birim Fiyatı & Daire Payı:</span>
                         </span>
                         <div className="text-right">
-                          <span className="text-emerald-400 font-bold font-mono block">
+                          <span className="text-emerald-400 font-bold font-mono tabular-nums block">
                             ~{dualData.baseFlatShare.toLocaleString('tr-TR')} ₺ / daire
                           </span>
-                          <span className="text-[10px] text-slate-400 font-mono">
+                          <span className="text-[10px] text-slate-400 font-mono tabular-nums">
                             (~{dualData.baseFlatUnitPrice.toLocaleString('tr-TR')} ₺/m²)
                           </span>
                         </div>
@@ -4961,13 +5034,14 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                       {shopUnits.length > 0 && (
                         <div className="flex items-center justify-between text-xs pt-1.5 border-t border-white/10">
                           <span className="text-indigo-300 flex items-center gap-1.5">
-                            <span>🏪</span> Dükkan Birim Fiyatı & Dükkan Payı:
+                            <Store className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                            <span>Dükkan Birim Fiyatı & Dükkan Payı:</span>
                           </span>
                           <div className="text-right">
-                            <span className="text-indigo-300 font-bold font-mono block">
+                            <span className="text-indigo-300 font-bold font-mono tabular-nums block">
                               ~{dualData.baseShopShare.toLocaleString('tr-TR')} ₺ / dükkan
                             </span>
-                            <span className="text-[10px] text-indigo-400 font-mono">
+                            <span className="text-[10px] text-indigo-400 font-mono tabular-nums">
                               (~{dualData.baseShopUnitPrice.toLocaleString('tr-TR')} ₺/m²)
                             </span>
                           </div>
@@ -4982,24 +5056,32 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                             <Car className="w-3.5 h-3.5 text-blue-400" />
                             <div>
                               <span className="text-xs text-slate-300 block">Hesaplanan Otopark Harcı</span>
-                              <span className="text-[10px] text-blue-400/90 font-medium">
+                              <span className="text-[10px] text-blue-400/90 font-medium tabular-nums">
                                 {results.parkingDeficientSpaces} Araç İçin Toplam • Daire Başı: {results.parkingFeePerFlat?.toLocaleString('tr-TR')} ₺
                               </span>
                             </div>
                           </div>
                           <div className="text-right">
-                            <span className="text-xs font-bold font-mono text-blue-400 block">
+                            <span className="text-xs font-bold font-mono tabular-nums text-blue-400 block">
                               {results.parkingFeeActual?.toLocaleString('tr-TR')} ₺
                             </span>
-                            <span className="text-[9px] text-slate-400 font-mono">
+                            <span className="text-[9px] text-slate-400 font-mono tabular-nums">
                               (1 Araç: {results.parkingBirimBedeli?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺)
                             </span>
                           </div>
                         </div>
-                        <span className="text-[10px] text-slate-400 leading-normal pl-6">
-                          {params.parkingFeeMode === 'included' 
-                            ? '✅ Müteahhit Teklifine Dahil Edilmiştir (Ruhsat aşamasında müteahhit öder)' 
-                            : '⚠️ Teklif Genel Toplamına Hariçtir (Ruhsat aşamasında malikler/işveren öder)'}
+                        <span className="text-[10px] text-slate-400 leading-normal pl-6 flex items-center gap-1.5">
+                          {params.parkingFeeMode === 'included' ? (
+                            <>
+                              <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                              <span>Müteahhit Teklifine Dahil Edilmiştir (Ruhsat aşamasında müteahhit öder)</span>
+                            </>
+                          ) : (
+                            <>
+                              <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0" />
+                              <span>Teklif Genel Toplamına Hariçtir (Ruhsat aşamasında malikler/işveren öder)</span>
+                            </>
+                          )}
                         </span>
                       </div>
                     )}
@@ -5037,7 +5119,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   </p>
                 </div>
               </div>
-              <span className="px-3 py-1 bg-slate-100 text-slate-700 rounded-full text-[11px] font-bold self-start sm:self-auto font-mono">
+              <span className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-md text-[11px] font-bold self-start sm:self-auto font-mono tabular-nums">
                 Toplam İnşaat Alanı: {results.totalArea.toLocaleString('tr-TR')} m²
               </span>
             </div>
@@ -5059,22 +5141,22 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   {/* Konut Daireleri */}
                   <tr className="hover:bg-slate-50/50 transition-colors">
                     <td className="p-3 font-bold text-slate-900 flex items-center gap-2">
-                      <span className="text-base">🏠</span>
+                      <Home className="w-4 h-4 text-emerald-600 shrink-0" />
                       <div>
                         <span>Modern Konut Daireleri</span>
                         <span className="block text-[10px] text-slate-400 font-normal">Standart Kat Aile Konutları</span>
                       </div>
                     </td>
-                    <td className="p-3 text-center font-bold font-mono text-slate-800">{normalUnits.length}</td>
-                    <td className="p-3 text-right font-mono text-slate-700">~{avgNormalArea} m²</td>
-                    <td className="p-3 text-right font-mono text-slate-700">{(normalUnits.length * avgNormalArea).toLocaleString('tr-TR')} m²</td>
-                    <td className="p-3 text-right font-mono font-bold text-emerald-700 bg-emerald-50/30">
+                    <td className="p-3 text-center font-bold font-mono tabular-nums text-slate-800">{normalUnits.length}</td>
+                    <td className="p-3 text-right font-mono tabular-nums text-slate-700">~{avgNormalArea} m²</td>
+                    <td className="p-3 text-right font-mono tabular-nums text-slate-700">{(normalUnits.length * avgNormalArea).toLocaleString('tr-TR')} m²</td>
+                    <td className="p-3 text-right font-mono tabular-nums font-bold text-emerald-700 bg-emerald-50/30">
                       ~{dualData.baseFlatUnitPrice.toLocaleString('tr-TR')} ₺/m²
                     </td>
-                    <td className="p-3 text-right font-mono font-extrabold text-slate-900">
+                    <td className="p-3 text-right font-mono tabular-nums font-extrabold text-slate-900">
                       ~{dualData.baseFlatShare.toLocaleString('tr-TR')} ₺
                     </td>
-                    <td className="p-3 text-right font-mono font-black text-slate-900">
+                    <td className="p-3 text-right font-mono tabular-nums font-black text-slate-900">
                       {(normalUnits.length * dualData.baseFlatShare).toLocaleString('tr-TR')} ₺
                     </td>
                   </tr>
@@ -5083,22 +5165,22 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   {shopUnits.length > 0 && (
                     <tr className="hover:bg-indigo-50/20 transition-colors bg-indigo-50/10">
                       <td className="p-3 font-bold text-indigo-950 flex items-center gap-2">
-                        <span className="text-base">🏪</span>
+                        <Store className="w-4 h-4 text-indigo-600 shrink-0" />
                         <div>
                           <span>Zemin Kat Ticari Dükkanlar</span>
                           <span className="block text-[10px] text-indigo-400 font-normal">Cadde Cepheli Ticari Alanlar</span>
                         </div>
                       </td>
-                      <td className="p-3 text-center font-bold font-mono text-indigo-950">{shopUnits.length}</td>
-                      <td className="p-3 text-right font-mono text-indigo-900">~{avgShopArea} m²</td>
-                      <td className="p-3 text-right font-mono text-indigo-900">{(shopUnits.length * avgShopArea).toLocaleString('tr-TR')} m²</td>
-                      <td className="p-3 text-right font-mono font-bold text-indigo-700 bg-indigo-50/50">
+                      <td className="p-3 text-center font-bold font-mono tabular-nums text-indigo-950">{shopUnits.length}</td>
+                      <td className="p-3 text-right font-mono tabular-nums text-indigo-900">~{avgShopArea} m²</td>
+                      <td className="p-3 text-right font-mono tabular-nums text-indigo-900">{(shopUnits.length * avgShopArea).toLocaleString('tr-TR')} m²</td>
+                      <td className="p-3 text-right font-mono tabular-nums font-bold text-indigo-700 bg-indigo-50/50">
                         ~{dualData.baseShopUnitPrice.toLocaleString('tr-TR')} ₺/m²
                       </td>
-                      <td className="p-3 text-right font-mono font-extrabold text-indigo-950">
+                      <td className="p-3 text-right font-mono tabular-nums font-extrabold text-indigo-950">
                         ~{dualData.baseShopShare.toLocaleString('tr-TR')} ₺
                       </td>
-                      <td className="p-3 text-right font-mono font-black text-indigo-950">
+                      <td className="p-3 text-right font-mono tabular-nums font-black text-indigo-950">
                         {(shopUnits.length * dualData.baseShopShare).toLocaleString('tr-TR')} ₺
                       </td>
                     </tr>
@@ -5108,22 +5190,22 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   {mansardUnits.length > 0 && (
                     <tr className="hover:bg-slate-50/50 transition-colors">
                       <td className="p-3 font-bold text-slate-900 flex items-center gap-2">
-                        <span className="text-base">📐</span>
+                        <Layers className="w-4 h-4 text-slate-600 shrink-0" />
                         <div>
                           <span>Mansart ve Çatı Özel Birimleri</span>
                           <span className="block text-[10px] text-slate-400 font-normal">Finansman Teşvik Üniteleri</span>
                         </div>
                       </td>
-                      <td className="p-3 text-center font-bold font-mono text-slate-800">{mansardUnits.length}</td>
-                      <td className="p-3 text-right font-mono text-slate-700">~{avgMansardArea} m²</td>
-                      <td className="p-3 text-right font-mono text-slate-700">{(mansardUnits.length * avgMansardArea).toLocaleString('tr-TR')} m²</td>
-                      <td className="p-3 text-right font-mono font-bold text-emerald-700 bg-emerald-50/30">
+                      <td className="p-3 text-center font-bold font-mono tabular-nums text-slate-800">{mansardUnits.length}</td>
+                      <td className="p-3 text-right font-mono tabular-nums text-slate-700">~{avgMansardArea} m²</td>
+                      <td className="p-3 text-right font-mono tabular-nums text-slate-700">{(mansardUnits.length * avgMansardArea).toLocaleString('tr-TR')} m²</td>
+                      <td className="p-3 text-right font-mono tabular-nums font-bold text-emerald-700 bg-emerald-50/30">
                         ~{dualData.baseFlatUnitPrice.toLocaleString('tr-TR')} ₺/m²
                       </td>
-                      <td className="p-3 text-right font-mono font-extrabold text-slate-900">
+                      <td className="p-3 text-right font-mono tabular-nums font-extrabold text-slate-900">
                         ~{dualData.baseFlatShare.toLocaleString('tr-TR')} ₺
                       </td>
-                      <td className="p-3 text-right font-mono font-black text-slate-900">
+                      <td className="p-3 text-right font-mono tabular-nums font-black text-slate-900">
                         {(mansardUnits.length * dualData.baseFlatShare).toLocaleString('tr-TR')} ₺
                       </td>
                     </tr>
@@ -5132,14 +5214,14 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                 <tfoot>
                   <tr className="bg-slate-100 font-black text-slate-900 border-t-2 border-slate-300">
                     <td className="p-3">TOPLAM İMALAT VE YAPI DEĞERİ</td>
-                    <td className="p-3 text-center font-mono">{residentialCount + shopCount}</td>
+                    <td className="p-3 text-center font-mono tabular-nums">{residentialCount + shopCount}</td>
                     <td className="p-3 text-right font-mono">-</td>
-                    <td className="p-3 text-right font-mono">{results.totalArea.toLocaleString('tr-TR')} m²</td>
-                    <td className="p-3 text-right font-mono text-slate-600">
+                    <td className="p-3 text-right font-mono tabular-nums">{results.totalArea.toLocaleString('tr-TR')} m²</td>
+                    <td className="p-3 text-right font-mono tabular-nums text-slate-600">
                       Ort. ~{customerPayload.pricing.displayFlatUnitPrice.toLocaleString('tr-TR')} ₺/m²
                     </td>
                     <td className="p-3 text-right font-mono text-slate-600">-</td>
-                    <td className="p-3 text-right font-mono text-emerald-700 text-sm">
+                    <td className="p-3 text-right font-mono tabular-nums text-emerald-700 text-sm">
                       {results.grandTotal.toLocaleString('tr-TR')} ₺
                     </td>
                   </tr>
@@ -5154,9 +5236,8 @@ export const OfferTab: React.FC<OfferTabProps> = ({
            ======================================================== */}
         <div className="relative z-10 mb-10">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-6">
-            <h3 className="text-xs font-black text-slate-900 uppercase tracking-[0.2em] flex items-center gap-3">
-              <div className="w-1 h-4 bg-indigo-600 rounded-full" />
-              <span>IV. ÖDEME VE TESLİM TAKVİMİ</span>
+            <h3 className="text-xs font-black text-slate-900 uppercase tracking-[0.2em]">
+              IV. ÖDEME VE TESLİM TAKVİMİ
             </h3>
           </div>
 
@@ -5195,7 +5276,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                 <ShieldCheck className="w-5 h-5 text-purple-600 shrink-0 mt-0.5" />
                 <div>
                   <h5 className="text-xs font-extrabold text-purple-950 uppercase tracking-wide">
-                    🛡️ {customerPayload.presentation.inflationNoticeTitle}
+                    {customerPayload.presentation.inflationNoticeTitle}
                   </h5>
                   <p className="text-[10px] text-purple-800 leading-relaxed mt-1">
                     {customerPayload.presentation.inflationNoticeText}
@@ -5222,6 +5303,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   <img 
                     src={img.url} 
                     alt={img.caption || 'Ek Belge'} 
+                    referrerPolicy="no-referrer"
                     className="max-h-[280px] w-full object-contain rounded-lg border border-slate-100 bg-white"
                   />
                   <span className="text-xs font-bold text-slate-700 mt-2">
@@ -5244,42 +5326,42 @@ export const OfferTab: React.FC<OfferTabProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs">
             <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-1">
-              <span className="font-bold text-slate-900 block">🏛️ Yasal Garanti (TBK m. 478)</span>
+              <span className="font-bold text-slate-900 block">Yasal Garanti (TBK m. 478)</span>
               <p className="text-[11px] text-slate-600 leading-normal">
                 Taşıyıcı betonarme karkas sistemde <strong>20 Yıl</strong>, ince işçilik ve cephe imalatlarında <strong>5 Yıl</strong>, mekanik/asansör donatılarında <strong>2 Yıl</strong> resmi yüklenici garantisi.
               </p>
             </div>
 
             <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-1">
-              <span className="font-bold text-slate-900 block">⏱️ Kesin Teslim & Kira Desteği</span>
+              <span className="font-bold text-slate-900 block">Kesin Teslim & Kira Desteği</span>
               <p className="text-[11px] text-slate-600 leading-normal">
                 İnşaat süresinin aşılması durumunda, gecikilen her ay için kat maliklerine emsal kira bedeli üzerinden <strong>gecikme tazminatı</strong> nakden ve defaten ödenir.
               </p>
             </div>
 
             <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-1">
-              <span className="font-bold text-slate-900 block">📑 Noter Onaylı Sözleşme</span>
+              <span className="font-bold text-slate-900 block">Noter Onaylı Sözleşme</span>
               <p className="text-[11px] text-slate-600 leading-normal">
                 Bu teklifname kabul edildiğinde, taraflar arasında ilgili Noterlik nezdinde resmî <strong>Düzenleme Şeklinde İnşaat Yapım Sözleşmesi</strong> akdedilecektir.
               </p>
             </div>
 
             <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-1">
-              <span className="font-bold text-slate-900 block">👥 Mirasçı Bağlayıcılığı (Halefiyet)</span>
+              <span className="font-bold text-slate-900 block">Mirasçı Bağlayıcılığı (Halefiyet)</span>
               <p className="text-[11px] text-slate-600 leading-normal">
                 Kat maliklerinden birinin vefatı, iflası, hisse devri veya kısıtlanması durumunda; yasal mirasçılar veya yeni malikler sözleşmeye aynen tabidir. Miras uyuşmazlıkları inşaat sürecini durduramaz.
               </p>
             </div>
 
             <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-1">
-              <span className="font-bold text-slate-900 block">⚖️ Yasal Salt Çoğunluk Kararı</span>
+              <span className="font-bold text-slate-900 block">Yasal Salt Çoğunluk Kararı</span>
               <p className="text-[11px] text-slate-600 leading-normal">
                 Teklifin ve yapım sözleşmesinin geçerliliği, güncel kentsel dönüşüm mevzuatına göre arsa payı oranında yasal salt çoğunluğun (%50+1) kararına ve gerekli muvafakatlerin verilmesine bağlıdır.
               </p>
             </div>
 
             <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-1">
-              <span className="font-bold text-slate-900 block">📈 Enflasyon & Fiyat Sabitleme</span>
+              <span className="font-bold text-slate-900 block">Enflasyon & Fiyat Sabitleme</span>
               <p className="text-[11px] text-slate-600 leading-normal">
                 Belirlenen ödeme takvimi dâhilinde hareket edildiği sürece piyasa maliyet artışları kat maliklerine yansıtılamaz. Kat maliklerinin kendi kusurlarından kaynaklı gecikmelerde ise güncel maliyetler revize edilir.
               </p>
@@ -5287,7 +5369,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
           </div>
 
           <div className="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 leading-relaxed">
-            <strong>📌 Mücbir Sebep & Resmi Süreç Bilgilendirmesi:</strong> Belirtilen teslim süresi, belediye yapı ruhsatının kesinleştiği tarihten itibaren başlar. Doğal afetler, resmî kurum (Belediye, Bakanlık vb.) imar onay veya askı süreçleri ve altyapı sağlayıcı kurumların (İSKİ, İGDAŞ, BEDAŞ vb.) resmî onay süreçlerindeki gecikmeler yasal olarak süreye ilave edilir.
+            <strong>Mücbir Sebep & Resmi Süreç Bilgilendirmesi:</strong> Belirtilen teslim süresi, belediye yapı ruhsatının kesinleştiği tarihten itibaren başlar. Doğal afetler, resmî kurum (Belediye, Bakanlık vb.) imar onay veya askı süreçleri ve altyapı sağlayıcı kurumların (İSKİ, İGDAŞ, BEDAŞ vb.) resmî onay süreçlerindeki gecikmeler yasal olarak süreye ilave edilir.
           </div>
         </div>
 
@@ -5310,7 +5392,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
           <div className="relative z-10 mb-8 border border-slate-200 rounded-2xl p-5 bg-slate-50/50">
             <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-2 mb-3">
               <FileSignature className="w-4 h-4 text-indigo-600" />
-              <span>✍️ TEKLİF EK MADDELERİ VE ÖZEL HÜKÜMLER</span>
+              <span>TEKLİF EK MADDELERİ VE ÖZEL HÜKÜMLER</span>
             </h3>
             <ol className="list-decimal pl-5 space-y-2 text-xs text-slate-700 font-semibold">
               {clauses.map((clause, idx) => (
@@ -5368,7 +5450,8 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                 {showStamp && compStamp && (
                   <img
                     src={compStamp}
-                    alt="Kaşe/İmza"
+                    alt={`${compName} resmi kaşe ve imza`}
+                    referrerPolicy="no-referrer"
                     className="max-h-16 object-contain absolute opacity-90 pointer-events-none"
                   />
                 )}
@@ -5423,15 +5506,19 @@ export const OfferTab: React.FC<OfferTabProps> = ({
             {/* Header */}
             <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-indigo-50/50 to-purple-50/50">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 bg-indigo-600 rounded-xl flex items-center justify-center text-white font-bold">🏢</div>
+                <div className="w-9 h-9 bg-indigo-600 rounded-xl flex items-center justify-center text-white font-bold">
+                  <Building2 className="w-4 h-4" />
+                </div>
                 <div>
                   <h4 className="font-extrabold text-slate-900 text-sm">Bağımsız Bölüm & Kat Yapılandırması</h4>
                   <p className="text-[10px] text-slate-500">Mimar Yapısal Veri Düzeltme Paneli</p>
                 </div>
               </div>
               <button 
+                type="button"
+                aria-label="Modalı kapat"
                 onClick={() => setIsUnitConfigOpen(false)}
-                className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
+                className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -5442,7 +5529,8 @@ export const OfferTab: React.FC<OfferTabProps> = ({
               {/* Açıklama Callout */}
               <div className="p-4 bg-amber-50/60 rounded-2xl border border-amber-100/70 text-[11px] text-amber-900 leading-relaxed space-y-2">
                 <div className="font-bold flex items-center gap-1.5 text-amber-950">
-                  <span>💡</span> Bağımsız Bölüm & Bodrum Kat Hesaplama Rehberi
+                  <Info className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  <span>Bağımsız Bölüm & Bodrum Kat Hesaplama Rehberi</span>
                 </div>
                 <p>
                   Teklifteki daire, dükkan ve bodrum kat sayıları; <strong>Kat Sayısı</strong>, <strong>Katta Daire</strong>, <strong>Zemin Dükkan</strong> ve <strong>Bodrum İşlevi</strong> seçeneklerine göre otomatik hesaplanır:
@@ -5542,28 +5630,28 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                 <div className="grid grid-cols-2 gap-4">
                   {/* Kat Sayısı */}
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">🏢 Toplam Üst Kat Sayısı</label>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Toplam Üst Kat Sayısı</label>
                     <input
                       type="number"
                       min={1}
                       max={40}
                       value={tempFloorCount}
                       onChange={(e) => setTempFloorCount(Math.max(1, parseInt(e.target.value) || 1))}
-                      className="w-full text-xs font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono bg-slate-50"
+                      className="w-full text-xs font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono tabular-nums bg-slate-50"
                     />
                     <span className="text-[9px] text-slate-400 mt-0.5 block font-medium">Zemin + {Math.max(0, tempFloorCount - 1)} Normal Kat</span>
                   </div>
 
                   {/* Katta Daire Sayısı */}
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">🔢 Katta Daire Sayısı</label>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Katta Daire Sayısı</label>
                     <input
                       type="number"
                       min={1}
                       max={12}
                       value={tempFlatsPerFloor}
                       onChange={(e) => setTempFlatsPerFloor(Math.max(1, parseInt(e.target.value) || 1))}
-                      className="w-full text-xs font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono bg-slate-50"
+                      className="w-full text-xs font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono tabular-nums bg-slate-50"
                     />
                     <span className="text-[9px] text-slate-400 mt-0.5 block font-medium">Her kattaki daire</span>
                   </div>
@@ -5590,7 +5678,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                           max={15}
                           value={tempShopCount}
                           onChange={(e) => setTempShopCount(Math.max(1, parseInt(e.target.value) || 1))}
-                          className="w-12 text-[11px] font-bold font-mono px-1.5 py-0.5 rounded border border-slate-300 bg-white"
+                          className="w-12 text-[11px] font-bold font-mono tabular-nums px-1.5 py-0.5 rounded border border-slate-300 bg-white"
                         />
                         <span className="text-[10px] text-slate-500 font-bold">Adet Dükkan</span>
                       </div>
@@ -5601,7 +5689,8 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                 {/* BODRUM KAT & ALTYAPI DÜZENİ */}
                 <div className="p-3.5 bg-purple-50/60 rounded-2xl border border-purple-100 space-y-3">
                   <div className="text-[11px] font-extrabold text-purple-950 uppercase tracking-wider flex items-center gap-1.5">
-                    <span>🏗️</span> Bodrum Kat Yapısı & Altyapı Seçenekleri
+                    <Building2 className="w-3.5 h-3.5 text-purple-700 shrink-0" />
+                    <span>Bodrum Kat Yapısı & Altyapı Seçenekleri</span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -5630,10 +5719,10 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                         disabled={tempBasementCount === 0}
                         className="w-full text-xs font-bold px-2.5 py-1.5 rounded-lg border border-purple-200 bg-white focus:border-purple-500 focus:outline-none disabled:opacity-50 cursor-pointer"
                       >
-                        <option value="shelter_depot">🛡️ Sığınak & Depo / Ortak Alan</option>
-                        <option value="parking">🚗 Kapalı Otopark & Sığınak</option>
-                        <option value="commercial_shop">🏬 Bodrum Kat İşyeri / Dükkan</option>
-                        <option value="basement_flat">🏠 Bodrum Kat Daire / Konut</option>
+                        <option value="shelter_depot">Sığınak & Depo / Ortak Alan</option>
+                        <option value="parking">Kapalı Otopark & Sığınak</option>
+                        <option value="commercial_shop">Bodrum Kat İşyeri / Dükkan</option>
+                        <option value="basement_flat">Bodrum Kat Daire / Konut</option>
                       </select>
                     </div>
                   </div>
@@ -5680,16 +5769,19 @@ export const OfferTab: React.FC<OfferTabProps> = ({
             {/* Footer */}
             <div className="p-4 border-t border-slate-100 flex items-center justify-end gap-2 bg-slate-50">
               <button
+                type="button"
                 onClick={() => setIsUnitConfigOpen(false)}
-                className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-200 text-xs font-bold transition-all"
+                className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-200 text-xs font-bold transition-all cursor-pointer"
               >
                 İptal Et
               </button>
               <button
+                type="button"
                 onClick={() => handleApplyUnitConfig()}
-                className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md shadow-indigo-600/10 transition-all flex items-center gap-1.5"
+                className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md shadow-indigo-600/10 transition-all flex items-center gap-1.5 cursor-pointer"
               >
-                Değişiklikleri Teklife Uygula 🚀
+                <Check className="w-3.5 h-3.5" />
+                <span>Değişiklikleri Teklife Uygula</span>
               </button>
             </div>
           </div>
@@ -5707,7 +5799,7 @@ export const OfferTab: React.FC<OfferTabProps> = ({
             onUpdateAllParams(updatedParams);
           }
         }}
-        theme={theme === 'gray' ? 'gray' : 'light'}
+        theme={theme}
       />
 
       {/* İstanbul Emlak Değerleme Modalı */}
@@ -5756,8 +5848,9 @@ export const OfferTab: React.FC<OfferTabProps> = ({
               </div>
               <button
                 type="button"
+                aria-label="WhatsApp paylaşım penceresini kapat"
                 onClick={() => setIsWhatsAppModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-400 hover:text-white transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-400 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -5782,9 +5875,15 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   <label className="text-xs font-bold text-indigo-200">
                     Oluşturulan WhatsApp Mesaj Taslağı:
                   </label>
-                  {whatsAppCopied && (
-                    <span className="text-[11px] text-emerald-400 font-bold animate-pulse">
-                      ✓ Metin Panoya Kopyalandı!
+                  {whatsAppCopyStatus === 'copied' && (
+                    <span className="text-[11px] text-emerald-400 font-bold flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Metin Panoya Kopyalandı</span>
+                    </span>
+                  )}
+                  {whatsAppCopyStatus === 'error' && (
+                    <span className="text-[11px] text-amber-300 font-bold">
+                      Otomatik kopyalanamadı; metni seçip Ctrl+C ile kopyalayın.
                     </span>
                   )}
                 </div>
@@ -5816,14 +5915,15 @@ export const OfferTab: React.FC<OfferTabProps> = ({
                   Kapat
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleOpenWhatsAppDirect}
-                  className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/30 cursor-pointer transition-all"
+                <a
+                  href={whatsAppShareUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/30 transition-all"
                 >
                   <MessageSquare className="w-4 h-4 fill-white" />
-                  <span>WhatsApp'ta Aç ve Gönder 🚀</span>
-                </button>
+                  <span>WhatsApp'ta Aç ve Gönder</span>
+                </a>
               </div>
             </div>
           </div>

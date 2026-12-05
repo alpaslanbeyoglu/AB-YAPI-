@@ -1,82 +1,92 @@
 import React, { useState, useMemo } from 'react';
 import {
-  History,
   Download,
   Trash2,
-  Calendar,
   MapPin,
   Building2,
   FileUp,
   Search,
   X,
-  ArrowDownUp,
-  Briefcase,
-  Layers,
-  FileText,
-  ScrollText,
   Activity,
-  PlusCircle,
-  Building,
-  CheckCircle2,
-  Clock,
-  TrendingUp,
+  Plus,
 } from 'lucide-react';
 import { SavedProjectData, AppTheme } from '../types';
+import { TabId } from '../config/tabs';
 import { getLocalProgressItemByKeys, resolveProjectProgressKeys } from '../utils/syncKeys';
 import { ConfirmModal } from './ConfirmModal';
 import { getCurrentArchiveProjects } from '../utils/projectArchive';
+import {
+  ProjectFilterStatus,
+  resolveProjectStatus,
+  getProjectStatusBucket,
+  matchesProjectStatusFilter,
+  getProjectStatusMeta,
+  getProjectModelLabel,
+  getProjectFlatCount,
+  getProjectTimestamp,
+  formatProjectDate,
+  formatShortBudget,
+  aggregatePortfolioMetrics,
+} from '../utils/projectStatus';
 
 interface HistoryTabProps {
   historyList: SavedProjectData[];
   onLoadItem: (data: SavedProjectData) => void;
-  onClearHistory: () => void;
+  onClearHistory?: () => void;
   onDeleteItem: (identifier: number | string) => void;
   onOpenTransferModal?: () => void;
   theme?: AppTheme;
-  onNavigate?: (tab: any, project?: SavedProjectData) => void;
+  onNavigate?: (tab: TabId, project?: SavedProjectData) => void;
   onNewProject?: () => void;
 }
 
-type PortfolioFilter = 'all' | 'construction' | 'draft' | 'site-record';
+type ArchiveFilterSegment = ProjectFilterStatus | 'site-record';
+type ArchiveSortKey = 'newest' | 'oldest' | 'area' | 'amount';
 
 export const HistoryTab: React.FC<HistoryTabProps> = ({
   historyList,
   onLoadItem,
-  onClearHistory,
   onDeleteItem,
   onOpenTransferModal,
   theme = 'light',
   onNavigate,
   onNewProject,
 }) => {
+  const isDark = theme === 'dark';
   const isGray = theme === 'gray';
+
   const visibleHistory = useMemo(() => getCurrentArchiveProjects(historyList), [historyList]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterSegment, setFilterSegment] = useState<PortfolioFilter>('all');
+  const [filterSegment, setFilterSegment] = useState<ArchiveFilterSegment>('all');
   const [pendingDeletion, setPendingDeletion] = useState<SavedProjectData | null>(null);
-  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'area' | 'amount'>('newest');
+  const [sortBy, setSortBy] = useState<ArchiveSortKey>('newest');
 
-  const cardBg = isGray
-    ? 'bg-slate-100 border-slate-300 shadow-sm'
-    : 'bg-white border-slate-200 shadow-sm';
-  const subCardBg = isGray
+  const cardBg = isDark
+    ? 'bg-slate-900 border-slate-800'
+    : isGray
     ? 'bg-white border-slate-300'
-    : 'bg-slate-50 border-slate-200';
-  const textTitle = 'text-slate-900';
-  const textMuted = 'text-slate-500';
+    : 'bg-white border-slate-200';
+  const borderHairline = isDark
+    ? 'border-slate-800'
+    : isGray
+    ? 'border-slate-300'
+    : 'border-slate-200';
+  const divideHairline = isDark
+    ? 'divide-slate-800'
+    : isGray
+    ? 'divide-slate-200'
+    : 'divide-slate-100';
+  const textTitle = isDark ? 'text-slate-100' : 'text-slate-900';
+  const textSecondary = isDark ? 'text-slate-300' : 'text-slate-700';
+  const textMuted = isDark ? 'text-slate-400' : 'text-slate-500';
+  const focusRing =
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1';
 
-  // Portfolio Aggregates
-  const portfolioStats = useMemo(() => {
-    const totalProjects = visibleHistory.length;
-    const totalArea = visibleHistory.reduce((acc, p) => acc + (p.results?.totalArea || 0), 0);
-    const totalFlats = visibleHistory.reduce((acc, p) => acc + (p.params?.flatCount || p.results?.flatCount || 0), 0);
-    const totalValue = visibleHistory.reduce((acc, p) => acc + (p.results?.grandTotal || 0), 0);
-
-    const constructionCount = visibleHistory.filter(p => p.params?.isOfferAccepted).length;
-    const draftCount = visibleHistory.filter(p => !p.params?.isOfferAccepted).length;
-
-    return { totalProjects, totalArea, totalFlats, totalValue, constructionCount, draftCount };
-  }, [visibleHistory]);
+  // Unified Portfolio Aggregates (matches CompanyProfileTab KPIs)
+  const portfolioStats = useMemo(
+    () => aggregatePortfolioMetrics(visibleHistory),
+    [visibleHistory]
+  );
 
   const archiveItems = useMemo(() => {
     const keyCounts = new Map<string, number>();
@@ -94,16 +104,21 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
     });
 
     const visible = new Set(visibleHistory);
-    return projects.filter(({ item }) => visible.has(item)).map(({ item, originalIndex, keys }) => {
-      // A shared legacy key or project name cannot identify a single archive entry.
-      const candidateKeys = keys.candidateKeys.filter(
-        key => key === keys.primaryKey || keyCounts.get(key) === 1,
-      );
-      const hasSiteRecord = getLocalProgressItemByKeys(candidateKeys, 'stages') !== null;
-      return { item, originalIndex, hasSiteRecord };
-    });
+    return projects
+      .filter(({ item }) => visible.has(item))
+      .map(({ item, originalIndex, keys }) => {
+        const candidateKeys = keys.candidateKeys.filter(
+          (key) => key === keys.primaryKey || keyCounts.get(key) === 1
+        );
+        const hasSiteRecord = getLocalProgressItemByKeys(candidateKeys, 'stages') !== null;
+        return { item, originalIndex, hasSiteRecord };
+      });
   }, [historyList, visibleHistory]);
-  const siteRecordCount = archiveItems.filter(({ hasSiteRecord }) => hasSiteRecord).length;
+
+  const siteRecordCount = useMemo(
+    () => archiveItems.filter(({ hasSiteRecord }) => hasSiteRecord).length,
+    [archiveItems]
+  );
 
   const confirmDeletion = () => {
     if (!pendingDeletion) return;
@@ -119,39 +134,35 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
   const filteredHistory = useMemo(() => {
     let items = [...archiveItems];
 
-    // Filter Segment
-    if (filterSegment === 'construction') {
-      items = items.filter(({ item }) => item.params?.isOfferAccepted);
-    } else if (filterSegment === 'draft') {
-      items = items.filter(({ item }) => !item.params?.isOfferAccepted);
-    } else if (filterSegment === 'site-record') {
+    if (filterSegment === 'site-record') {
       items = items.filter(({ hasSiteRecord }) => hasSiteRecord);
+    } else if (filterSegment !== 'all') {
+      items = items.filter(({ item }) => matchesProjectStatusFilter(item, filterSegment));
     }
 
-    // Search Query
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       items = items.filter(({ item }) => {
         const address = (item.projectAddress || '').toLowerCase();
         const name = (item.params?.projectName || '').toLowerCase();
-        const dateStr = new Date(item.savedAt).toLocaleString('tr-TR').toLowerCase();
-        return address.includes(q) || name.includes(q) || dateStr.includes(q);
+        const model = getProjectModelLabel(item.params?.projectModel).toLowerCase();
+        const dateStr = formatProjectDate(item.updatedAt || item.savedAt).toLowerCase();
+        return address.includes(q) || name.includes(q) || model.includes(q) || dateStr.includes(q);
       });
     }
 
-    // Sorting
     items.sort((a, b) => {
       if (sortBy === 'newest') {
-        return new Date(b.item.savedAt).getTime() - new Date(a.item.savedAt).getTime();
+        return getProjectTimestamp(b.item) - getProjectTimestamp(a.item);
       }
       if (sortBy === 'oldest') {
-        return new Date(a.item.savedAt).getTime() - new Date(b.item.savedAt).getTime();
+        return getProjectTimestamp(a.item) - getProjectTimestamp(b.item);
       }
       if (sortBy === 'area') {
-        return (b.item.results?.totalArea || 0) - (a.item.results?.totalArea || 0);
+        return Number(b.item.results?.totalArea || 0) - Number(a.item.results?.totalArea || 0);
       }
       if (sortBy === 'amount') {
-        return (b.item.results?.grandTotal || 0) - (a.item.results?.grandTotal || 0);
+        return Number(b.item.results?.grandTotal || 0) - Number(a.item.results?.grandTotal || 0);
       }
       return 0;
     });
@@ -159,17 +170,28 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
     return items;
   }, [archiveItems, filterSegment, searchQuery, sortBy]);
 
+  const filterSegments: { id: ArchiveFilterSegment; label: string; count: number }[] = [
+    { id: 'all', label: 'Tümü', count: portfolioStats.totalProjects },
+    { id: 'active_site', label: 'Aktif Şantiye', count: portfolioStats.activeAndAccepted },
+    { id: 'presented', label: 'Teklif Sunuldu', count: portfolioStats.presentedCount },
+    { id: 'draft', label: 'Taslak', count: portfolioStats.draftCount },
+    { id: 'archived', label: 'Arşiv', count: portfolioStats.archivedCount },
+    { id: 'site-record', label: 'Şantiye Kayıtlı', count: siteRecordCount },
+  ];
+
   return (
-    <div className="space-y-6 animate-fade-in max-w-7xl mx-auto">
+    <div className="space-y-6 max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 pb-16">
       {/* EXECUTIVE TOP HEADER */}
-      <div className={`p-6 rounded-3xl border ${cardBg} flex flex-col md:flex-row items-start md:items-center justify-between gap-5`}>
+      <div className={`p-5 sm:p-6 rounded-2xl border ${cardBg} flex flex-col md:flex-row items-start md:items-center justify-between gap-4`}>
         <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl flex items-center justify-center bg-indigo-600 text-white shadow-md shadow-indigo-600/20 shrink-0">
-            <Building2 className="w-6 h-6" />
+          <div className="w-11 h-11 rounded-xl flex items-center justify-center bg-indigo-600 text-white shrink-0">
+            <Building2 className="w-5 h-5" aria-hidden="true" />
           </div>
           <div>
-            <h1 className={`font-extrabold text-lg ${textTitle}`}>Proje Arşivi</h1>
-            <p className={`text-sm ${textMuted}`}>{visibleHistory.length} kayıtlı proje</p>
+            <h1 className={`font-bold text-lg sm:text-xl tracking-tight ${textTitle}`}>Proje Arşivi</h1>
+            <p className={`text-xs sm:text-sm font-mono tabular-nums ${textMuted}`}>
+              {visibleHistory.length} kayıtlı proje
+            </p>
           </div>
         </div>
 
@@ -178,10 +200,10 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
             <button
               type="button"
               onClick={onNewProject}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black transition-all bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white shadow-md shadow-indigo-600/20 cursor-pointer"
+              className={`min-h-10 flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer ${focusRing}`}
             >
-              <PlusCircle className="w-4 h-4" />
-              <span>+ Yeni Proje Başlat</span>
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>Yeni Proje Başlat</span>
             </button>
           )}
 
@@ -189,63 +211,73 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
             <button
               type="button"
               onClick={onOpenTransferModal}
-              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 cursor-pointer"
+              className={`min-h-10 flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold border transition-colors cursor-pointer ${focusRing} ${
+                isDark
+                  ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
+              }`}
             >
-              <FileUp className="w-4 h-4 text-indigo-600" />
+              <FileUp className="w-4 h-4 text-indigo-600" aria-hidden="true" />
               <span>İçe / Dışa Aktar</span>
             </button>
           )}
-
-
         </div>
       </div>
 
       {/* SEARCH, SEGMENT TABS & SORT CONTROLS */}
-      <div className={`p-4 rounded-2xl border ${cardBg} flex flex-col md:flex-row items-center justify-between gap-3`}>
-        {/* Segment Filter Pills */}
-        <div className="flex flex-wrap items-center gap-1.5 w-full md:w-auto">
-          {[
-            { id: 'all' as PortfolioFilter, label: `Tüm Projeler (${visibleHistory.length})` },
-            { id: 'construction' as PortfolioFilter, label: `Teklifi kabul edilenler (${portfolioStats.constructionCount})` },
-            { id: 'draft' as PortfolioFilter, label: `Kabul bekleyenler (${portfolioStats.draftCount})` },
-            { id: 'site-record' as PortfolioFilter, label: `Şantiye kaydı olanlar (${siteRecordCount})` },
-          ].map(tab => (
-            <button
-              key={tab.id}
-              type="button"
-              aria-pressed={filterSegment === tab.id}
-              onClick={() => setFilterSegment(tab.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                filterSegment === tab.id
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+      <div className={`p-4 rounded-2xl border ${cardBg} flex flex-col lg:flex-row lg:items-center justify-between gap-3`}>
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Proje durumu filtresi">
+          {filterSegments.map((tab) => {
+            const isActive = filterSegment === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => setFilterSegment(tab.id)}
+                className={`min-h-9 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${focusRing} ${
+                  isActive
+                    ? isDark
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-900 text-white'
+                    : isDark
+                    ? 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}{' '}
+                <span className={`font-mono tabular-nums ml-1 ${isActive ? 'text-slate-200' : 'text-slate-400'}`}>
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Search & Sort */}
-        <div className="flex items-center gap-2.5 w-full md:w-auto justify-between md:justify-end">
-          <div className="relative flex-1 md:w-64">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        <div className="flex items-center gap-2.5 w-full lg:w-auto justify-between lg:justify-end">
+          <div className="relative flex-1 lg:w-64">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label="Proje adı veya adres ara"
+              aria-label="Proje adı, adres veya tarih ara"
               placeholder="Proje adı veya adres ara..."
-              className="w-full pl-9 pr-8 py-1.5 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 placeholder:text-slate-400"
+              className={`w-full min-h-9 pl-9 pr-8 py-1.5 text-xs rounded-lg border focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 ${
+                isDark
+                  ? 'bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-500'
+                  : 'bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-400 focus:bg-white'
+              }`}
             />
             {searchQuery && (
               <button
                 type="button"
                 aria-label="Aramayı temizle"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded cursor-pointer"
+                className={`absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 rounded cursor-pointer ${focusRing}`}
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -253,10 +285,14 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
           <select
             aria-label="Projeleri sırala"
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as any)}
-            className="text-xs font-bold py-1.5 px-3 rounded-xl border border-slate-200 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shrink-0"
+            onChange={(e) => setSortBy(e.target.value as ArchiveSortKey)}
+            className={`min-h-9 text-xs font-semibold py-1.5 px-3 rounded-lg border focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 cursor-pointer shrink-0 ${
+              isDark
+                ? 'bg-slate-950 border-slate-700 text-slate-200'
+                : 'bg-white border-slate-300 text-slate-700'
+            }`}
           >
-            <option value="newest">En Yeni</option>
+            <option value="newest">En Yeni Güncelleme</option>
             <option value="oldest">En Eski</option>
             <option value="area">İnşaat Alanı</option>
             <option value="amount">Proje Tutarı</option>
@@ -266,37 +302,46 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
 
       {/* PROJECT CARDS GRID */}
       {visibleHistory.length === 0 ? (
-        <div className={`rounded-3xl border border-dashed p-12 text-center text-xs space-y-3 bg-white border-slate-300 text-slate-500`}>
-          <div className="w-12 h-12 rounded-2xl border flex items-center justify-center mx-auto bg-indigo-50 border-indigo-200 text-indigo-600">
-            <Building2 className="w-6 h-6" />
+        <div className={`rounded-2xl border border-dashed p-12 text-center text-xs space-y-3 ${cardBg}`}>
+          <div className={`w-12 h-12 rounded-xl border flex items-center justify-center mx-auto ${
+            isDark ? 'bg-indigo-950/60 border-indigo-800 text-indigo-400' : 'bg-indigo-50 border-indigo-200 text-indigo-600'
+          }`}>
+            <Building2 className="w-6 h-6" aria-hidden="true" />
           </div>
-          <p className="font-extrabold text-sm text-slate-800">
+          <p className={`font-bold text-sm ${textTitle}`}>
             Henüz portföyünüzde kayıtlı proje bulunmuyor.
           </p>
           <p className={`max-w-sm mx-auto leading-relaxed ${textMuted}`}>
-            "Yeni Proje Başlat" butonu ile ilk kentsel dönüşüm veya müteahhitlik işinizi oluşturabilir, maliyet ve teklif hesaplamalarını buradan takip edebilirsiniz.
+            Yeni Proje Başlat butonu ile ilk kentsel dönüşüm veya müteahhitlik işinizi oluşturabilir, maliyet ve teklif hesaplamalarını buradan takip edebilirsiniz.
           </p>
           {onNewProject && (
             <button
               type="button"
               onClick={onNewProject}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 shadow-sm transition cursor-pointer"
+              className={`min-h-10 inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 text-white rounded-lg text-xs font-semibold hover:bg-indigo-700 transition cursor-pointer ${focusRing}`}
             >
-              <PlusCircle className="w-4 h-4" />
+              <Plus className="w-4 h-4" aria-hidden="true" />
               <span>İlk Projenizi Oluşturun</span>
             </button>
           )}
         </div>
       ) : filteredHistory.length === 0 ? (
-        <div className={`rounded-3xl border border-dashed p-10 text-center text-xs space-y-3 bg-white border-slate-200 text-slate-500`}>
-          <Search className="w-8 h-8 text-slate-400 mx-auto" />
-          <p className="font-bold text-sm text-slate-800">
+        <div className={`rounded-2xl border border-dashed p-10 text-center text-xs space-y-3 ${cardBg}`}>
+          <Search className="w-7 h-7 text-slate-400 mx-auto" aria-hidden="true" />
+          <p className={`font-semibold text-sm ${textTitle}`}>
             Arama ve filtre kriterlerine uygun proje kaydı bulunamadı.
           </p>
           <button
             type="button"
-            onClick={() => { setSearchQuery(''); setFilterSegment('all'); }}
-            className="text-xs font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer underline"
+            onClick={() => {
+              setSearchQuery('');
+              setFilterSegment('all');
+            }}
+            className={`min-h-9 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${focusRing} ${
+              isDark
+                ? 'text-indigo-300 bg-indigo-950/60 hover:bg-indigo-900/60'
+                : 'text-indigo-700 bg-indigo-50 hover:bg-indigo-100'
+            }`}
           >
             Filtreleri Temizle
           </button>
@@ -304,110 +349,118 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredHistory.map(({ item, originalIndex, hasSiteRecord }) => {
-            const isAccepted = item.params?.isOfferAccepted;
-            const projName = item.params?.projectName || item.projectAddress || 'İsimsiz Proje';
+            const status = resolveProjectStatus(item);
+            const bucket = getProjectStatusBucket(status);
+            const statusMeta = getProjectStatusMeta(status, isDark);
+            const projName = item.params?.projectName?.trim() || item.projectAddress || 'İsimsiz Proje';
+            const totalArea = Number(item.results?.totalArea || 0);
+            const flatCount = getProjectFlatCount(item);
+            const grandTotal = Number(item.results?.grandTotal || 0);
 
             return (
-              <div
-                key={originalIndex}
-                className={`rounded-3xl border p-5 flex flex-col justify-between space-y-4 transition-all hover:shadow-md ${
-                  isAccepted
-                    ? 'bg-white border-emerald-300 ring-1 ring-emerald-500/10'
-                    : isGray
-                    ? 'bg-slate-100 border-slate-300'
-                    : 'bg-white border-slate-200'
+              <article
+                key={`${item.projectAddress}-${originalIndex}`}
+                className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 transition-colors ${
+                  bucket === 'active_site'
+                    ? isDark
+                      ? 'bg-slate-900 border-emerald-800/80'
+                      : 'bg-white border-emerald-300'
+                    : cardBg
                 }`}
               >
-                {/* Card Header & Status */}
+                {/* Card Header & Unboxed Status Metadata */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    {isAccepted ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
-                        Teklif Kabul Edildi
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
-                        <Clock className="w-3 h-3 text-amber-600" />
-                        Teklif Aşamasında
-                      </span>
-                    )}
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                      <span className={statusMeta.textClass}>{statusMeta.label}</span>
+                      {hasSiteRecord && (
+                        <>
+                          <span aria-hidden="true" className={textMuted}>·</span>
+                          <span className={`inline-flex items-center gap-1 font-medium ${isDark ? 'text-sky-400' : 'text-sky-700'}`}>
+                            <Activity className="w-3 h-3" aria-hidden="true" />
+                            Şantiye kaydı
+                          </span>
+                        </>
+                      )}
+                    </div>
 
-                    <span className={`text-[10px] font-mono ${textMuted}`}>
-                      {new Date(item.savedAt).toLocaleDateString('tr-TR')}
+                    <span className={`text-[11px] font-mono tabular-nums shrink-0 ${textMuted}`}>
+                      {formatProjectDate(item.updatedAt || item.savedAt)}
                     </span>
                   </div>
 
-                  {hasSiteRecord && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[10px] font-bold text-sky-800">
-                      <Activity className="w-3 h-3" aria-hidden="true" />
-                      Şantiye kaydı var
-                    </span>
-                  )}
-
                   <div>
-                    <h4 className={`text-sm font-extrabold line-clamp-1 leading-snug ${textTitle}`}>
+                    <h2 className={`text-sm font-bold line-clamp-1 leading-snug ${textTitle}`}>
                       {projName}
-                    </h4>
-                    <p className={`text-xs flex items-center gap-1 mt-0.5 line-clamp-1 ${textMuted}`}>
-                      <MapPin className="w-3 h-3 text-indigo-500 shrink-0" />
-                      <span>{item.projectAddress}</span>
+                    </h2>
+                    <p className={`text-xs flex items-center gap-1 mt-1 line-clamp-1 ${textMuted}`}>
+                      <MapPin className="w-3.5 h-3.5 text-indigo-500 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{item.projectAddress || 'Adres girilmedi'}</span>
                     </p>
                   </div>
                 </div>
 
-                {/* Specs Bento */}
-                <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                  <div className={`p-2.5 rounded-xl border ${subCardBg}`}>
-                    <span className={`block text-[9px] font-bold uppercase ${textMuted}`}>Alan</span>
-                    <span className={`font-mono font-black mt-0.5 block ${textTitle}`}>
-                      {item.results?.totalArea || 0} m²
+                {/* Single-Elevation Hairline Metrics Row */}
+                <div className={`grid grid-cols-3 divide-x border-y py-2.5 text-center ${borderHairline} ${divideHairline}`}>
+                  <div className="px-1.5">
+                    <span className={`block text-[10px] font-medium ${textMuted}`}>Alan</span>
+                    <span className={`font-mono tabular-nums font-bold text-xs mt-0.5 block ${textTitle}`}>
+                      {totalArea > 0 ? `${Math.round(totalArea).toLocaleString('tr-TR')} m²` : '—'}
                     </span>
                   </div>
-                  <div className={`p-2.5 rounded-xl border ${subCardBg}`}>
-                    <span className={`block text-[9px] font-bold uppercase ${textMuted}`}>Daire</span>
-                    <span className={`font-mono font-black mt-0.5 block ${textTitle}`}>
-                      {item.params?.flatCount || 0} Adet
+                  <div className="px-1.5">
+                    <span className={`block text-[10px] font-medium ${textMuted}`}>Bölüm</span>
+                    <span className={`font-mono tabular-nums font-bold text-xs mt-0.5 block ${textTitle}`}>
+                      {flatCount} adet
                     </span>
                   </div>
-                  <div className="p-2.5 rounded-xl border bg-indigo-50/80 border-indigo-200 text-indigo-900">
-                    <span className="block text-[9px] font-black uppercase text-indigo-700">Bütçe</span>
-                    <span className="font-mono font-black mt-0.5 block">
-                      {((item.results?.grandTotal || 0) / 1_000_000).toFixed(2)}M TL
+                  <div className="px-1.5">
+                    <span className={`block text-[10px] font-medium ${textMuted}`}>Bütçe</span>
+                    <span className={`font-mono tabular-nums font-bold text-xs mt-0.5 block ${isDark ? 'text-indigo-400' : 'text-indigo-700'}`}>
+                      {grandTotal > 0 ? formatShortBudget(grandTotal) : '—'}
                     </span>
                   </div>
                 </div>
 
                 {/* Direct Action Hub */}
-                <div className="space-y-2 pt-2 border-t border-slate-100">
-                  <div className="flex items-center gap-1.5">
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => onLoadItem(item)}
-                      className="flex-1 py-2 px-3 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer"
+                      className={`flex-1 min-h-9 py-2 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${focusRing}`}
                       title="Bu projeyi aktif çalışma ekranına yükler"
                     >
-                      <Download className="w-3.5 h-3.5" />
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Projeyi Aç</span>
                     </button>
 
                     <button
                       type="button"
+                      aria-label={`${projName} projesini sil`}
                       onClick={() => setPendingDeletion(item)}
-                      className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer border border-transparent hover:border-rose-200"
+                      className={`min-h-9 min-w-9 inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${focusRing} ${
+                        isDark
+                          ? 'text-slate-400 hover:text-rose-400 hover:bg-rose-950/60 border-slate-700 hover:border-rose-800'
+                          : 'text-slate-500 hover:text-rose-600 hover:bg-rose-50 border-slate-200 hover:border-rose-200'
+                      }`}
                       title="Projeyi Sil"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>
 
                   {/* Lifecycle jump buttons */}
                   {onNavigate && (
-                    <div className="grid grid-cols-3 gap-1">
+                    <div className="grid grid-cols-3 gap-1.5">
                       <button
                         type="button"
                         onClick={() => onNavigate('teklif', item)}
-                        className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 text-[10px] font-bold border border-slate-200 text-center transition cursor-pointer"
+                        className={`min-h-9 px-2 rounded-lg text-xs font-semibold border text-center transition-colors cursor-pointer ${focusRing} ${
+                          isDark
+                            ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                            : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                        }`}
                         title="Teklif Mektubunu Aç"
                       >
                         Teklif
@@ -416,7 +469,11 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                       <button
                         type="button"
                         onClick={() => onNavigate('sozlesme', item)}
-                        className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 text-[10px] font-bold border border-slate-200 text-center transition cursor-pointer"
+                        className={`min-h-9 px-2 rounded-lg text-xs font-semibold border text-center transition-colors cursor-pointer ${focusRing} ${
+                          isDark
+                            ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                            : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                        }`}
                         title="Yapım Sözleşmesini Aç"
                       >
                         Sözleşme
@@ -425,7 +482,11 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                       <button
                         type="button"
                         onClick={() => onNavigate('surec', item)}
-                        className="py-1 px-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[10px] font-bold border border-emerald-200 text-center transition cursor-pointer"
+                        className={`min-h-9 px-2 rounded-lg text-xs font-semibold border text-center transition-colors cursor-pointer ${focusRing} ${
+                          isDark
+                            ? 'bg-emerald-950/60 hover:bg-emerald-900/60 text-emerald-300 border-emerald-800'
+                            : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                        }`}
                         title="İnşaat Süreci ve Şantiyeyi Yönet"
                       >
                         Şantiye
@@ -433,74 +494,62 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                     </div>
                   )}
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
       )}
-      <details className="rounded-2xl border border-slate-200 bg-white p-4">
-        <summary className="cursor-pointer text-sm font-semibold text-slate-800">Arşiv toplamları</summary>
-        <div className="mt-3">
-          {/* PORTFOLIO AGGREGATE STATS (BENTO TILES) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className={`p-4 rounded-2xl border ${cardBg} space-y-1`}>
-          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-            🏢 Toplam Portföy Hacmi
-          </span>
-          <div className="text-2xl font-black font-mono text-slate-900 tracking-tight">
-            {portfolioStats.totalProjects} <span className="text-xs font-bold text-slate-500">Proje</span>
-          </div>
-          <div className="flex items-center gap-2 text-[11px] text-slate-500">
-            <span className="text-emerald-600 font-bold">{portfolioStats.constructionCount} Teklifi kabul edilen</span>
-            <span>&bull;</span>
-            <span className="text-amber-600 font-bold">{portfolioStats.draftCount} Teklif Fazı</span>
-          </div>
-        </div>
 
-        <div className={`p-4 rounded-2xl border ${cardBg} space-y-1`}>
-          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-            📐 Toplam İnşaat Sahası
-          </span>
-          <div className="text-2xl font-black font-mono text-slate-900 tracking-tight">
-            {portfolioStats.totalArea.toLocaleString('tr-TR')} <span className="text-xs font-bold text-slate-500">m²</span>
+      {/* ARCHIVE TOTALS SUMMARY (Single-elevation divided strip) */}
+      <details className={`rounded-2xl border p-4 sm:p-5 ${cardBg}`}>
+        <summary className={`cursor-pointer text-sm font-semibold select-none ${textTitle} ${focusRing} rounded`}>
+          Arşiv Toplamları
+        </summary>
+        <div className={`mt-4 pt-4 border-t grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x ${borderHairline} ${divideHairline}`}>
+          <div className="py-2 sm:py-0 sm:px-4 first:sm:pl-0 space-y-1">
+            <span className={`text-xs font-medium block ${textMuted}`}>Toplam Portföy</span>
+            <div className={`text-xl font-bold font-mono tabular-nums ${textTitle}`}>
+              {portfolioStats.totalProjects} <span className={`text-xs font-normal ${textMuted}`}>proje</span>
+            </div>
+            <p className={`text-xs ${textSecondary}`}>
+              {portfolioStats.activeAndAccepted} aktif · {portfolioStats.presentedCount} sunuldu · {portfolioStats.draftCount} taslak
+            </p>
           </div>
-          <p className="text-[11px] text-slate-400">
-            Kayıtlı projelerdeki toplam kaba ve ince imalat alanı
-          </p>
-        </div>
 
-        <div className={`p-4 rounded-2xl border ${cardBg} space-y-1`}>
-          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-            🚪 Bağımsız Bölüm Hacmi
-          </span>
-          <div className="text-2xl font-black font-mono text-slate-900 tracking-tight">
-            {portfolioStats.totalFlats} <span className="text-xs font-bold text-slate-500">Daire / Dükkan</span>
+          <div className="py-2 sm:py-0 sm:px-4 space-y-1">
+            <span className={`text-xs font-medium block ${textMuted}`}>Aktif İnşaat Alanı</span>
+            <div className={`text-xl font-bold font-mono tabular-nums ${textTitle}`}>
+              {Math.round(portfolioStats.totalPortfolioArea).toLocaleString('tr-TR')}{' '}
+              <span className={`text-xs font-normal ${textMuted}`}>m²</span>
+            </div>
+            <p className={`text-xs ${textMuted}`}>Arşiv ve reddedilenler hariç toplam alan</p>
           </div>
-          <p className="text-[11px] text-slate-400">
-            Hak sahipleri ve müteahhit payı toplam bağımsız bölümler
-          </p>
-        </div>
 
-        <div className={`p-4 rounded-2xl border ${cardBg} space-y-1`}>
-          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-            💰 Toplam Portföy Bedeli
-          </span>
-          <div className="text-2xl font-black font-mono text-indigo-600 tracking-tight">
-            {(portfolioStats.totalValue / 1_000_000).toFixed(1)} <span className="text-xs font-bold text-indigo-500">Milyon TL</span>
+          <div className="py-2 sm:py-0 sm:px-4 space-y-1">
+            <span className={`text-xs font-medium block ${textMuted}`}>Bağımsız Bölüm</span>
+            <div className={`text-xl font-bold font-mono tabular-nums ${textTitle}`}>
+              {portfolioStats.totalFlats} <span className={`text-xs font-normal ${textMuted}`}>daire / dükkan</span>
+            </div>
+            <p className={`text-xs ${textMuted}`}>Kayıtlı tüm projelerdeki toplam bölüm sayısı</p>
           </div>
-          <p className="text-[11px] text-slate-400">
-            Hesaplanan yaklaşık inşaat bütçesi toplamı
-          </p>
-        </div>
-      </div>
+
+          <div className="py-2 sm:py-0 sm:px-4 last:sm:pr-0 space-y-1">
+            <span className={`text-xs font-medium block ${textMuted}`}>Aktif Portföy Bedeli</span>
+            <div className={`text-xl font-bold font-mono tabular-nums ${isDark ? 'text-indigo-400' : 'text-indigo-700'}`}>
+              {formatShortBudget(portfolioStats.activePortfolioBudget)}
+            </div>
+            <p className={`text-xs ${textMuted}`}>Hesaplanan yaklaşık inşaat bütçesi toplamı</p>
+          </div>
         </div>
       </details>
+
       <ConfirmModal
         isOpen={pendingDeletion !== null}
         title="Proje silinsin mi?"
         message={`“${pendingDeletion?.params?.projectName || pendingDeletion?.projectAddress || 'İsimsiz Proje'}” projesi, şantiye kayıtları ve 3D önizlemesi silinecek.`}
         confirmLabel="Projeyi sil"
         isDestructive
+        theme={theme}
         onCancel={() => setPendingDeletion(null)}
         onConfirm={confirmDeletion}
       />

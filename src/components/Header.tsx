@@ -6,13 +6,11 @@ import { useFirebaseSync } from '../context/FirebaseSyncContext';
 
 interface HeaderProps {
   theme?: AppTheme;
-  showLogoOnDesktop?: boolean;
   onOpenPageSettings?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = React.memo(({
   theme = 'light',
-  showLogoOnDesktop = false,
   onOpenPageSettings,
 }) => {
   const isGray = theme === 'gray';
@@ -26,9 +24,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
         paddingLeft: 'env(safe-area-inset-left, 0px)',
         paddingRight: 'env(safe-area-inset-right, 0px)',
       }}
-      className={`${
-        showLogoOnDesktop ? 'block md:hidden xl:block' : 'block md:hidden'
-      } backdrop-blur-md border-b transition-colors duration-200 w-full max-w-full ${
+      className={`block md:hidden backdrop-blur-md border-b transition-colors duration-200 w-full max-w-full ${
         isDark
           ? 'bg-slate-900/95 border-slate-800 text-slate-100'
           : isGray

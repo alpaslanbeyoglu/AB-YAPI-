@@ -25,18 +25,20 @@ export const ContractTab: React.FC<ContractTabProps> = ({
   theme = 'light',
 }) => {
   const { profile } = useCompanyProfile();
-  const [copiedStatus, setCopiedStatus] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState<'idle' | 'copied' | 'error'>('idle');
   const [searchQuery, setSearchQuery] = useState('');
   const [showNotesEditor, setShowNotesEditor] = useState(false);
   const contractRef = useRef<HTMLDivElement>(null);
 
   const isGray = theme === 'gray';
+  const isDark = theme === 'dark';
 
   const showFirstAuth = profile.printOptions?.showFirstAuthorized !== false && !!profile.authorizedPerson;
   const showFirstAuthChamber = profile.printOptions?.showFirstAuthorizedChamber !== false && !!(profile.authorizedChamberNo || profile.authorizedChamber);
   const showSecondAuth = profile.printOptions?.showSecondAuthorized === true && !!profile.authorizedPerson2;
   const showSecondAuthChamber = profile.printOptions?.showSecondAuthorizedChamber !== false && !!(profile.authorizedChamberNo2 || profile.authorizedChamber2);
 
+  const stampSrc = profile.stampBase64 || profile.stampUrl || '';
   const proposalNumber = resolveContractProposalNumber(params, profile.companyName);
 
   const contractTitle =
@@ -60,12 +62,29 @@ export const ContractTab: React.FC<ContractTabProps> = ({
     printHtmlContent(html, `${safeName}_Resmi_Sozlesme_${params.projectAddress || 'Proje'}`);
   };
 
-  const handleCopyToClipboard = () => {
+  const handleCopyToClipboard = async () => {
     if (!contractRef.current) return;
     const textContent = contractRef.current.innerText;
-    navigator.clipboard.writeText(textContent);
-    setCopiedStatus(true);
-    setTimeout(() => setCopiedStatus(false), 2500);
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(textContent);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = textContent;
+        textarea.setAttribute('readonly', '');
+        textarea.className = 'fixed -left-[9999px] opacity-0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+        if (!copied) throw new Error('Clipboard unavailable');
+      }
+      setCopyFeedback('copied');
+      setTimeout(() => setCopyFeedback('idle'), 2500);
+    } catch {
+      setCopyFeedback('error');
+      setTimeout(() => setCopyFeedback('idle'), 3500);
+    }
   };
 
   // Helper to render text with search keyword highlight
@@ -88,15 +107,19 @@ export const ContractTab: React.FC<ContractTabProps> = ({
       {/* Top Action Bar */}
       <div
         className={`p-5 rounded-3xl border shadow-sm print:hidden space-y-4 ${
-          isGray ? 'bg-slate-100/90 border-slate-300' : 'bg-white border-slate-200'
+          isDark
+            ? 'bg-slate-900 border-slate-800 text-slate-100'
+            : isGray
+            ? 'bg-slate-100/90 border-slate-300'
+            : 'bg-white border-slate-200'
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h3 className={`font-semibold text-sm ${isGray ? 'text-slate-900' : 'text-slate-800'}`}>
+            <h3 className={`font-semibold text-sm ${isDark ? 'text-slate-100' : isGray ? 'text-slate-900' : 'text-slate-800'}`}>
               Resmi İnşaat Yapım Sözleşmesi
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
               TBK m. 478 ve 6306 sayılı kanun hükümlerine tam uyumlu 12 maddelik hukuki sözleşme metni ve Ek-1 tablosu
             </p>
           </div>
@@ -104,22 +127,43 @@ export const ContractTab: React.FC<ContractTabProps> = ({
             <button
               type="button"
               onClick={handleCopyToClipboard}
-              className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold shadow-sm border transition-all active:scale-95 cursor-pointer ${
-                copiedStatus
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold shadow-sm border transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                copyFeedback === 'copied'
                   ? 'bg-emerald-600 text-white border-emerald-600'
+                  : copyFeedback === 'error'
+                  ? 'bg-rose-600 text-white border-rose-600'
+                  : isDark
+                  ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
                   : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
               }`}
             >
-              {copiedStatus ? <CheckCircle2 className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-              <span>{copiedStatus ? 'Metin Kopyalandı!' : 'Metni Kopyala'}</span>
+              {copyFeedback === 'copied' ? (
+                <CheckCircle2 className="w-4 h-4" />
+              ) : copyFeedback === 'error' ? (
+                <AlertCircle className="w-4 h-4" />
+              ) : (
+                <Copy className="w-4 h-4" />
+              )}
+              <span>
+                {copyFeedback === 'copied'
+                  ? 'Metin Kopyalandı'
+                  : copyFeedback === 'error'
+                  ? 'Pano Erişimi Engellendi'
+                  : 'Metni Kopyala'}
+              </span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowNotesEditor(!showNotesEditor)}
-              className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold shadow-sm border transition-all active:scale-95 cursor-pointer ${
+              aria-expanded={showNotesEditor || !!params.customContractNotes}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold shadow-sm border transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                 showNotesEditor || params.customContractNotes
-                  ? 'bg-amber-50 text-amber-900 border-amber-300'
+                  ? isDark
+                    ? 'bg-amber-500/15 text-amber-200 border-amber-500/40'
+                    : 'bg-amber-50 text-amber-900 border-amber-300'
+                  : isDark
+                  ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
                   : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
               }`}
             >
@@ -138,28 +182,34 @@ export const ContractTab: React.FC<ContractTabProps> = ({
         </div>
 
         {/* In-Contract Search Bar */}
-        <div className="flex items-center gap-3 pt-2 border-t border-slate-200/80">
+        <div className={`flex items-center gap-3 pt-2 border-t ${isDark ? 'border-slate-800' : 'border-slate-200/80'}`}>
           <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Sözleşme metni içinde ara"
               placeholder="Sözleşme içerisinde ara (örn: gecikme, hakediş, garanti, iskân, ceza)..."
-              className="w-full text-xs pl-9 pr-8 py-2 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
+              className={`w-full text-xs pl-9 pr-9 py-2 rounded-xl border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                isDark
+                  ? 'border-slate-700 bg-slate-950 text-slate-100 placeholder:text-slate-500 focus:bg-slate-900'
+                  : 'border-slate-300 bg-slate-50 focus:bg-white text-slate-900'
+              }`}
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                aria-label="Aramayı temizle"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
           {searchQuery && (
-            <span className="text-[11px] text-slate-500 font-medium">
+            <span className={`text-[11px] font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
               Kelime Vurgulama Aktif
             </span>
           )}
@@ -167,30 +217,44 @@ export const ContractTab: React.FC<ContractTabProps> = ({
 
         {/* Custom Contract Notes Editor Box */}
         {(showNotesEditor || params.customContractNotes) && onUpdateParam && (
-          <div className="p-4 bg-amber-50/80 border border-amber-200 rounded-2xl space-y-2 mt-3 animate-fadeIn">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                <FileText className="w-4 h-4 text-amber-700" />
+          <div
+            className={`p-4 border rounded-2xl space-y-2 mt-3 animate-fade-in ${
+              isDark
+                ? 'bg-amber-500/10 border-amber-500/30 text-amber-100'
+                : 'bg-amber-50/80 border-amber-200'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <label
+                htmlFor="contract-custom-notes"
+                className={`text-xs font-bold flex items-center gap-1.5 ${isDark ? 'text-amber-200' : 'text-amber-900'}`}
+              >
+                <FileText className="w-4 h-4 text-amber-600" aria-hidden="true" />
                 <span>Sözleşmeye İlave Özel Maddeler ve Notlar (Madde 13):</span>
               </label>
               {params.customContractNotes && (
                 <button
                   type="button"
                   onClick={() => onUpdateParam('customContractNotes', '')}
-                  className="text-[11px] text-red-600 hover:underline"
+                  className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 rounded px-1"
                 >
                   Temizle
                 </button>
               )}
             </div>
             <textarea
+              id="contract-custom-notes"
               rows={3}
               value={params.customContractNotes || ''}
               onChange={(e) => onUpdateParam('customContractNotes', e.target.value)}
               placeholder="Örn: Kombi markası Vaillant olacaktır. Hafriyat aşamasında komşu binaya perde beton çekilecektir. Ortak alan seramikleri Kütahya Seramik 60x120 yapılacaktır..."
-              className="w-full text-xs p-3 rounded-xl border border-amber-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500 font-mono text-slate-800"
+              className={`w-full text-xs p-3 rounded-xl border font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                isDark
+                  ? 'border-amber-500/40 bg-slate-950 text-slate-100 placeholder:text-slate-500'
+                  : 'border-amber-300 bg-white text-slate-800'
+              }`}
             />
-            <p className="text-[10px] text-amber-700">
+            <p className={`text-[10px] ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
               Girilen bu metin otomatik olarak sözleşmenin son maddesi olarak ekran ve PDF çıktılarına eklenir.
             </p>
           </div>
@@ -210,11 +274,11 @@ export const ContractTab: React.FC<ContractTabProps> = ({
             <Logo size="lg" variant="full" theme={theme} />
           </div>
           <div className="text-center sm:text-right">
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 uppercase tracking-wide">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 uppercase tracking-wide text-balance">
               {highlightText(contractTitle)}
             </h2>
-            <p className="text-[11px] text-slate-500 mt-0.5 font-mono">
-              Tarih: {results.calculatedAt} | Teklif No: {highlightText(proposalNumber)} | Belge No: {profile.companyName}-{new Date().getFullYear()}/SÖZ-01
+            <p className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
+              Tarih: {results.calculatedAt} · Teklif No: {highlightText(proposalNumber)} · Belge No: {profile.companyName}-{new Date().getFullYear()}/SÖZ-01
             </p>
           </div>
         </div>
@@ -252,7 +316,7 @@ export const ContractTab: React.FC<ContractTabProps> = ({
                 </p>
               )}
               {profile.bankName && profile.iban && (
-                <p className="font-mono text-[11px] text-indigo-900">
+                <p className="font-mono tabular-nums text-[11px] text-indigo-900">
                   <strong>Resmî Banka Hesabı:</strong> {highlightText(profile.bankName)} - IBAN: {highlightText(profile.iban)}
                 </p>
               )}
@@ -272,7 +336,7 @@ export const ContractTab: React.FC<ContractTabProps> = ({
                 const unitDetail = results.unitBreakdown?.detailedLabel || `${results.flatResults.length} Bağımsız Bölüm`;
                 return (
                   <>
-                    {highlightText('İşbu sözleşmenin konusu; Tapuda')} <strong className="text-indigo-700">{highlightText(params.projectAddress)}</strong> {highlightText('adresinde kayıtlı bulunan taşınmaz üzerindeki mevcut yapının yıkılması, yerine yürürlükteki imar mevzuatına ve onaylı mimari/statik projesine uygun olarak; taban oturumu')} <strong className="text-slate-900 font-mono">{results.baseArea.toLocaleString('tr-TR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} m²</strong>, {highlightText('toplam brüt inşaat alanı')} <strong className="text-slate-900 font-mono">{results.totalArea.toLocaleString('tr-TR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} m²</strong> {highlightText('olan,')} <strong className="text-slate-900 font-mono">{floorStr} ({floorDetail})</strong> {highlightText(`(${unitDetail}; kat alanı kattaki bağımsız bölüm sayısına [katta ${params.flatsPerFloor || 2} daire] eşit bölünerek projelendirilen)`)} {highlightText('yeni depreme dayanıklı binanın Yüklenici tarafından anahtar teslim imal edilmesi ve taahhüt esaslarının düzenlenmesidir.')}
+                    {highlightText('İşbu sözleşmenin konusu; Tapuda')} <strong className="text-indigo-700">{highlightText(params.projectAddress)}</strong> {highlightText('adresinde kayıtlı bulunan taşınmaz üzerindeki mevcut yapının yıkılması, yerine yürürlükteki imar mevzuatına ve onaylı mimari/statik projesine uygun olarak; taban oturumu')} <strong className="text-slate-900 font-mono tabular-nums">{results.baseArea.toLocaleString('tr-TR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} m²</strong>, {highlightText('toplam brüt inşaat alanı')} <strong className="text-slate-900 font-mono tabular-nums">{results.totalArea.toLocaleString('tr-TR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} m²</strong> {highlightText('olan,')} <strong className="text-slate-900 font-mono tabular-nums">{floorStr} ({floorDetail})</strong> {highlightText(`(${unitDetail}; kat alanı kattaki bağımsız bölüm sayısına [katta ${params.flatsPerFloor || 2} daire] eşit bölünerek projelendirilen)`)} {highlightText('yeni depreme dayanıklı binanın Yüklenici tarafından anahtar teslim imal edilmesi ve taahhüt esaslarının düzenlenmesidir.')}
                   </>
                 );
               })()}
@@ -289,7 +353,7 @@ export const ContractTab: React.FC<ContractTabProps> = ({
               <div>
                 <h4 className="font-semibold text-slate-900 text-xs mb-1.5">{highlightText('MADDE 3: KAT KARŞILIĞI İMALAT MODELİ VE FİNANSMAN ESASLARI')}</h4>
                 <p className="text-slate-700">
-                  {highlightText('İşbu yapım Arsa Payı Karşılığı İnşaat Modeli ile gerçekleştirilmekte olup, birim imalat fiyatı')} <strong className="text-slate-900 font-mono">{results.grossCostPerSqM.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL/m²</strong>, {highlightText('toplam anahtar teslim yapım bedeli (KDV ve harçlar dahil)')} <strong className="text-emerald-700 font-mono">{results.grandTotal.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL</strong>{highlightText("'dir. Yüklenici, yapının projelendirilmesi, şantiye organizasyonu, yıkım, zemin iyileştirme, kaba ve ince imalat ile iskân alımına kadar olan tüm yapım giderlerini üstlenmiştir. Arsa Malikleri, bu yapım karşılığında Ek-1'de belirlenen")} <strong className="text-indigo-700 font-mono">{results.flatResults.filter(f => f.isContractorShare).length} adet</strong> {highlightText("bağımsız bölümün mülkiyetini Yüklenici'ye devretmeyi taahhüt eder. Maliklerin standart proje için nakit borçlanması veya ek yapım bedeli ödeme yükümlülüğü bulunmamaktadır.")}
+                  {highlightText('İşbu yapım Arsa Payı Karşılığı İnşaat Modeli ile gerçekleştirilmekte olup, birim imalat fiyatı')} <strong className="text-slate-900 font-mono tabular-nums">{results.grossCostPerSqM.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL/m²</strong>, {highlightText('toplam anahtar teslim yapım bedeli (KDV ve harçlar dahil)')} <strong className="text-emerald-700 font-mono tabular-nums">{results.grandTotal.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL</strong>{highlightText("'dir. Yüklenici, yapının projelendirilmesi, şantiye organizasyonu, yıkım, zemin iyileştirme, kaba ve ince imalat ile iskân alımına kadar olan tüm yapım giderlerini üstlenmiştir. Arsa Malikleri, bu yapım karşılığında Ek-1'de belirlenen")} <strong className="text-indigo-700 font-mono tabular-nums">{results.flatResults.filter(f => f.isContractorShare).length} adet</strong> {highlightText("bağımsız bölümün mülkiyetini Yüklenici'ye devretmeyi taahhüt eder. Maliklerin standart proje için nakit borçlanması veya ek yapım bedeli ödeme yükümlülüğü bulunmamaktadır.")}
                 </p>
               </div>
 
@@ -322,7 +386,7 @@ export const ContractTab: React.FC<ContractTabProps> = ({
               <div>
                 <h4 className="font-semibold text-slate-900 text-xs mb-1.5">{highlightText('MADDE 3: PROJE İMALAT BEDELİ VE ENFLASYON UYARLAMASI')}</h4>
                 <p className="text-slate-700">
-                  {highlightText('Projede yer alan bağımsız bölümlerin birim imalat fiyatı')} <strong className="text-slate-900 font-mono">{results.grossCostPerSqM.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL/m²</strong> {highlightText('olarak tespit edilmiştir. Toplam proje yapım bedeli')} <strong className="text-emerald-700 font-mono">{results.grandTotal.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL</strong>{highlightText("'dir. Maliklerin daire başı yapacağı ödemeler inşaatın fiziki ilerleme seviyesine (hakedişe) göre tahsil edilir. Vadesinde ödenmeyen tutarlara TÜİK Yİ-ÜFE oranında fark yansıtılır.")}
+                  {highlightText('Projede yer alan bağımsız bölümlerin birim imalat fiyatı')} <strong className="text-slate-900 font-mono tabular-nums">{results.grossCostPerSqM.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL/m²</strong> {highlightText('olarak tespit edilmiştir. Toplam proje yapım bedeli')} <strong className="text-emerald-700 font-mono tabular-nums">{results.grandTotal.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL</strong>{highlightText("'dir. Maliklerin daire başı yapacağı ödemeler inşaatın fiziki ilerleme seviyesine (hakedişe) göre tahsil edilir. Vadesinde ödenmeyen tutarlara TÜİK Yİ-ÜFE oranında fark yansıtılır.")}
                 </p>
               </div>
 
@@ -340,7 +404,7 @@ export const ContractTab: React.FC<ContractTabProps> = ({
                   <>
                     <h4 className="font-semibold text-slate-900 text-xs mb-1.5">{highlightText('MADDE 5: AYLIK EŞİT TAKSİTLİ ÖDEME PLANI VE VADE ESASLARI')}</h4>
                     <p className="text-slate-700">
-                      {highlightText('Müteahhite yapılacak ödemeler, kat maliklerinin peşinat ve kentsel dönüşüm destekleri mahsup edildikten sonra kalan net borç tutarları üzerinden toplam')} <strong className="text-indigo-700 font-mono">{params.installmentCount || 12} eşit aylık taksite</strong> {highlightText('bölünerek tahsil edilecektir:')}
+                      {highlightText('Müteahhite yapılacak ödemeler, kat maliklerinin peşinat ve kentsel dönüşüm destekleri mahsup edildikten sonra kalan net borç tutarları üzerinden toplam')} <strong className="text-indigo-700 font-mono tabular-nums">{params.installmentCount || 12} eşit aylık taksite</strong> {highlightText('bölünerek tahsil edilecektir:')}
                     </p>
                     <ul className="list-disc pl-5 mt-2 space-y-1.5 text-slate-700">
                       <li>
@@ -371,7 +435,7 @@ export const ContractTab: React.FC<ContractTabProps> = ({
                         <strong className="text-slate-900">3. İskân Ara Ödemesi (%15):</strong> {highlightText('İskân ruhsatının alınması ve teslim aşamasında.')}
                       </li>
                       <li>
-                        <strong className="text-slate-900">4. Aylık Taksitler (%60):</strong> {highlightText('Kalan bakiye toplam')} <strong className="text-indigo-700 font-mono">{params.installmentCount || 12} eşit aylık taksite</strong> {highlightText('bölünerek tahsil edilir.')}
+                        <strong className="text-slate-900">4. Aylık Taksitler (%60):</strong> {highlightText('Kalan bakiye toplam')} <strong className="text-indigo-700 font-mono tabular-nums">{params.installmentCount || 12} eşit aylık taksite</strong> {highlightText('bölünerek tahsil edilir.')}
                       </li>
                     </ul>
                   </>
@@ -424,7 +488,7 @@ export const ContractTab: React.FC<ContractTabProps> = ({
           <div>
             <h4 className="font-semibold text-slate-900 text-xs mb-1.5">{highlightText('MADDE 8: İNŞAAT TESLİM SÜRESİ VE GECİKME TAZMİNATI (CEZAİ ŞART)')}</h4>
             <p className="text-slate-700">
-              {highlightText('İnşaatın teslim süresi, belediye inşaat ruhsatının alındığı tarihten itibaren')} <strong className="text-slate-900 font-mono">{results.finalMonths} Ay</strong> {highlightText('olarak kararlaştırılmıştır. İnşaatın bu süre içerisinde teslim edilmemesi halinde Yüklenici, taahhüt edilen teslim tarihinden itibaren gecikilen her bir ay için bağımsız bölüm başına bölgedeki emsal rayiç kira bedeli tutarında gecikme tazminatını Arsa Sahiplerine ödemeyi kabul ve taahhüt eder.')}
+              {highlightText('İnşaatın teslim süresi, belediye inşaat ruhsatının alındığı tarihten itibaren')} <strong className="text-slate-900 font-mono tabular-nums">{results.finalMonths} Ay</strong> {highlightText('olarak kararlaştırılmıştır. İnşaatın bu süre içerisinde teslim edilmemesi halinde Yüklenici, taahhüt edilen teslim tarihinden itibaren gecikilen her bir ay için bağımsız bölüm başına bölgedeki emsal rayiç kira bedeli tutarında gecikme tazminatını Arsa Sahiplerine ödemeyi kabul ve taahhüt eder.')}
             </p>
           </div>
 
@@ -510,21 +574,21 @@ export const ContractTab: React.FC<ContractTabProps> = ({
                         ? `${f.landShareNumerator}/${params.totalLandShareDenominator}`
                         : `1/${results.flatResults.length}`;
 
-                    const floorText = f.floorNumber !== undefined 
+                    const floorText = f.floorNumber !== undefined
                       ? (f.floorNumber === 0 ? 'Zemin Kat' : f.floorNumber < 0 ? `${Math.abs(f.floorNumber)}. Bodrum Kat` : `${f.floorNumber}. Kat`)
                       : (f.flatType === 'shop' ? 'Zemin Kat' : f.flatType === 'basement_shop' || f.flatType === 'basement_flat' ? 'Bodrum Kat' : `${Math.ceil(f.id / (params.flatsPerFloor || 2))}. Kat`);
 
                     const unitTitle = f.flatType === 'basement_shop'
-                      ? `🏬 Bodrum İşyeri ${f.id}`
+                      ? `Bodrum İşyeri ${f.id}`
                       : f.flatType === 'basement_flat'
-                      ? `🏠 Bodrum Daire ${f.id}`
+                      ? `Bodrum Daire ${f.id}`
                       : f.flatType === 'shop'
-                      ? `🏪 Dükkan ${f.id}`
+                      ? `Dükkan ${f.id}`
                       : f.flatType === 'mansard'
-                      ? `🏚️ Daire ${f.id} (Mansart)`
-                      : `🏠 Daire ${f.id}`;
+                      ? `Daire ${f.id} (Mansart)`
+                      : `Daire ${f.id}`;
 
-                    const unitTypeBadge = f.flatType === 'basement_shop'
+                    const unitTypeLabel = f.flatType === 'basement_shop'
                       ? 'Bodrum İşyeri'
                       : f.flatType === 'basement_flat'
                       ? 'Bodrum Dairesi'
@@ -546,26 +610,24 @@ export const ContractTab: React.FC<ContractTabProps> = ({
                           <div className="text-[10px] text-slate-500 font-normal">{floorText}</div>
                         </td>
                         <td className="p-2.5 text-slate-900">{highlightText(resolvedOwner.ownerName)}</td>
-                        <td className="p-2.5 text-slate-500 font-mono">{highlightText(resolvedOwner.ownerTc)}</td>
-                        <td className="p-2.5 text-slate-600 font-medium">
-                          <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 border border-slate-200">
-                            {unitTypeBadge}
-                          </span>
+                        <td className="p-2.5 text-slate-500 font-mono tabular-nums">{highlightText(resolvedOwner.ownerTc)}</td>
+                        <td className="p-2.5 text-slate-600 font-medium text-[11px]">
+                          {unitTypeLabel}
                         </td>
-                        <td className="p-2.5 text-slate-700 font-mono text-center">{landShareStr}</td>
-                        <td className="p-2.5 text-slate-700 font-mono text-right">{f.area} m²</td>
-                        <td className="p-2.5 text-slate-700 font-mono text-right text-[11px]">
+                        <td className="p-2.5 text-slate-700 font-mono tabular-nums text-center">{landShareStr}</td>
+                        <td className="p-2.5 text-slate-700 font-mono tabular-nums text-right">{f.area} m²</td>
+                        <td className="p-2.5 text-slate-700 font-mono tabular-nums text-right text-[11px]">
                           {unitCost.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                         </td>
-                        <td className="p-2.5 text-slate-900 font-mono font-semibold text-right">
+                        <td className="p-2.5 text-slate-900 font-mono tabular-nums font-semibold text-right">
                           {f.grossPay.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                         </td>
-                        <td className="p-2.5 text-emerald-700 font-mono text-right">
+                        <td className="p-2.5 text-emerald-700 font-mono tabular-nums text-right">
                           {totalDeductions > 0 ? `-${totalDeductions.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL` : '0 TL'}
                         </td>
-                        <td className="p-2.5 font-bold font-mono text-right">
+                        <td className="p-2.5 font-bold font-mono tabular-nums text-right">
                           {f.isContractorShare ? (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            <span className="text-[11px] font-semibold text-emerald-700">
                               Müteahhit Uhdesinde
                             </span>
                           ) : params.projectModel === 'contractorShare' && f.netRemainingDebt === 0 ? (
@@ -595,7 +657,7 @@ export const ContractTab: React.FC<ContractTabProps> = ({
             <div className="text-center border-r border-dashed border-slate-300 pr-4">
               <p className="font-bold mb-10 text-slate-900">ARSA SAHİPLERİ / KAT MALİKLERİ</p>
               <div className="h-10 border-b border-slate-300 mx-8 mb-2"></div>
-              <p className="text-slate-400 text-[10px]">Tarih: {new Date().toLocaleDateString('tr-TR')}</p>
+              <p className="text-slate-400 text-[10px] tabular-nums">Tarih: {new Date().toLocaleDateString('tr-TR')}</p>
             </div>
 
             <div className="text-center pl-4 relative">
@@ -605,10 +667,11 @@ export const ContractTab: React.FC<ContractTabProps> = ({
               </p>
 
               <div className="flex items-center justify-center gap-4 min-h-[50px] relative my-1">
-                {profile.stampUrl && (
+                {stampSrc && (
                   <img
-                    src={profile.stampUrl}
-                    alt="Kaşe/İmza"
+                    src={stampSrc}
+                    alt="Yüklenici firma kaşe ve imzası"
+                    referrerPolicy="no-referrer"
                     className="max-h-12 object-contain absolute opacity-80 z-10 pointer-events-none"
                   />
                 )}
@@ -633,7 +696,7 @@ export const ContractTab: React.FC<ContractTabProps> = ({
               </div>
 
               <div className="h-6 border-b border-slate-300 mx-8 mb-2"></div>
-              <p className="text-slate-400 text-[10px]">Tarih: {new Date().toLocaleDateString('tr-TR')}</p>
+              <p className="text-slate-400 text-[10px] tabular-nums">Tarih: {new Date().toLocaleDateString('tr-TR')}</p>
             </div>
           </div>
         </div>
