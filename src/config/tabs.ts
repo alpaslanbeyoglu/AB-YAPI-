@@ -51,8 +51,8 @@ export const DEFAULT_TABS: TabConfig[] = [
   // CATEGORY 2: AKTİF PROJE HESAPLAMA VE İCRA STÜDYOSU (9 ADIMLI YENİ İŞ AKIŞI)
   { 
     id: 'kurulum', 
-    label: '1. Proje Çalışma Masası',
-    shortLabel: '1. Çalışma Masası',
+    label: 'Proje Çalışma Masası',
+    shortLabel: 'Proje Çalışma Masası',
     icon: Compass, 
     visible: false, 
     order: 3,
@@ -78,3 +78,26 @@ export const DEFAULT_TABS: TabConfig[] = [
   { id: 'sozlesme', label: 'Resmi Yapım Sözleşmesi', shortLabel: 'Sözleşme Metni', icon: ScrollText, visible: false, order: 10, category: 'project_studio' },
   { id: 'surec', label: 'İnşaat Aşamaları & Canlı Şantiye İcra', shortLabel: 'Şantiye & Süreç', icon: Activity, visible: false, order: 11, category: 'project_studio' },
 ];
+
+export const STANDALONE_TAB_TO_WORKBENCH_STAGE: Partial<Record<TabId, number>> = {
+  model: 4,
+  sartname: 5,
+  maliyet: 6,
+  raporlar: 6,
+  malikler: 7,
+  teklif: 8,
+  sozlesme: 8,
+  surec: 9,
+};
+
+export function isProjectStudioTab(tabId: TabId): boolean {
+  return tabId === 'kurulum' || STANDALONE_TAB_TO_WORKBENCH_STAGE[tabId] !== undefined;
+}
+
+export function resolveSidebarActiveStage(activeTab: TabId, requestedSetupStep?: number): number | null {
+  if (activeTab === 'kurulum') {
+    return requestedSetupStep ?? 1;
+  }
+  return STANDALONE_TAB_TO_WORKBENCH_STAGE[activeTab] ?? null;
+}
+

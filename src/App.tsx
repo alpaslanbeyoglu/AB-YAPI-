@@ -59,7 +59,14 @@ const CompletedProjectsTab = lazyWithRetry(() => import('./components/CompletedP
 const HistoryTab = lazyWithRetry(() => import('./components/HistoryTab').then(m => ({ default: m.HistoryTab })));
 const MenuSettingsModal = lazyWithRetry(() => import('./components/MenuSettingsModal').then(m => ({ default: m.MenuSettingsModal })));
 
-import { DEFAULT_TABS, TabConfig, TabId, TAB_CATEGORIES } from './config/tabs';
+import {
+  DEFAULT_TABS,
+  TabConfig,
+  TabId,
+  TAB_CATEGORIES,
+  isProjectStudioTab,
+  resolveSidebarActiveStage,
+} from './config/tabs';
 
 
 import { DEFAULT_PARAMS, calculateProject, synchronizeFlats, calculateFlatCount, calculateCantileverDetails, getInitialProjectParams } from './utils/calculatorEngine';
@@ -1351,16 +1358,21 @@ const handleQuickSave = () => {
     deleteArchivedProjects([targetProject]);
   };
 
-  // Group tabs by category
+  // Group tabs by category (omit empty categories so no ghost headers appear)
   const workbenchVisible = tabsConfig.some(tab => tab.id === 'kurulum' && tab.visible);
+  const isStudioContextActive = isProjectStudioTab(activeTab);
+  const activeSidebarStage = resolveSidebarActiveStage(activeTab, requestedSetupStep);
+  const effectiveWorkbenchVisible = workbenchVisible || isStudioContextActive;
   const categorizedTabs = TAB_CATEGORIES.map(cat => ({
     ...cat,
-    tabs: tabsConfig.filter(tab =>
-      tab.category === cat.id && tab.visible &&
-      (cat.id !== 'project_studio' ||
-        (activeTab !== 'profile' && (!workbenchVisible || tab.id === 'kurulum')))
-    ).sort((a, b) => a.order - b.order)
-  }));
+    tabs: tabsConfig.filter(tab => {
+      if (tab.category !== cat.id) return false;
+      if (cat.id !== 'project_studio') return tab.visible;
+      if (activeTab === 'profile') return false;
+      if (effectiveWorkbenchVisible) return tab.id === 'kurulum';
+      return tab.visible;
+    }).sort((a, b) => a.order - b.order)
+  })).filter(cat => cat.tabs.length > 0);
 
   const handleRootErrorReset = () => {
     setIsProjectTransferOpen(false);
@@ -1459,12 +1471,20 @@ const handleQuickSave = () => {
                 <div className="space-y-1">
                   {cat.tabs.map((tab) => {
                     const Icon = tab.icon;
-                    const isActive = activeTab === tab.id;
+                    const isActive =
+                      activeTab === tab.id ||
+                      (tab.id === 'kurulum' && isStudioContextActive);
                     return (
                       <React.Fragment key={tab.id}>
                         <button
                           type="button"
-                          onClick={() => setActiveTab(tab.id)}
+                          onClick={() => {
+                            if (tab.id === 'kurulum' && activeTab !== 'kurulum') {
+                              navigateToWorkbenchStage(activeSidebarStage ?? requestedSetupStep ?? 1);
+                            } else {
+                              setActiveTab(tab.id);
+                            }
+                          }}
                           title={tab.label}
                           className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap overflow-hidden group cursor-pointer relative ${
                             isActive
@@ -1498,10 +1518,11 @@ const handleQuickSave = () => {
                         {sidebarOpen && isActive && tab.subTabs && (
                           <div className="ml-7 mt-1.5 mb-2 space-y-1 border-l-2 border-indigo-100 pl-2.5 animate-fade-in-up">
                             {tab.subTabs.map((sub) => {
-                              const isSubActive = requestedSetupStep === sub.step;
+                              const isSubActive = activeSidebarStage === sub.step;
                               return (
                                 <button
                                   key={sub.id}
+                                  type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     if (sub.step) navigateToWorkbenchStage(sub.step);
@@ -1581,13 +1602,22 @@ const handleQuickSave = () => {
                 onChange={(event) => setActiveTab(event.currentTarget.value as TabId)}
                 className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800"
               >
-                {TAB_CATEGORIES.map(category => (
-                  <optgroup key={category.id} label={category.label}>
-                    {tabsConfig.filter(tab => tab.category === category.id && (tab.id === activeTab || (tab.visible && (category.id === 'contractor_core' || tab.id === 'kurulum')))).map(tab => (
-                      <option key={tab.id} value={tab.id}>{tab.id === 'kurulum' ? 'Proje Çalışma Masası' : tab.shortLabel}</option>
-                    ))}
-                  </optgroup>
-                ))}
+                {TAB_CATEGORIES.map(category => {
+                  const categoryTabs = tabsConfig.filter(tab =>
+                    tab.category === category.id && (
+                      tab.id === activeTab ||
+                      (tab.visible && (category.id === 'contractor_core' || tab.id === 'kurulum'))
+                    )
+                  );
+                  if (categoryTabs.length === 0) return null;
+                  return (
+                    <optgroup key={category.id} label={category.label}>
+                      {categoryTabs.map(tab => (
+                        <option key={tab.id} value={tab.id}>{tab.shortLabel}</option>
+                      ))}
+                    </optgroup>
+                  );
+                })}
               </select>
               <button type="button" aria-label="Menü ayarları" onClick={() => setIsMenuSettingsOpen(true)}
                 className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-slate-300 text-slate-700">

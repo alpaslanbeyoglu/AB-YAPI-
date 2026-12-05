@@ -73,13 +73,13 @@ export const Header: React.FC<HeaderProps> = React.memo(({
       <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-7 min-h-[60px] py-2 @[1000px]:py-0 @[1000px]:h-16 flex flex-wrap @[1000px]:flex-nowrap items-center justify-between gap-x-3 @[1160px]:gap-x-5 gap-y-2">
         {/* 1. SOL BÖLÜM: Marka / Logo + Proje Durumu & Seçici */}
         <div className="flex items-center gap-2.5 @[1160px]:gap-3.5 min-w-0 shrink-0">
-          {/* Logo ve AB-YAPI Marka Alanı (Masaüstünde sol menü açıkken tekrar etmez; mobil veya sol menü gizliyken tek logo gösterilir) */}
-          <div className={`shrink-0 items-center ${showLogoOnDesktop ? 'flex' : 'flex md:hidden'}`}>
+          {/* Logo ve AB-YAPI Marka Alanı (Masaüstünde sol menü açıkken tekrar etmez; mobil veya xl+ akış diyagramı sol menüyü gizlediğinde tek logo gösterilir) */}
+          <div className={`shrink-0 items-center ${showLogoOnDesktop ? 'flex md:hidden xl:flex' : 'flex md:hidden'}`}>
             <Logo size="sm" variant="compact" theme={theme} />
           </div>
 
           {showLogoOnDesktop && (
-            <div className="hidden lg:block h-7 w-px bg-slate-200/90 shrink-0" />
+            <div className="hidden xl:block h-7 w-px bg-slate-200/90 shrink-0" />
           )}
 
           {/* Aktif Proje & Teklif Durumu (Diğer butonlardan görsel olarak ayrı alan) */}
