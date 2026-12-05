@@ -120,3 +120,187 @@ table tr,
 .animate-fade-in {
   animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+/* Global Dark Theme (Koyu) — screen-only so print/PDF exports remain paper-white */
+@media screen {
+  html.theme-dark {
+    color-scheme: dark;
+    background-color: #020617;
+    color: #f1f5f9;
+  }
+
+  html.theme-dark body {
+    background-color: #020617;
+    color: #f1f5f9;
+  }
+
+  /* Primary light surfaces -> dark slate surfaces */
+  html.theme-dark .bg-white,
+  html.theme-dark .bg-white\/95,
+  html.theme-dark .bg-white\/90,
+  html.theme-dark .bg-white\/85,
+  html.theme-dark .bg-white\/80 {
+    background-color: #0f172a !important;
+  }
+
+  html.theme-dark .bg-\[\#fafafa\],
+  html.theme-dark .bg-slate-50,
+  html.theme-dark .bg-slate-50\/95,
+  html.theme-dark .bg-slate-50\/80,
+  html.theme-dark .bg-slate-50\/60,
+  html.theme-dark .bg-slate-50\/50,
+  html.theme-dark .bg-gray-50 {
+    background-color: #162033 !important;
+  }
+
+  html.theme-dark .bg-slate-100,
+  html.theme-dark .bg-slate-100\/95,
+  html.theme-dark .bg-slate-100\/90,
+  html.theme-dark .bg-slate-100\/80,
+  html.theme-dark .bg-gray-100 {
+    background-color: #1e293b !important;
+  }
+
+  html.theme-dark .bg-slate-200,
+  html.theme-dark .bg-slate-200\/80,
+  html.theme-dark .bg-slate-200\/70 {
+    background-color: #273449 !important;
+  }
+
+  /* Subtle tinted status surfaces in dark mode */
+  html.theme-dark .bg-indigo-50,
+  html.theme-dark .bg-indigo-50\/80,
+  html.theme-dark .bg-indigo-50\/70,
+  html.theme-dark .bg-indigo-50\/60,
+  html.theme-dark .bg-indigo-50\/50 {
+    background-color: rgba(79, 70, 229, 0.2) !important;
+  }
+
+  html.theme-dark .bg-emerald-50,
+  html.theme-dark .bg-emerald-50\/80,
+  html.theme-dark .bg-emerald-100\/90 {
+    background-color: rgba(16, 185, 129, 0.16) !important;
+  }
+
+  html.theme-dark .bg-amber-50,
+  html.theme-dark .bg-amber-50\/80 {
+    background-color: rgba(245, 158, 11, 0.16) !important;
+  }
+
+  html.theme-dark .bg-rose-50,
+  html.theme-dark .bg-red-50 {
+    background-color: rgba(244, 63, 94, 0.16) !important;
+  }
+
+  html.theme-dark .bg-blue-50,
+  html.theme-dark .bg-sky-50 {
+    background-color: rgba(59, 130, 246, 0.16) !important;
+  }
+
+  /* Borders */
+  html.theme-dark .border-slate-100,
+  html.theme-dark .border-slate-200,
+  html.theme-dark .border-slate-200\/90,
+  html.theme-dark .border-slate-200\/80,
+  html.theme-dark .border-slate-200\/70,
+  html.theme-dark .border-slate-200\/60,
+  html.theme-dark .border-gray-100,
+  html.theme-dark .border-gray-200 {
+    border-color: #1e293b !important;
+  }
+
+  html.theme-dark .border-slate-300,
+  html.theme-dark .border-gray-300 {
+    border-color: #334155 !important;
+  }
+
+  html.theme-dark .border-indigo-100,
+  html.theme-dark .border-indigo-200,
+  html.theme-dark .border-indigo-200\/90 {
+    border-color: rgba(99, 102, 241, 0.35) !important;
+  }
+
+  /* Neutral dark text -> light readable text */
+  html.theme-dark .text-slate-950,
+  html.theme-dark .text-slate-900,
+  html.theme-dark .text-gray-900,
+  html.theme-dark .text-zinc-900 {
+    color: #f1f5f9 !important;
+  }
+
+  html.theme-dark .text-slate-800,
+  html.theme-dark .text-gray-800 {
+    color: #e2e8f0 !important;
+  }
+
+  html.theme-dark .text-slate-700,
+  html.theme-dark .text-gray-700 {
+    color: #cbd5e1 !important;
+  }
+
+  html.theme-dark .text-slate-600,
+  html.theme-dark .text-gray-600 {
+    color: #94a3b8 !important;
+  }
+
+  html.theme-dark .text-slate-500,
+  html.theme-dark .text-gray-500 {
+    color: #94a3b8 !important;
+  }
+
+  html.theme-dark .text-indigo-900,
+  html.theme-dark .text-indigo-800,
+  html.theme-dark .text-indigo-700 {
+    color: #a5b4fc !important;
+  }
+
+  html.theme-dark .text-emerald-900,
+  html.theme-dark .text-emerald-800,
+  html.theme-dark .text-emerald-700 {
+    color: #6ee7b7 !important;
+  }
+
+  html.theme-dark .text-amber-900,
+  html.theme-dark .text-amber-800,
+  html.theme-dark .text-amber-700 {
+    color: #fcd34d !important;
+  }
+
+  html.theme-dark .text-rose-800,
+  html.theme-dark .text-rose-700,
+  html.theme-dark .text-red-900,
+  html.theme-dark .text-red-700 {
+    color: #fda4af !important;
+  }
+
+  /* Hover states on light utility buttons/rows */
+  html.theme-dark .hover\:bg-slate-50:hover,
+  html.theme-dark .hover\:bg-slate-100:hover,
+  html.theme-dark .hover\:bg-slate-100\/90:hover,
+  html.theme-dark .hover\:bg-slate-100\/80:hover,
+  html.theme-dark .hover\:bg-slate-200:hover,
+  html.theme-dark .hover\:bg-slate-200\/80:hover,
+  html.theme-dark .hover\:bg-gray-50:hover,
+  html.theme-dark .hover\:bg-gray-100:hover {
+    background-color: #1e293b !important;
+  }
+
+  html.theme-dark .hover\:text-slate-900:hover,
+  html.theme-dark .hover\:text-slate-800:hover {
+    color: #f8fafc !important;
+  }
+
+  /* Form controls */
+  html.theme-dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  html.theme-dark select,
+  html.theme-dark textarea {
+    background-color: #0f172a;
+    color: #f1f5f9;
+    border-color: #334155;
+  }
+
+  html.theme-dark option {
+    background-color: #0f172a;
+    color: #f1f5f9;
+  }
+}

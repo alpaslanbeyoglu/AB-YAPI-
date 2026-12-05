@@ -74,17 +74,24 @@ import { DEFAULT_BUILDING_PARAMS, getInitialBuildingModelParams } from './utils/
 import { calculateFootprint } from './utils/footprintUtils';
 import { mergeProjectLists, shouldApplyCloudActiveState } from './utils/syncKeys';
 import {
+  ARCHIVE_RETAIN_PURGE_ID,
   getArchiveDeletionKeys,
   getCurrentArchiveProjects,
+  getProjectDeletionKeys,
   isArchiveProjectDeleted,
   isLegacyAutomaticArchiveEntry,
+  isProjectDeletedByMarkers,
+  isRetainedArchiveProject,
+  mergeCompletedPurges,
+  mergeDeletionMarkers,
+  partitionProjectsForRetainPurge,
   removeMatchingArchiveProjects,
+  sanitizeCompletedPurges,
+  sanitizeDeletionMarkers,
 } from './utils/projectArchive';
 import {
   applyCalculatorParamsUpdate,
   applyBuildingModelUpdateToProjectParams,
-  buildProposalStatusChangePatch,
-  resolveEffectiveProposalStatus,
   sanitizeContractorFlatIds,
   syncFlatsContractorShareFlags,
   syncProjectParamsToBuildingModel,
@@ -101,7 +108,214 @@ import { useCompanyProfile } from './context/CompanyProfileContext';
 import { projectBasePrices } from './utils/companyPrices';
 import { latestExchange } from './hooks/useMarketData';
 
+const ARCHIVE_DELETED_STORAGE_KEY = 'ab_yapi_archive_deleted';
+const COMPLETED_PURGES_STORAGE_KEY = 'ab_yapi_completed_archive_purges';
+const PROGRESS_ALIAS_STORAGE_KEY = 'ab_yapi_progress_key_aliases_v1';
+const PROGRESS_STORAGE_SUFFIXES = [
+  'stages',
+  'logs',
+  'subcontractors',
+  'notif_history',
+  'contract_date',
+  'target_date',
+  'offer_accepted',
+] as const;
+
+let hasCheckedLocalRetainPurge = false;
+
+function readLocalDeletionMarkers(): Record<string, string> {
+  try {
+    const stored = localStorage.getItem(ARCHIVE_DELETED_STORAGE_KEY);
+    const parsed = stored ? JSON.parse(stored) : {};
+    return sanitizeDeletionMarkers(parsed);
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalDeletionMarkers(markers: Record<string, string>): boolean {
+  try {
+    localStorage.setItem(
+      ARCHIVE_DELETED_STORAGE_KEY,
+      JSON.stringify(sanitizeDeletionMarkers(markers))
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readLocalCompletedPurges(): string[] {
+  try {
+    const stored = localStorage.getItem(COMPLETED_PURGES_STORAGE_KEY);
+    const parsed = stored ? JSON.parse(stored) : [];
+    return sanitizeCompletedPurges(parsed);
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalCompletedPurges(purges: string[]): void {
+  try {
+    localStorage.setItem(
+      COMPLETED_PURGES_STORAGE_KEY,
+      JSON.stringify(sanitizeCompletedPurges(purges))
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function getProjectProgressCandidateKeys(project: SavedProjectData): string[] {
+  return resolveProjectProgressKeys({
+    projectAddress: project.projectAddress,
+    projectName: project.params?.projectName,
+    proposalNumber: project.params?.offerMeta?.proposalNumber,
+    registerAliases: false,
+  }).candidateKeys;
+}
+
+function cleanupLocalProgressForPurgedProjects(
+  purgedProjects: SavedProjectData[],
+  retainedProjects: SavedProjectData[]
+): boolean {
+  const retainedKeys = new Set(retainedProjects.flatMap(getProjectProgressCandidateKeys));
+  const purgedKeys = new Set<string>();
+  let hadError = false;
+
+  for (const project of purgedProjects) {
+    for (const key of getProjectProgressCandidateKeys(project)) {
+      if (!key || retainedKeys.has(key)) continue;
+      purgedKeys.add(key);
+      for (const suffix of PROGRESS_STORAGE_SUFFIXES) {
+        try {
+          localStorage.removeItem(`ab_yapi_progress_${key}_${suffix}`);
+        } catch {
+          hadError = true;
+        }
+      }
+      try {
+        localStorage.removeItem(`ab_yapi_offer_3d_${key}`);
+        localStorage.removeItem(`ab_yapi_offer_3d_preview_${key}`);
+      } catch {
+        hadError = true;
+      }
+    }
+  }
+
+  if (purgedKeys.size > 0) {
+    try {
+      const rawAliases = localStorage.getItem(PROGRESS_ALIAS_STORAGE_KEY);
+      if (rawAliases) {
+        const parsed = JSON.parse(rawAliases);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const nextAliases: Record<string, string[]> = {};
+          for (const [token, list] of Object.entries(parsed as Record<string, unknown>)) {
+            if (purgedKeys.has(token) && !retainedKeys.has(token)) continue;
+            if (!Array.isArray(list)) continue;
+            const filtered = list.filter(
+              (entry): entry is string =>
+                typeof entry === 'string' && (!purgedKeys.has(entry) || retainedKeys.has(entry))
+            );
+            if (filtered.length > 0) {
+              nextAliases[token] = filtered;
+            }
+          }
+          localStorage.setItem(PROGRESS_ALIAS_STORAGE_KEY, JSON.stringify(nextAliases));
+        }
+      }
+    } catch {
+      hadError = true;
+    }
+  }
+
+  return hadError;
+}
+
+function runOneTimeLocalRetainPurge(): void {
+  try {
+    const completed = readLocalCompletedPurges();
+    if (completed.includes(ARCHIVE_RETAIN_PURGE_ID)) {
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const markers = readLocalDeletionMarkers();
+    let keptProjects: SavedProjectData[] = [];
+    let purgedProjects: SavedProjectData[] = [];
+
+    const rawHistory = localStorage.getItem('ab_yapi_history');
+    if (rawHistory) {
+      const parsed = JSON.parse(rawHistory);
+      if (Array.isArray(parsed)) {
+        const partition = partitionProjectsForRetainPurge(parsed);
+        keptProjects = partition.kept;
+        purgedProjects = partition.purged;
+
+        for (const project of purgedProjects) {
+          for (const key of getProjectDeletionKeys(project)) {
+            markers[key] = nowIso;
+          }
+        }
+        localStorage.setItem('ab_yapi_history', JSON.stringify(keptProjects));
+        cleanupLocalProgressForPurgedProjects(purgedProjects, keptProjects);
+      }
+    }
+
+    const rawLastParams = localStorage.getItem('ab_yapi_last_params');
+    if (rawLastParams) {
+      try {
+        const parsedParams = JSON.parse(rawLastParams);
+        const rawAddr = typeof parsedParams?.projectAddress === 'string' ? parsedParams.projectAddress.trim() : '';
+        const isBlankOrDefault = !rawAddr || rawAddr === 'Yeni Kentsel Dönüşüm Projesi';
+        if (
+          !isBlankOrDefault &&
+          !isRetainedArchiveProject({ projectAddress: rawAddr, params: parsedParams })
+        ) {
+          for (const key of getProjectDeletionKeys({ projectAddress: rawAddr, params: parsedParams })) {
+            markers[key] = nowIso;
+          }
+          const visibleKept = getCurrentArchiveProjects(keptProjects);
+          const preferredKept =
+            visibleKept.find((project) =>
+              String(project.params?.projectName || project.projectAddress || '')
+                .toLocaleLowerCase('tr-TR')
+                .includes('gürani')
+            ) || visibleKept[0];
+
+          if (preferredKept?.params) {
+            localStorage.setItem('ab_yapi_last_params', JSON.stringify(preferredKept.params));
+            if (preferredKept.buildingModelParams) {
+              localStorage.setItem(
+                'ab_yapi_building_model',
+                JSON.stringify(preferredKept.buildingModelParams)
+              );
+            } else {
+              localStorage.removeItem('ab_yapi_building_model');
+            }
+          } else {
+            localStorage.removeItem('ab_yapi_last_params');
+            localStorage.removeItem('ab_yapi_building_model');
+          }
+        }
+      } catch {
+        // Ignore malformed last params
+      }
+    }
+
+    writeLocalDeletionMarkers(markers);
+    writeLocalCompletedPurges([...completed, ARCHIVE_RETAIN_PURGE_ID]);
+  } catch (err) {
+    console.warn('Yerel arşiv temizliği sırasında hata:', err);
+  }
+}
+
 export default function App() {
+  if (!hasCheckedLocalRetainPurge) {
+    hasCheckedLocalRetainPurge = true;
+    runOneTimeLocalRetainPurge();
+  }
+
   const { profile } = useCompanyProfile();
   const newPriceDefaults = () => projectBasePrices(profile, latestExchange());
   const { 
@@ -110,6 +324,7 @@ export default function App() {
     saveProjectToCloud, 
     loadProjectsFromCloud, 
     deleteProjectFromCloud,
+    purgeCloudProjectsExcept,
     saveActiveStateToCloud,
     loadActiveStateFromCloud,
     isAuthInitialized
@@ -118,33 +333,46 @@ export default function App() {
   const [theme, setTheme] = useState<AppTheme>(() => {
     try {
       const saved = localStorage.getItem('ab_yapi_theme');
-      if (saved === 'gray' || saved === 'light') return saved as AppTheme;
+      if (saved === 'gray' || saved === 'light' || saved === 'dark') {
+        return saved as AppTheme;
+      }
     } catch (e) {}
     return 'light';
   });
 
   useEffect(() => {
-    // Remove dark mode class completely - only light and gray
-    document.documentElement.classList.remove('dark');
-    if (theme === 'gray') {
+    document.documentElement.classList.remove('dark', 'theme-dark', 'theme-gray', 'theme-light');
+    if (theme === 'dark') {
+      document.documentElement.classList.add('dark', 'theme-dark');
+      document.documentElement.style.colorScheme = 'dark';
+    } else if (theme === 'gray') {
       document.documentElement.classList.add('theme-gray');
-      document.documentElement.classList.remove('theme-light');
+      document.documentElement.style.colorScheme = 'light';
     } else {
       document.documentElement.classList.add('theme-light');
-      document.documentElement.classList.remove('theme-gray');
+      document.documentElement.style.colorScheme = 'light';
     }
   }, [theme]);
 
-  const toggleTheme = () => {
-    const next: AppTheme = theme === 'light' ? 'gray' : 'light';
+  const handleSelectTheme = useCallback((next: AppTheme) => {
     setTheme(next);
     try {
       localStorage.setItem('ab_yapi_theme', next);
     } catch (e) {}
-  };
+  }, []);
 
-  const isLight = theme === 'light';
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next: AppTheme = prev === 'light' ? 'gray' : prev === 'gray' ? 'dark' : 'light';
+      try {
+        localStorage.setItem('ab_yapi_theme', next);
+      } catch (e) {}
+      return next;
+    });
+  }, []);
+
   const isGray = theme === 'gray';
+  const isDark = theme === 'dark';
 
   const [tabsConfig, setTabsConfig] = useState<TabConfig[]>(() => {
     try {
@@ -311,6 +539,8 @@ export default function App() {
         {
           activeTab,
           tabsConfig: serialized,
+          deletedProjects: readLocalDeletionMarkers(),
+          completedPurges: readLocalCompletedPurges(),
         },
         nowIso
       ).catch((err) => {
@@ -594,25 +824,39 @@ export default function App() {
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  const archiveDeletedKey = 'ab_yapi_archive_deleted';
+  const archiveDeletedKey = ARCHIVE_DELETED_STORAGE_KEY;
   const transientDeletedArchiveAddressesRef = useRef(new Set<string>());
-  const readArchiveDeletionMarkers = (): Record<string, string> => {
-    try {
-      const stored = localStorage.getItem(archiveDeletedKey);
-      const parsed = stored ? JSON.parse(stored) : {};
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
-    } catch { return {}; }
-  };
+  const readArchiveDeletionMarkers = (): Record<string, string> => readLocalDeletionMarkers();
   const isAddressDeleted = (address?: string | null) =>
     isArchiveProjectDeleted(address, readArchiveDeletionMarkers(), transientDeletedArchiveAddressesRef.current);
   const clearArchiveDeletionMarker = (address: string) => {
     const markers = readArchiveDeletionMarkers();
+    let changed = false;
     for (const key of getArchiveDeletionKeys(address)) {
-      delete markers[key];
+      if (key in markers) {
+        delete markers[key];
+        changed = true;
+      }
       transientDeletedArchiveAddressesRef.current.delete(key);
     }
-    try { localStorage.setItem(archiveDeletedKey, JSON.stringify(markers)); } catch (e) {}
+    writeLocalDeletionMarkers(markers);
+    return { markers, changed };
   };
+  const buildActiveUiState = (overrides?: {
+    activeTab?: TabId;
+    tabsConfig?: ReturnType<typeof serializeTabsConfig>;
+    deletedProjects?: Record<string, string>;
+    completedPurges?: string[];
+  }) => ({
+    activeTab: overrides?.activeTab ?? activeTab,
+    tabsConfig: overrides?.tabsConfig ?? serializeTabsConfig(tabsConfig),
+    deletedProjects: sanitizeDeletionMarkers(
+      overrides?.deletedProjects ?? readArchiveDeletionMarkers()
+    ),
+    completedPurges: sanitizeCompletedPurges(
+      overrides?.completedPurges ?? readLocalCompletedPurges()
+    ),
+  });
 
   const [historyList, setHistoryList] = useState<SavedProjectData[]>(() => {
     try {
@@ -621,7 +865,7 @@ export default function App() {
       if (!Array.isArray(list)) return [];
       const markers = readArchiveDeletionMarkers();
       return list.filter(
-        (project) => !isArchiveProjectDeleted(project?.projectAddress, markers)
+        (project) => !isProjectDeletedByMarkers(project, markers)
       );
     } catch (e) {}
     return [];
@@ -649,7 +893,7 @@ export default function App() {
         const parsed = rawHistory ? JSON.parse(rawHistory) : [];
         const nextList = Array.isArray(parsed)
           ? parsed.filter((project) =>
-              !isArchiveProjectDeleted(project?.projectAddress, markers, transientDeletedArchiveAddressesRef.current)
+              !isProjectDeletedByMarkers(project, markers, transientDeletedArchiveAddressesRef.current)
             )
           : [];
         latestHistoryRef.current = nextList;
@@ -662,7 +906,7 @@ export default function App() {
     return () => window.removeEventListener('storage', handleStorageSync);
   }, []);
 
-  // Synchronize calculation history and active state with Firebase on login (with timestamp comparison)
+  // Synchronize calculation history and active state with Firebase on login (with cross-origin tombstones)
   useEffect(() => {
     if (!user || !isAuthInitialized || !isLicensed) {
       isCloudInitialSyncDoneRef.current = false;
@@ -672,17 +916,85 @@ export default function App() {
     let cancelled = false;
     const syncWithFirebase = async () => {
       try {
-        // 1. Sync History with savedAt / updatedAt comparison (preserves both local & cloud work)
+        // 1. Load Active State FIRST so cloud deletion tombstones & purge history prevent any stale-device resurrection
+        const cloudActiveState = await loadActiveStateFromCloud();
+        if (cancelled) return;
+
+        const localMarkersBeforeMerge = readArchiveDeletionMarkers();
+        const cloudMarkersRaw = sanitizeDeletionMarkers(cloudActiveState?.uiState?.deletedProjects);
+        let mergedDeletionMarkers = mergeDeletionMarkers(localMarkersBeforeMerge, cloudMarkersRaw);
+
+        const localPurgesBeforeMerge = readLocalCompletedPurges();
+        const cloudPurgesRaw = sanitizeCompletedPurges(cloudActiveState?.uiState?.completedPurges);
+        let mergedCompletedPurges = mergeCompletedPurges(localPurgesBeforeMerge, cloudPurgesRaw);
+
+        const cloudHadRetainPurge = cloudPurgesRaw.includes(ARCHIVE_RETAIN_PURGE_ID);
+        let metadataNeedsCloudPush =
+          !cloudHadRetainPurge ||
+          Object.keys(mergedDeletionMarkers).some(
+            (key) => cloudMarkersRaw[key] !== mergedDeletionMarkers[key]
+          ) ||
+          mergedCompletedPurges.some((purgeId) => !cloudPurgesRaw.includes(purgeId));
+
+        writeLocalDeletionMarkers(mergedDeletionMarkers);
+        writeLocalCompletedPurges(mergedCompletedPurges);
+
+        // 2. One-time account-wide cloud purge keeping only Kasım Gürani and Güngören 6529/6557
+        if (!cloudHadRetainPurge) {
+          const purgeResult = await purgeCloudProjectsExcept((project) =>
+            isRetainedArchiveProject(project)
+          );
+          if (cancelled) return;
+
+          const purgeTimestamp = new Date().toISOString();
+          for (const { project, docId } of purgeResult.purged) {
+            for (const key of getProjectDeletionKeys(project, docId)) {
+              mergedDeletionMarkers[key] = purgeTimestamp;
+              transientDeletedArchiveAddressesRef.current.add(key);
+            }
+          }
+          mergedDeletionMarkers = sanitizeDeletionMarkers(mergedDeletionMarkers);
+          mergedCompletedPurges = mergeCompletedPurges(mergedCompletedPurges, [
+            ARCHIVE_RETAIN_PURGE_ID,
+          ]);
+          writeLocalDeletionMarkers(mergedDeletionMarkers);
+          writeLocalCompletedPurges(mergedCompletedPurges);
+
+          if (purgeResult.purged.length > 0) {
+            const retainedPool = [
+              ...purgeResult.kept,
+              ...latestHistoryRef.current.filter((p) => isRetainedArchiveProject(p)),
+            ];
+            cleanupLocalProgressForPurgedProjects(
+              purgeResult.purged.map((entry) => entry.project),
+              retainedPool
+            );
+          }
+          metadataNeedsCloudPush = true;
+        }
+
+        const isDeletedProject = (
+          project?: SavedProjectData | null,
+          docId?: string | null
+        ) =>
+          isProjectDeletedByMarkers(
+            project,
+            mergedDeletionMarkers,
+            transientDeletedArchiveAddressesRef.current,
+            docId
+          );
+
+        // 3. Sync History with savedAt / updatedAt comparison using merged local+cloud tombstones
         const cloudProjects = await loadProjectsFromCloud({
-          isDeleted: (projectAddress) => isAddressDeleted(projectAddress),
+          isDeleted: (_projectAddress, project, docId) => isDeletedProject(project, docId),
         });
         if (cancelled) return;
 
-        // Keep explicit local deletions from being re-imported AND actively purge leftover cloud copies.
+        // Keep explicit deletions from being re-imported AND actively purge leftover cloud copies.
         const deletedCloudProjects: SavedProjectData[] = [];
         const availableCloudProjects: SavedProjectData[] = [];
         for (const project of cloudProjects || []) {
-          if (isAddressDeleted(project.projectAddress)) {
+          if (isDeletedProject(project)) {
             deletedCloudProjects.push(project);
           } else {
             availableCloudProjects.push(project);
@@ -698,10 +1010,10 @@ export default function App() {
         }
 
         const activeLocalHistory = latestHistoryRef.current.filter(
-          (project) => !isAddressDeleted(project.projectAddress)
+          (project) => !isDeletedProject(project)
         );
         const { merged, toUpload } = mergeProjectLists(activeLocalHistory, availableCloudProjects);
-        const filteredMerged = merged.filter((project) => !isAddressDeleted(project.projectAddress));
+        const filteredMerged = merged.filter((project) => !isDeletedProject(project));
         latestHistoryRef.current = filteredMerged;
         setHistoryList(filteredMerged);
         try {
@@ -710,7 +1022,7 @@ export default function App() {
 
         for (const projToUpload of toUpload) {
           if (cancelled) return;
-          if (isLegacyAutomaticArchiveEntry(projToUpload) || isAddressDeleted(projToUpload.projectAddress)) {
+          if (isLegacyAutomaticArchiveEntry(projToUpload) || isDeletedProject(projToUpload)) {
             continue;
           }
           try {
@@ -720,16 +1032,24 @@ export default function App() {
           }
         }
 
-        // 2. Sync Active State (compare local updatedAt vs cloud updatedAt)
-        const cloudActiveState = await loadActiveStateFromCloud();
-        if (cancelled) return;
-
+        // 4. Sync Active State (compare local updatedAt vs cloud updatedAt) and ensure tombstones persist to cloud
         let localUpdatedAt: string | null = null;
         try {
           localUpdatedAt = localStorage.getItem('ab_yapi_active_updated_at');
         } catch (e) {}
 
-        const cloudActiveAddressDeleted = isAddressDeleted(cloudActiveState?.params?.projectAddress);
+        const cloudActiveAddressDeleted = Boolean(cloudActiveState?.params) &&
+          isProjectDeletedByMarkers(
+            { projectAddress: cloudActiveState?.params?.projectAddress, params: cloudActiveState?.params },
+            mergedDeletionMarkers,
+            transientDeletedArchiveAddressesRef.current
+          );
+
+        const localActiveAddressDeleted = isProjectDeletedByMarkers(
+          { projectAddress: params.projectAddress, params },
+          mergedDeletionMarkers,
+          transientDeletedArchiveAddressesRef.current
+        );
 
         if (
           cloudActiveState &&
@@ -738,7 +1058,8 @@ export default function App() {
         ) {
           const nextParams = cloudActiveState.params || params;
           const nextModel = cloudActiveState.buildingModel || buildingModelParams;
-          const nextActiveTab = cloudActiveState.uiState?.activeTab || activeTab;
+          const cloudActiveTab = cloudActiveState.uiState?.activeTab;
+          const nextActiveTab = cloudActiveTabValid(cloudActiveTab) ? cloudActiveTab : activeTab;
           const cloudTabsConfig = cloudActiveState.uiState?.tabsConfig;
 
           if (cloudActiveState.params) {
@@ -754,12 +1075,11 @@ export default function App() {
               localStorage.setItem('ab_yapi_building_model', JSON.stringify(cloudActiveState.buildingModel));
             } catch (e) {}
           }
+          let syncedTabs = tabsConfig;
           if (cloudActiveState.uiState) {
-            const cloudActiveTab = cloudActiveState.uiState.activeTab;
             if (cloudActiveTabValid(cloudActiveTab)) {
               setActiveTab(cloudActiveTab);
             }
-            let syncedTabs = tabsConfig;
             if (cloudTabsConfig) {
               syncedTabs = mergeSavedTabsConfig(cloudTabsConfig);
               setTabsConfig(syncedTabs);
@@ -767,42 +1087,86 @@ export default function App() {
                 localStorage.setItem('ab_yapi_tabs', JSON.stringify(serializeTabsConfig(syncedTabs)));
               } catch (e) {}
             }
+          }
 
-            const resolvedTimestamp = cloudActiveState.updatedAt || new Date().toISOString();
+          const resolvedTimestamp = cloudActiveState.updatedAt || new Date().toISOString();
+          try {
+            localStorage.setItem('ab_yapi_active_updated_at', resolvedTimestamp);
+          } catch (e) {}
+          lastLocalSignatureRef.current = JSON.stringify({
+            params: nextParams,
+            buildingModelParams: nextModel,
+            activeTab: nextActiveTab,
+            tabs: serializeTabsConfig(syncedTabs),
+          });
+
+          if (metadataNeedsCloudPush) {
+            const metaPushTs = new Date().toISOString();
             try {
-              localStorage.setItem('ab_yapi_active_updated_at', resolvedTimestamp);
+              localStorage.setItem('ab_yapi_active_updated_at', metaPushTs);
             } catch (e) {}
-            lastLocalSignatureRef.current = JSON.stringify({
-              params: nextParams,
-              buildingModelParams: nextModel,
-              activeTab: nextActiveTab,
-              tabs: serializeTabsConfig(syncedTabs),
-            });
-          } else {
-            const resolvedTimestamp = cloudActiveState.updatedAt || new Date().toISOString();
-            try {
-              localStorage.setItem('ab_yapi_active_updated_at', resolvedTimestamp);
-            } catch (e) {}
-            lastLocalSignatureRef.current = JSON.stringify({
-              params: nextParams,
-              buildingModelParams: nextModel,
-              activeTab: nextActiveTab,
-              tabs: serializeTabsConfig(tabsConfig),
+            await saveActiveStateToCloud(
+              nextParams,
+              nextModel,
+              buildActiveUiState({
+                activeTab: nextActiveTab,
+                tabsConfig: serializeTabsConfig(syncedTabs),
+                deletedProjects: mergedDeletionMarkers,
+                completedPurges: mergedCompletedPurges,
+              }),
+              metaPushTs
+            ).catch((err) => {
+              console.warn('Silme kayıtları buluta yazılamadı:', err);
             });
           }
         } else {
-          // Local state is newer (or cloud is empty); back up local active state to cloud
-          const pushTs = localUpdatedAt || new Date().toISOString();
+          // Local state is newer (or cloud is empty/deleted); back up safe active state + tombstones to cloud
+          let effectiveParams = params;
+          let effectiveModel = buildingModelParams;
+
+          if (localActiveAddressDeleted) {
+            const visibleRemaining = getCurrentArchiveProjects(filteredMerged);
+            const fallbackProject = visibleRemaining[0];
+            if (fallbackProject?.params) {
+              effectiveParams = applyCalculatorParamsUpdate(DEFAULT_PARAMS, fallbackProject.params);
+              effectiveModel = fallbackProject.buildingModelParams
+                ? syncProjectParamsToBuildingModel(fallbackProject.buildingModelParams, effectiveParams)
+                : syncProjectParamsToBuildingModel(DEFAULT_BUILDING_PARAMS, effectiveParams);
+              openedArchiveKeyRef.current = getSafeProjectKey(fallbackProject.projectAddress);
+            } else {
+              effectiveParams = { ...getInitialProjectParams(''), ...newPriceDefaults() };
+              effectiveModel = getInitialBuildingModelParams();
+              openedArchiveKeyRef.current = null;
+            }
+            setParams(effectiveParams);
+            setBuildingModelParams(effectiveModel);
+            try {
+              localStorage.setItem('ab_yapi_last_params', JSON.stringify(effectiveParams));
+              localStorage.setItem('ab_yapi_building_model', JSON.stringify(effectiveModel));
+            } catch (e) {}
+            lastLocalSignatureRef.current = JSON.stringify({
+              params: effectiveParams,
+              buildingModelParams: effectiveModel,
+              activeTab,
+              tabs: serializeTabsConfig(tabsConfig),
+            });
+          }
+
+          const pushTs = metadataNeedsCloudPush || localActiveAddressDeleted
+            ? new Date().toISOString()
+            : localUpdatedAt || new Date().toISOString();
           try {
             localStorage.setItem('ab_yapi_active_updated_at', pushTs);
           } catch (e) {}
           await saveActiveStateToCloud(
-            params,
-            buildingModelParams,
-            {
+            effectiveParams,
+            effectiveModel,
+            buildActiveUiState({
               activeTab,
-              tabsConfig: serializeTabsConfig(tabsConfig)
-            },
+              tabsConfig: serializeTabsConfig(tabsConfig),
+              deletedProjects: mergedDeletionMarkers,
+              completedPurges: mergedCompletedPurges,
+            }),
             pushTs
           ).catch(err => {
             console.warn('Yerel aktif durum buluta yüklenemedi:', err);
@@ -853,10 +1217,10 @@ export default function App() {
         saveActiveStateToCloud(
           params,
           buildingModelParams,
-          {
+          buildActiveUiState({
             activeTab,
-            tabsConfig: serializedTabs
-          },
+            tabsConfig: serializedTabs,
+          }),
           nowIso
         ).catch(err => {
           console.warn('Aktif çalışma bulut senkronizasyonu başarısız oldu:', err);
@@ -940,7 +1304,7 @@ export default function App() {
       showNotification('error', 'Proje yerel arşive kaydedilemedi. Tarayıcı depolama alanını ve izinlerini kontrol edin.');
       return false;
     }
-    clearArchiveDeletionMarker(params.projectAddress);
+    const cleared = clearArchiveDeletionMarker(params.projectAddress);
     openedArchiveKeyRef.current = getSafeProjectKey(params.projectAddress);
     latestHistoryRef.current = updatedHistory;
     setHistoryList(updatedHistory);
@@ -954,6 +1318,14 @@ export default function App() {
         console.warn('Failed to save calculated project to cloud:', err);
         showNotification('error', 'Yerel kayıt tamamlandı ancak bulut senkronizasyonu başarısız oldu.');
       });
+      if (cleared.changed) {
+        saveActiveStateToCloud(
+          params,
+          buildingModelParams,
+          buildActiveUiState({ deletedProjects: cleared.markers }),
+          nowIso
+        ).catch(() => {});
+      }
     }
     showNotification('success', 'Proje arşive kaydedildi.');
     return true;
@@ -970,7 +1342,7 @@ const handleQuickSave = () => {
   const existingProject = historyList.find(
     p => p.projectAddress === liteParams.projectAddress
   );
-  clearArchiveDeletionMarker(liteParams.projectAddress);
+  const cleared = clearArchiveDeletionMarker(liteParams.projectAddress);
 
   const newSnapshot: SavedProjectData = {
     version: '1.0.0',
@@ -1001,6 +1373,14 @@ const handleQuickSave = () => {
       console.warn('Failed to save mobile project to cloud:', err);
       showNotification('error', 'Yerel kayıt tamamlandı ancak bulut senkronizasyonu başarısız oldu.');
     });
+    if (cleared.changed) {
+      saveActiveStateToCloud(
+        params,
+        buildingModelParams,
+        buildActiveUiState({ deletedProjects: cleared.markers }),
+        nowIso
+      ).catch(() => {});
+    }
   }
 
   showNotification('success', 'Mobil proje başarıyla kaydedildi!');
@@ -1170,7 +1550,7 @@ const handleQuickSave = () => {
 
   const handleAddNewConstructionProject = (newProj: SavedProjectData) => {
     if (!canSaveArchiveAddress(newProj.projectAddress)) return;
-    clearArchiveDeletionMarker(newProj.projectAddress);
+    const cleared = clearArchiveDeletionMarker(newProj.projectAddress);
     openedArchiveKeyRef.current = getSafeProjectKey(newProj.projectAddress);
     const updated = [newProj, ...historyList.filter(p => p.projectAddress !== newProj.projectAddress)];
     latestHistoryRef.current = updated;
@@ -1178,22 +1558,25 @@ const handleQuickSave = () => {
     try {
       localStorage.setItem('ab_yapi_history', JSON.stringify(updated));
     } catch (e) {}
+    const sanitizedNewParams = applyCalculatorParamsUpdate(DEFAULT_PARAMS, newProj.params);
+    const nextModel = newProj.buildingModelParams
+      ? syncProjectParamsToBuildingModel(newProj.buildingModelParams, sanitizedNewParams)
+      : syncProjectParamsToBuildingModel(DEFAULT_BUILDING_PARAMS, sanitizedNewParams);
+    setParams(sanitizedNewParams);
+    setBuildingModelParams(nextModel);
     if (user && isLicensed) {
       saveProjectToCloud(newProj, { allowRestore: true }).catch(err => {
         console.warn('Yeni şantiye buluta kaydedilemedi:', err);
         showNotification('error', 'Şantiye yerel olarak oluşturuldu ancak buluta kaydedilemedi.');
       });
-    }
-    const sanitizedNewParams = applyCalculatorParamsUpdate(DEFAULT_PARAMS, newProj.params);
-    setParams(sanitizedNewParams);
-    if (newProj.buildingModelParams) {
-      setBuildingModelParams(
-        syncProjectParamsToBuildingModel(newProj.buildingModelParams, sanitizedNewParams)
-      );
-    } else {
-      setBuildingModelParams(
-        syncProjectParamsToBuildingModel(DEFAULT_BUILDING_PARAMS, sanitizedNewParams)
-      );
+      if (cleared.changed) {
+        saveActiveStateToCloud(
+          sanitizedNewParams,
+          nextModel,
+          buildActiveUiState({ activeTab: 'surec', deletedProjects: cleared.markers }),
+          new Date().toISOString()
+        ).catch(() => {});
+      }
     }
     activateProjectTabs();
     showNotification('success', `Yeni şantiye "${newProj.projectAddress}" başarıyla oluşturuldu ve yüklendi.`);
@@ -1203,30 +1586,17 @@ const handleQuickSave = () => {
   const deleteArchivedProjects = (targets: SavedProjectData[]) => {
     const currentHistory = latestHistoryRef.current;
     const updated = removeMatchingArchiveProjects(currentHistory, targets);
-    const getProgressKeys = (project: SavedProjectData) => resolveProjectProgressKeys({
-      projectAddress: project.projectAddress,
-      projectName: project.params?.projectName,
-      proposalNumber: project.params?.offerMeta?.proposalNumber,
-      registerAliases: false,
-    }).candidateKeys;
-    const retainedKeys = new Set(updated.flatMap(getProgressKeys));
-    const progressSuffixes = ['stages', 'logs', 'subcontractors', 'notif_history', 'contract_date', 'target_date', 'offer_accepted'];
 
     const deletedAt = new Date().toISOString();
-    let deletionMarkerSaveFailed = false;
-    try {
-      const deletionMarkers = readArchiveDeletionMarkers();
-      for (const project of targets) {
-        for (const key of getArchiveDeletionKeys(project.projectAddress)) {
-          transientDeletedArchiveAddressesRef.current.add(key);
-          deletionMarkers[key] = deletedAt;
-        }
+    const deletionMarkers = readArchiveDeletionMarkers();
+    for (const project of targets) {
+      for (const key of getProjectDeletionKeys(project)) {
+        transientDeletedArchiveAddressesRef.current.add(key);
+        deletionMarkers[key] = deletedAt;
       }
-      localStorage.setItem(archiveDeletedKey, JSON.stringify(deletionMarkers));
-    } catch (error) {
-      deletionMarkerSaveFailed = true;
-      console.warn('Arşiv silme işareti yerel depolamaya yazılamadı:', error);
     }
+    const sanitizedMarkers = sanitizeDeletionMarkers(deletionMarkers);
+    const deletionMarkerSaveFailed = !writeLocalDeletionMarkers(sanitizedMarkers);
 
     let historyStorageError: unknown = null;
     try {
@@ -1238,37 +1608,32 @@ const handleQuickSave = () => {
     latestHistoryRef.current = updated;
     setHistoryList(updated);
 
-    let progressCleanupFailed = false;
-    for (const project of targets) {
-      for (const key of getProgressKeys(project)) {
-        if (retainedKeys.has(key)) continue;
-        for (const suffix of progressSuffixes) {
-          try {
-            localStorage.removeItem(`ab_yapi_progress_${key}_${suffix}`);
-          } catch {
-            progressCleanupFailed = true;
-          }
-        }
-        try {
-          localStorage.removeItem(`ab_yapi_offer_3d_${key}`);
-        } catch {
-          progressCleanupFailed = true;
-        }
-      }
-    }
+    const progressCleanupFailed = cleanupLocalProgressForPurgedProjects(targets, updated);
 
     const activeProjectKey = getSafeProjectKey(params.projectAddress);
     const deletedActiveProject = targets.some(
       project =>
         getSafeProjectKey(project.projectAddress) === activeProjectKey ||
-        getArchiveDeletionKeys(project.projectAddress).some(key =>
+        getProjectDeletionKeys(project).some(key =>
           getArchiveDeletionKeys(params.projectAddress).includes(key)
         )
     );
+    let nextCloudParams = params;
+    let nextCloudModel = buildingModelParams;
+    let nextCloudTab: TabId = activeTab;
+
     if (deletedActiveProject) {
       const visibleRemaining = getCurrentArchiveProjects(updated);
       if (visibleRemaining.length > 0 && activeTab !== 'gecmis') {
-        handleLoadProjectForProgress(visibleRemaining[0]);
+        const replacement = visibleRemaining[0];
+        handleLoadProjectForProgress(replacement);
+        if (replacement.params) {
+          nextCloudParams = applyCalculatorParamsUpdate(DEFAULT_PARAMS, replacement.params);
+          nextCloudModel = replacement.buildingModelParams
+            ? syncProjectParamsToBuildingModel(replacement.buildingModelParams, nextCloudParams)
+            : syncProjectParamsToBuildingModel(DEFAULT_BUILDING_PARAMS, nextCloudParams);
+          nextCloudTab = 'surec';
+        }
       } else {
         const blankParams = { ...getInitialProjectParams(''), ...newPriceDefaults() };
         const blankModel = getInitialBuildingModelParams();
@@ -1287,18 +1652,26 @@ const handleQuickSave = () => {
           activeTab: 'gecmis',
           tabs: serializeTabsConfig(tabsConfig),
         });
-        if (user && isLicensed) {
-          saveActiveStateToCloud(
-            blankParams,
-            blankModel,
-            {
-              activeTab: 'gecmis',
-              tabsConfig: serializeTabsConfig(tabsConfig),
-            },
-            deletedAt
-          ).catch(() => {});
-        }
+        nextCloudParams = blankParams;
+        nextCloudModel = blankModel;
+        nextCloudTab = 'gecmis';
       }
+    }
+
+    if (user && isLicensed) {
+      try {
+        localStorage.setItem('ab_yapi_active_updated_at', deletedAt);
+      } catch (e) {}
+      saveActiveStateToCloud(
+        nextCloudParams,
+        nextCloudModel,
+        buildActiveUiState({
+          activeTab: nextCloudTab,
+          tabsConfig: serializeTabsConfig(tabsConfig),
+          deletedProjects: sanitizedMarkers,
+        }),
+        deletedAt
+      ).catch(() => {});
     }
 
     if (historyStorageError) {
@@ -1405,6 +1778,21 @@ const handleQuickSave = () => {
     setIsMenuSettingsOpen(true);
   }, []);
 
+  const handleLoadProjectRef = useRef(handleLoadProject);
+  const handleStartNewProjectRef = useRef(handleStartNewProject);
+  useLayoutEffect(() => {
+    handleLoadProjectRef.current = handleLoadProject;
+    handleStartNewProjectRef.current = handleStartNewProject;
+  });
+
+  const handleSidebarSelectProject = useCallback((project: SavedProjectData) => {
+    handleLoadProjectRef.current(project, isProjectStudioTab(activeTab) ? activeTab : 'kurulum');
+  }, [activeTab]);
+
+  const handleSidebarNewProject = useCallback(() => {
+    handleStartNewProjectRef.current();
+  }, []);
+
   // If mobile Lite mode is active, render the dedicated LiteMobileView
   if (appMode === 'lite') {
     return (
@@ -1440,7 +1828,11 @@ const handleQuickSave = () => {
     >
     <div
       className={`min-h-screen flex flex-col font-sans transition-colors duration-200 selection:bg-indigo-500/30 selection:text-indigo-800 w-full max-w-full overflow-x-clip ${
-        isGray ? 'bg-slate-100 text-slate-900' : 'bg-[#fafafa] text-slate-900'
+        isDark
+          ? 'bg-slate-950 text-slate-100'
+          : isGray
+          ? 'bg-slate-100 text-slate-900'
+          : 'bg-[#fafafa] text-slate-900'
       }`}
     >
       <div className="flex flex-1 relative w-full min-w-0">
@@ -1454,61 +1846,48 @@ const handleQuickSave = () => {
           isHiddenForFlowDiagram={activeTab === 'kurulum' && isProjectFlowOpen}
           theme={theme}
           archiveProjectCount={archiveProjectCount}
+          activeProjectName={params.projectName || ''}
+          activeProjectAddress={params.projectAddress || ''}
+          projects={currentArchive}
           onToggleSidebar={toggleSidebar}
           onSelectTab={handleSidebarSelectTab}
           onSelectWorkbenchStage={navigateToWorkbenchStage}
+          onSelectProject={handleSidebarSelectProject}
+          onNewProject={handleSidebarNewProject}
           onOpenMenuSettings={handleOpenMenuSettings}
+          userPhotoUrl={user?.photoURL}
+          userName={user?.displayName}
         />
 
         {/* RIGHT CONTENT BODY COLUMN */}
         <div className="flex-1 flex flex-col min-w-0 overflow-x-clip relative">
-          {/* Unified Sticky Top Header & Mobile Menu Bar */}
+          {/* Compact Top Bar (visible only when SidebarNav is hidden: mobile or xl+ flow diagram) */}
           <div className="sticky top-0 z-30 print:hidden w-full max-w-full">
             <Header
               showLogoOnDesktop={activeTab === 'kurulum' && isProjectFlowOpen}
-              onExportJson={handleExportJson}
-              onImportJson={handleImportJson}
-              onOpenTransferModal={() => setIsProjectTransferOpen(true)}
               theme={theme}
-              onToggleTheme={toggleTheme}
-              onNavigateToCompletedProjects={() => setActiveTab('tamamlanan')}
-              onOpenAdminLicenses={() => setIsAdminLicensesOpen(true)}
-              activeProjectName={params.projectName || params.projectAddress || 'Varsayılan Şantiye'}
-              onNewProjectClick={() => handleStartNewProject()}
-              onOpenHistoryClick={() => setActiveTab('gecmis')}
-              historyList={currentArchive}
-              onSelectProject={(proj) => handleLoadProject(proj, activeTab)}
-              currentProposalStatus={resolveEffectiveProposalStatus(params)}
-              onChangeProposalStatus={(newStatus) => {
-                const statusLabels: Record<string, string> = {
-                  draft: 'Taslak',
-                  in_review: 'İncelemede',
-                  presented: 'Sunuldu',
-                  accepted: 'Kabul Edildi',
-                  rejected: 'Reddedildi',
-                  contracted: 'Sözleşmeli',
-                  active_site: 'Aktif Şantiye',
-                  archived: 'Arşivlendi',
-                };
-                const statusPatch = buildProposalStatusChangePatch(params, newStatus, {
-                  note: `Durum "${statusLabels[newStatus] || newStatus}" olarak güncellendi`,
-                });
-                updateCalculatorParams(statusPatch);
-                if (newStatus === 'active_site') {
-                  showNotification('success', 'Şantiye süreci başlatıldı.');
-                  setActiveTab('surec');
-                } else {
-                  showNotification('success', `Teklif durumu güncellendi: ${statusLabels[newStatus] || newStatus}`);
-                }
-              }}
+              onOpenPageSettings={handleOpenMenuSettings}
             />
 
-            <nav aria-label="Mobil ana menü" className="flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 md:hidden print:hidden">
+            <nav
+              aria-label="Mobil ana menü"
+              className={`flex items-center gap-2 border-b px-3 py-2 md:hidden print:hidden ${
+                isDark
+                  ? 'border-slate-800 bg-slate-900'
+                  : isGray
+                  ? 'border-slate-300 bg-slate-100'
+                  : 'border-slate-200 bg-white'
+              }`}
+            >
               <select
                 aria-label="Uygulama bölümü"
                 value={activeTab}
                 onChange={(event) => setActiveTab(event.currentTarget.value as TabId)}
-                className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800"
+                className={`min-h-11 min-w-0 flex-1 rounded-lg border px-3 text-sm font-semibold ${
+                  isDark
+                    ? 'border-slate-700 bg-slate-800 text-slate-100'
+                    : 'border-slate-300 bg-white text-slate-800'
+                }`}
               >
                 {TAB_CATEGORIES.map(category => {
                   const categoryTabs = tabsConfig.filter(tab =>
@@ -1527,8 +1906,16 @@ const handleQuickSave = () => {
                   );
                 })}
               </select>
-              <button type="button" aria-label="Menü ayarları" onClick={() => setIsMenuSettingsOpen(true)}
-                className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-slate-300 text-slate-700">
+              <button
+                type="button"
+                aria-label="Sayfa ayarları"
+                onClick={handleOpenMenuSettings}
+                className={`grid min-h-11 min-w-11 place-items-center rounded-lg border ${
+                  isDark
+                    ? 'border-slate-700 text-slate-200'
+                    : 'border-slate-300 text-slate-700'
+                }`}
+              >
                 <Settings2 className="h-4 w-4" />
               </button>
             </nav>
@@ -1536,7 +1923,13 @@ const handleQuickSave = () => {
 
           {/* Global Live Summary Bar */}
           {activeTab !== 'profile' && (
-            <div className="md:sticky md:top-[64px] z-10 print:hidden w-full max-w-full overflow-hidden">
+            <div
+              className={`md:sticky ${
+                activeTab === 'kurulum' && isProjectFlowOpen
+                  ? 'md:top-0 xl:top-[56px]'
+                  : 'md:top-0'
+              } z-10 print:hidden w-full max-w-full overflow-hidden`}
+            >
               <CompactSummaryBar
                 results={results}
                 params={params}
@@ -1797,6 +2190,11 @@ const handleQuickSave = () => {
           tabs={tabsConfig}
           onSave={handleSaveTabs}
           theme={theme}
+          onChangeTheme={handleSelectTheme}
+          onOpenTransferModal={() => setIsProjectTransferOpen(true)}
+          onExportJson={handleExportJson}
+          onImportJson={handleImportJson}
+          onOpenAdminLicenses={() => setIsAdminLicensesOpen(true)}
         />
       </Suspense>
     )}

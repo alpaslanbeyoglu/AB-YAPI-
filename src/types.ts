@@ -1,4 +1,4 @@
-export type AppTheme = 'light' | 'gray';
+export type AppTheme = 'light' | 'gray' | 'dark';
 
 export interface CompanyProfilePrintOptions {
   showLogo?: boolean;
