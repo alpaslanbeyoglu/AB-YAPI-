@@ -313,6 +313,104 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
               </p>
             )}
           </div>
+
+          {/* Parsel Alanı (m²) ve İsteğe Bağlı Birim m² Fiyatları (1. Aşama) */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-slate-200/60 dark:border-slate-800 md:col-span-2">
+            <div
+              className={`p-3.5 rounded-xl border space-y-1.5 ${
+                isDark
+                  ? 'bg-emerald-500/10 border-emerald-500/30'
+                  : 'bg-emerald-50/50 border-emerald-200/80'
+              }`}
+            >
+              <label
+                htmlFor="stage1LandAreaInput"
+                className={`block text-xs font-bold ${
+                  isDark ? 'text-emerald-200' : 'text-emerald-950'
+                }`}
+              >
+                Parsel Alanı (m²)
+              </label>
+              <div className="relative flex items-center">
+                <input
+                  id="stage1LandAreaInput"
+                  type="number"
+                  min="10"
+                  value={params.landArea || ''}
+                  onChange={(e) => {
+                    const newLandArea = Math.max(0, parseFloat(e.target.value) || 0);
+                    onChangeParams({ landArea: newLandArea });
+                  }}
+                  placeholder="Örn: 350"
+                  className={`w-full min-h-9 text-xs font-bold font-mono tabular-nums px-3 py-2 pr-10 rounded-lg border transition-colors ${
+                    isDark
+                      ? 'border-emerald-700/70 bg-slate-950 text-emerald-200 focus:border-emerald-400'
+                      : 'border-emerald-300 bg-white text-emerald-950 focus:border-emerald-500'
+                  }`}
+                />
+                <span
+                  className={`absolute right-3 text-xs font-bold font-mono ${
+                    isDark ? 'text-emerald-400' : 'text-emerald-600'
+                  }`}
+                >
+                  m²
+                </span>
+              </div>
+              <span className={`text-[10px] block ${isDark ? 'text-emerald-300/80' : 'text-emerald-800/80'}`}>
+                TAKS, KAKS ve arsa payı hesabını belirler.
+              </span>
+            </div>
+
+            <div className={`p-3.5 rounded-xl border space-y-1.5 ${subSurface}`}>
+              <label
+                htmlFor="stage1OfferUnitPriceInput"
+                className={`block text-xs font-bold ${textTitle}`}
+              >
+                Konut Birim m² Fiyatı (TL/m²)
+              </label>
+              <input
+                id="stage1OfferUnitPriceInput"
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="any"
+                value={params.manualFlatUnitPrice || ''}
+                onChange={(e) =>
+                  onChangeParams({
+                    manualFlatUnitPrice: e.target.value ? parseFloat(e.target.value) : undefined,
+                  })
+                }
+                placeholder="Otomatik maliyet"
+                className={`w-full min-h-9 text-xs font-mono font-bold px-3 py-2 rounded-lg border ${inputClass}`}
+              />
+              <span className={`text-[10px] block ${textMuted}`}>İsteğe bağlı özel teklif fiyatı.</span>
+            </div>
+
+            <div className={`p-3.5 rounded-xl border space-y-1.5 ${subSurface}`}>
+              <label
+                htmlFor="stage1ShopOfferUnitPriceInput"
+                className={`block text-xs font-bold ${textTitle}`}
+              >
+                Dükkân Birim m² Fiyatı (TL/m²)
+              </label>
+              <input
+                id="stage1ShopOfferUnitPriceInput"
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="any"
+                value={params.manualShopUnitPrice || ''}
+                onChange={(e) =>
+                  onChangeParams({
+                    manualShopUnitPrice: e.target.value ? parseFloat(e.target.value) : undefined,
+                  })
+                }
+                placeholder="Konut fiyatıyla aynı"
+                className={`w-full min-h-9 text-xs font-mono font-bold px-3 py-2 rounded-lg border ${inputClass}`}
+              />
+              <span className={`text-[10px] block ${textMuted}`}>İsteğe bağlı ticari birim fiyat.</span>
+            </div>
+          </div>
         </div>
 
         {/* İş / Dönüşüm Modeli Seçimi */}
