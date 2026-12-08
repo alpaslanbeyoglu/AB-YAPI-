@@ -50,6 +50,7 @@ import {
   computeBalancedLandownerLandAreas,
   syncFlatLandSharesFromLandowners,
   resizeLandownerRegistryPreservingShares,
+  recalculateCentralLandSharesFromFlats,
   formatIndependentUnitTitle,
 } from './workflowConsistencyUtils';
 import { buildCustomerOfferPayload, findForbiddenCustomerKeys } from './customerOfferBoundary';
@@ -1990,6 +1991,94 @@ describe('1. Aşama Merkezi Malik Kayıt Defteri (Single Source of Truth) Senkro
     });
     const res = calculateProject(project);
     expect(Math.round((res.subTotalCost + res.profitAmount + 350000) * 100) / 100).toBe(res.grandTotal);
+  });
+
+  it('recalculateCentralLandSharesFromFlats atanmamış bölümler varken kalan yüzdeyi son aktif malikin üzerine yığmaz', () => {
+    const project = createSampleProject({
+      floorCount: 3,
+      flatsPerFloor: 2,
+      projectModel: 'cash',
+      contractorShareRate: 0,
+      contractorFlatIds: [],
+      totalLandShareDenominator: 1000,
+      landownerCount: 3,
+      landowners: [
+        { id: 'lo_1', name: 'Ahmet', sharePercent: 40 },
+        { id: 'lo_2', name: 'Mehmet', sharePercent: 35 },
+        { id: 'lo_3', name: 'Ayşe', sharePercent: 25 },
+      ],
+    });
+    const partialFlats = project.flats.map((f, idx) =>
+      idx === 0
+        ? { ...f, ownerId: 'lo_1', name: 'Ahmet', landShareNumerator: 100 }
+        : idx === 1
+        ? { ...f, ownerId: 'lo_2', name: 'Mehmet', landShareNumerator: 100 }
+        : { ...f, ownerId: undefined, name: 'Atanmamış', landShareNumerator: 100 }
+    );
+
+    const recalced = recalculateCentralLandSharesFromFlats({
+      flats: partialFlats,
+      landowners: project.landowners,
+      contractorFlatIds: [],
+      totalLandShareDenominator: 1000,
+    });
+
+    // 6 dairenin 2'si atanmış (100/600 = %16.67 her biri) -> Mehmet'e kalan %83.33 yığılmamalı
+    expect(recalced.landowners[0].sharePercent).toBeCloseTo(16.67, 1);
+    expect(recalced.landowners[1].sharePercent).toBeCloseTo(16.67, 1);
+    // 0 bölümü olan Ayşe'nin kayıtlı hissesi bozulmamalı
+    expect(recalced.landowners[2].sharePercent).toBe(25);
+  });
+
+  it('syncLandownersAndDistributeFlats ve ensureUnifiedOwnersAndFlatsSync 1. aşamadaki malik hisse yüzdelerini korur ve müteahhit havuzunu doğru dengeler', () => {
+    const project = createSampleProject({
+      floorCount: 3,
+      flatsPerFloor: 2,
+      projectModel: 'contractorShare',
+      contractorShareRate: 33,
+      contractorFlatIds: [5, 6],
+      totalLandShareDenominator: 1000,
+      landownerCount: 3,
+      landowners: [
+        { id: 'lo_1', name: 'Ahmet', sharePercent: 50 },
+        { id: 'lo_2', name: 'Mehmet', sharePercent: 30 },
+        { id: 'lo_3', name: 'Ayşe', sharePercent: 20 },
+      ],
+    });
+
+    // Varsayılan area*10 (=500) gibi payda üstüne taşan ham arsa paylarıyla dağıtım testi
+    const rawFlats = project.flats.map((f, idx) => ({
+      ...f,
+      area: idx === 0 ? 120 : 60,
+      landShareNumerator: (idx === 0 ? 120 : 60) * 10,
+      isContractorShare: idx >= 4,
+    }));
+
+    const distributed = syncLandownersAndDistributeFlats(
+      { ...project, flats: rawFlats },
+      { forceAutoDistribute: true }
+    );
+
+    // 1. Aşamadaki tapu hisse yüzdeleri (%50 / %30 / %20) bölüm dağılımı sonrası aynen korunmalı
+    expect(distributed.landowners.map((o) => o.sharePercent)).toEqual([50, 30, 20]);
+
+    // Müteahhit havuzu paydaya normalize edildiği için malik daire payları 0'a çökmemeli
+    const ownerFlatsNum = distributed.flats
+      .filter((f) => !f.isContractorShare)
+      .reduce((s, f) => s + (f.landShareNumerator || 0), 0);
+    const contractorFlatsNum = distributed.flats
+      .filter((f) => f.isContractorShare)
+      .reduce((s, f) => s + (f.landShareNumerator || 0), 0);
+    expect(ownerFlatsNum).toBeGreaterThan(500);
+    expect(ownerFlatsNum + contractorFlatsNum).toBeCloseTo(1000, -1);
+
+    // ensureUnifiedOwnersAndFlatsSync de Stage-1 hisselerini ezmemeli
+    const unified = ensureUnifiedOwnersAndFlatsSync({
+      ...project,
+      flats: distributed.flats,
+      landowners: distributed.landowners,
+    });
+    expect(unified.landowners.map((o) => o.sharePercent)).toEqual([50, 30, 20]);
   });
 });
 

@@ -843,12 +843,24 @@ export function syncLandownersAndDistributeFlats(
     params.contractorFlatIds
   );
 
-  const syncedShares = recalculateCentralLandSharesFromFlats({
-    flats: nextFlats,
-    landowners: nextLandowners,
-    contractorFlatIds: params.contractorFlatIds,
-    totalLandShareDenominator: denominator,
-  });
+  const hasDefinedOwnerShares = nextLandowners.some(
+    (o) => resolveLandownerSharePercent(o, denominator) > 0
+  );
+  const syncedShares = hasDefinedOwnerShares
+    ? syncFlatLandSharesFromLandowners(
+        {
+          flats: nextFlats,
+          contractorFlatIds: params.contractorFlatIds,
+          totalLandShareDenominator: denominator,
+        },
+        nextLandowners
+      )
+    : recalculateCentralLandSharesFromFlats({
+        flats: nextFlats,
+        landowners: nextLandowners,
+        contractorFlatIds: params.contractorFlatIds,
+        totalLandShareDenominator: denominator,
+      });
 
   return {
     landownerCount: targetOwnerCount,
@@ -3137,14 +3149,23 @@ export function recalculateCentralLandSharesFromFlats(
     0
   );
 
+  const validOwnerIds = new Set(landowners.map((o) => o.id));
   const ownerNumMap = new Map<string, number>();
   const ownerUnitCountMap = new Map<string, number>();
+  let assignedOwnerFlatsNum = 0;
 
   ownerFlats.forEach((f) => {
-    if (!f.ownerId) return;
-    ownerNumMap.set(f.ownerId, (ownerNumMap.get(f.ownerId) || 0) + (f.landShareNumerator || 0));
+    if (!f.ownerId || !validOwnerIds.has(f.ownerId)) return;
+    const shareNum = f.landShareNumerator || 0;
+    assignedOwnerFlatsNum += shareNum;
+    ownerNumMap.set(f.ownerId, (ownerNumMap.get(f.ownerId) || 0) + shareNum);
     ownerUnitCountMap.set(f.ownerId, (ownerUnitCountMap.get(f.ownerId) || 0) + 1);
   });
+
+  const allOwnerFlatsAssigned =
+    ownerFlats.length > 0 &&
+    ownerFlats.every((f) => Boolean(f.ownerId && validOwnerIds.has(f.ownerId))) &&
+    assignedOwnerFlatsNum === totalOwnerFlatsNum;
 
   const activeOwnerIndices: number[] = [];
   const nextLandowners = landowners.map((owner, idx) => {
@@ -3169,15 +3190,28 @@ export function recalculateCentralLandSharesFromFlats(
     };
   });
 
-  if (activeOwnerIndices.length > 0 && totalOwnerFlatsNum > 0) {
-    const sumExceptLast = activeOwnerIndices
-      .slice(0, -1)
-      .reduce((s, i) => s + (nextLandowners[i].sharePercent || 0), 0);
-    const lastIdx = activeOwnerIndices[activeOwnerIndices.length - 1];
-    nextLandowners[lastIdx] = {
-      ...nextLandowners[lastIdx],
-      sharePercent: parseFloat(Math.max(0, 100 - sumExceptLast).toFixed(2)),
-    };
+  // Yuvarlama artık farkını (<= %1) yalnızca tüm malik bölümleri atanmış ve tüm malikler aktifken son malike dengele;
+  // atanmamış bölüm veya 0 bölümlü malik varken kalan yüzdeyi son malikin üzerine asla yığma.
+  if (
+    allOwnerFlatsAssigned &&
+    activeOwnerIndices.length === landowners.length &&
+    activeOwnerIndices.length > 0 &&
+    totalOwnerFlatsNum > 0
+  ) {
+    const sumAllActive = activeOwnerIndices.reduce(
+      (s, i) => s + (nextLandowners[i].sharePercent || 0),
+      0
+    );
+    if (Math.abs(100 - sumAllActive) <= 1.0) {
+      const sumExceptLast = activeOwnerIndices
+        .slice(0, -1)
+        .reduce((s, i) => s + (nextLandowners[i].sharePercent || 0), 0);
+      const lastIdx = activeOwnerIndices[activeOwnerIndices.length - 1];
+      nextLandowners[lastIdx] = {
+        ...nextLandowners[lastIdx],
+        sharePercent: parseFloat(Math.max(0, 100 - sumExceptLast).toFixed(2)),
+      };
+    }
   }
 
   return {
@@ -3316,12 +3350,26 @@ export function ensureUnifiedOwnersAndFlatsSync(
     params.contractorFlatIds
   );
 
-  const syncedShares = recalculateCentralLandSharesFromFlats({
-    flats: enforcedFlats,
-    landowners: nextOwners,
-    contractorFlatIds: params.contractorFlatIds,
-    totalLandShareDenominator: denom,
-  });
+  const allOwnersHaveExistingShares =
+    existingOwners.length > 0 &&
+    nextOwners.length === existingOwners.length &&
+    nextOwners.some((o) => resolveLandownerSharePercent(o, denom) > 0);
+
+  const syncedShares = allOwnersHaveExistingShares
+    ? syncFlatLandSharesFromLandowners(
+        {
+          flats: enforcedFlats,
+          contractorFlatIds: params.contractorFlatIds,
+          totalLandShareDenominator: denom,
+        },
+        nextOwners
+      )
+    : recalculateCentralLandSharesFromFlats({
+        flats: enforcedFlats,
+        landowners: nextOwners,
+        contractorFlatIds: params.contractorFlatIds,
+        totalLandShareDenominator: denom,
+      });
 
   return {
     flats: syncedShares.flats,
@@ -3774,12 +3822,41 @@ export function syncFlatLandSharesFromLandowners(
   const contractorSet = new Set<number>(params.contractorFlatIds || []);
   const sourceFlats = Array.isArray(params.flats) ? [...params.flats] : [];
 
-  const contractorPoolNum = sourceFlats
-    .filter((f) => Boolean(f.isContractorShare) || contractorSet.has(f.id))
-    .reduce((sum, f) => sum + Math.max(0, f.landShareNumerator || 0), 0);
-  const ownerPoolNum = Math.max(1, denom - Math.min(contractorPoolNum, denom - 1));
+  const contractorFlats = sourceFlats.filter(
+    (f) => Boolean(f.isContractorShare) || contractorSet.has(f.id)
+  );
+  const rawTotalNum = sourceFlats.reduce(
+    (sum, f) => sum + Math.max(0, f.landShareNumerator || 0),
+    0
+  );
+  const rawContractorPoolNum = contractorFlats.reduce(
+    (sum, f) => sum + Math.max(0, f.landShareNumerator || 0),
+    0
+  );
 
   const flatTargetMap = new Map<number, number>();
+  let contractorPoolNum = rawContractorPoolNum;
+
+  // Varsayılan (alan*10) gibi payda üstüne taşan ham arsa paylarında müteahhit havuzunu alan oranıyla normalize et
+  if (contractorFlats.length > 0 && (rawContractorPoolNum >= denom || rawTotalNum > denom * 1.05)) {
+    const totalArea = sourceFlats.reduce((sum, f) => sum + Math.max(1, f.area || 0), 0);
+    const contractorArea = contractorFlats.reduce((sum, f) => sum + Math.max(1, f.area || 0), 0);
+    contractorPoolNum = Math.min(
+      denom - 1,
+      Math.max(0, Math.round((contractorArea / Math.max(1, totalArea)) * denom))
+    );
+    let cAcc = 0;
+    contractorFlats.forEach((cf, idx) => {
+      const isLast = idx === contractorFlats.length - 1;
+      const share = isLast
+        ? Math.max(0, contractorPoolNum - cAcc)
+        : Math.round((Math.max(1, cf.area || 0) / Math.max(1, contractorArea)) * contractorPoolNum);
+      cAcc += share;
+      flatTargetMap.set(cf.id, share);
+    });
+  }
+
+  const ownerPoolNum = Math.max(1, denom - Math.min(contractorPoolNum, denom - 1));
   const ownerTargetNumMap = new Map<string, number>();
 
   landowners.forEach((owner) => {

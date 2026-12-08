@@ -76,6 +76,9 @@ import {
   updateCentralOwnerSharePercent,
   updateUnifiedOwnerFieldOnFlat,
   formatLandownerDisplayName,
+  resolveLandownerSharePercent,
+  syncFlatLandSharesFromLandowners,
+  normalizeLandownerSharesTo100,
   syncFlatsWithLandownerRegistry,
   isPlaceholderOwnerTc,
   FLAT_TYPE_SELECT_OPTIONS,
@@ -982,15 +985,12 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   const landowners = useMemo(() => params.landowners || [], [params.landowners]);
   const defaultShareDenominator = params.totalLandShareDenominator || 1000;
 
-  const getOwnerSharePercent = (owner: LandownerItem): number => {
-    if (owner.sharePercent !== undefined && owner.sharePercent > 0) {
-      return Math.round(owner.sharePercent * 100) / 100;
-    }
-    const den = owner.landShareDenominator || defaultShareDenominator;
-    if (owner.landShareNumerator !== undefined && owner.landShareNumerator > 0 && den > 0) {
-      return Math.round(((owner.landShareNumerator / den) * 100) * 100) / 100;
-    }
-    return 0;
+  const getOwnerSharePercent = (owner: LandownerItem): number =>
+    resolveLandownerSharePercent(owner, defaultShareDenominator);
+
+  const formatSharePercentLabel = (pct: number): string => {
+    const rounded = Math.round(pct * 100) / 100;
+    return Number.isInteger(rounded) ? rounded.toFixed(0) : parseFloat(rounded.toFixed(2)).toString();
   };
 
   // Stage 7: Comprehensive Share & Allocation Audit
@@ -1093,14 +1093,35 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   }, [params.contractorShareRate, shareAudit, results.totalArea, results.grandTotal, results.subTotalCost]);
 
   // Unique Unit Allocation Handler (Enforces: 1 unit -> max 1 Stage-1 registered landowner OR contractor OR unassigned)
+  // Stage-1 tapu hisse yüzdeleri (sharePercent) tahsis değişikliğinde korunur; bağlı daire arsa payları malik hisselerinden güncellenir.
   const handleAssignFlatTarget = (flatId: number, targetValue: string) => {
     const linkedIds = new Set(getConnectedShopUnitIds(flatId));
     const currentIds = params.contractorFlatIds ? [...params.contractorFlatIds] : [];
     let nextContractorIds = currentIds;
+    const hasDefinedOwnerShares = landowners.some(
+      (o) => resolveLandownerSharePercent(o, defaultShareDenominator) > 0
+    );
+
+    const syncSharesPreservingOwners = (candidateFlats: FlatItem[], contractorIds: number[]) =>
+      hasDefinedOwnerShares
+        ? syncFlatLandSharesFromLandowners(
+            {
+              flats: candidateFlats,
+              contractorFlatIds: contractorIds,
+              totalLandShareDenominator: defaultShareDenominator,
+            },
+            landowners
+          )
+        : recalculateCentralLandSharesFromFlats({
+            ...params,
+            contractorFlatIds: contractorIds,
+            flats: candidateFlats,
+            landowners,
+          });
 
     if (targetValue === '__CONTRACTOR__') {
       nextContractorIds = [...new Set([...currentIds.filter((id) => !linkedIds.has(id)), ...linkedIds])];
-      const nextFlats = params.flats.map((f) =>
+      const rawNextFlats = params.flats.map((f) =>
         linkedIds.has(f.id)
           ? {
               ...f,
@@ -1111,10 +1132,12 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             }
           : f
       );
+      const syncedShares = syncSharesPreservingOwners(rawNextFlats, nextContractorIds);
       onChangeParams({
         ...params,
         contractorFlatIds: nextContractorIds,
-        flats: nextFlats,
+        flats: syncedShares.flats,
+        landowners: syncedShares.landowners,
       });
       if (onCalculate) onCalculate();
       return;
@@ -1135,11 +1158,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             }
           : f
       );
-      const syncedShares = recalculateCentralLandSharesFromFlats({
-        ...params,
-        contractorFlatIds: nextContractorIds,
-        flats: rawNextFlats,
-      });
+      const syncedShares = syncSharesPreservingOwners(rawNextFlats, nextContractorIds);
       onChangeParams({
         ...params,
         contractorFlatIds: nextContractorIds,
@@ -1165,12 +1184,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         : f
     );
     const enforcedFlats = enforceSingleGrantPerOwnerOnFlats(rawNextFlats, landowners, nextContractorIds);
-    const syncedShares = recalculateCentralLandSharesFromFlats({
-      ...params,
-      contractorFlatIds: nextContractorIds,
-      flats: enforcedFlats,
-      landowners,
-    });
+    const syncedShares = syncSharesPreservingOwners(enforcedFlats, nextContractorIds);
 
     onChangeParams({
       ...params,
@@ -1184,7 +1198,19 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
 
   // Normalize landowner share percentages to total 100% and sync with flats
   const handleNormalizeLandownerShares = () => {
-    const synced = recalculateCentralLandSharesFromFlats(params);
+    const normalizedOwners = normalizeLandownerSharesTo100(
+      landowners,
+      defaultShareDenominator,
+      'proportional'
+    );
+    const synced = syncFlatLandSharesFromLandowners(
+      {
+        flats: params.flats,
+        contractorFlatIds: params.contractorFlatIds,
+        totalLandShareDenominator: defaultShareDenominator,
+      },
+      normalizedOwners
+    );
     onChangeParams({
       ...params,
       flats: synced.flats,
@@ -2882,7 +2908,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                         </span>
                         <span className={mutedText} aria-hidden="true">·</span>
                         <span className={`font-mono text-[11px] tabular-nums font-semibold ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
-                          %{sharePct.toFixed(1)}
+                          %{formatSharePercentLabel(sharePct)}
                         </span>
                       </button>
                     );
@@ -4687,7 +4713,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                             <option value="__CONTRACTOR__">Müteahhit Payı</option>
                                             {landowners.map((owner) => (
                                               <option key={owner.id} value={owner.id}>
-                                                {formatLandownerDisplayName(owner)} (%{getOwnerSharePercent(owner).toFixed(1)})
+                                                {formatLandownerDisplayName(owner)} (%{formatSharePercentLabel(getOwnerSharePercent(owner))})
                                               </option>
                                             ))}
                                           </select>
@@ -5391,7 +5417,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                           <option value="__CONTRACTOR__">Müteahhit Payı</option>
                           {landowners.map((owner) => (
                             <option key={owner.id} value={owner.id}>
-                              {formatLandownerDisplayName(owner)} (%{getOwnerSharePercent(owner).toFixed(1)})
+                              {formatLandownerDisplayName(owner)} (%{formatSharePercentLabel(getOwnerSharePercent(owner))})
                             </option>
                           ))}
                         </select>
@@ -5897,7 +5923,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                     <option value="__CONTRACTOR__">Müteahhit Payı</option>
                                     {landowners.map((owner) => (
                                       <option key={owner.id} value={owner.id}>
-                                        {formatLandownerDisplayName(owner)} (%{getOwnerSharePercent(owner).toFixed(1)})
+                                        {formatLandownerDisplayName(owner)} (%{formatSharePercentLabel(getOwnerSharePercent(owner))})
                                       </option>
                                     ))}
                                   </select>
@@ -5928,7 +5954,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                       <span>
                                         Hisse:{' '}
                                         <strong className={`font-mono tabular-nums ${strongText}`}>
-                                          %{getOwnerSharePercent(drawerLinkedOwner).toFixed(1)}
+                                          %{formatSharePercentLabel(getOwnerSharePercent(drawerLinkedOwner))}
                                         </strong>
                                       </span>
                                     </div>
