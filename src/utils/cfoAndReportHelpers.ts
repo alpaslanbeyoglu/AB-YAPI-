@@ -1,4 +1,5 @@
 import { BuildingModelParams, CalculationResult, FlatCalcResult, ProjectParams } from '../types';
+import { getConcreteGradeName } from './calculatorEngine';
 
 export interface LiquidityHealthStatus {
   level: 'stable' | 'caution' | 'critical';
@@ -21,11 +22,14 @@ export interface CfoTimelinePhase {
 
 export function calculateLiquidityScore(
   grantDelayDays: number,
-  ownerTimelinessPercent: number
+  ownerTimelinessPercent: number,
+  hasPublicSupport = true
 ): number {
   let score = 92;
-  if (grantDelayDays > 30) score -= 10;
-  if (grantDelayDays > 45) score -= 12;
+  if (hasPublicSupport) {
+    if (grantDelayDays > 30) score -= 10;
+    if (grantDelayDays > 45) score -= 12;
+  }
   if (ownerTimelinessPercent < 90) score -= 8;
   if (ownerTimelinessPercent < 75) score -= 15;
   return Math.max(50, Math.min(100, Math.round(score)));
@@ -67,39 +71,79 @@ export function buildCfoTimelinePhases(
   results: CalculationResult,
   grantDelayDays: number
 ): CfoTimelinePhase[] {
-  const grandTotal = Math.max(0, results.grandTotal || 0);
   const totalMonths = Math.max(4, results.finalMonths || params.manualMonths || 12);
 
   const flats = results.flatResults || [];
   const ownerFlats = flats.filter((f) => !f.isContractorShare);
   const totalGrants = ownerFlats.reduce((sum, f) => sum + (f.usedGrant || 0), 0);
   const totalCredits = ownerFlats.reduce((sum, f) => sum + (f.usedCredit || 0), 0);
+  const totalPublicSupport = totalGrants + totalCredits;
+  const hasPublicSupport = params.transformationStatus !== 'none' && totalPublicSupport > 0;
+  const isContractorShareModel = params.projectModel === 'contractorShare';
   const totalDownPayments = ownerFlats.reduce((sum, f) => sum + (f.downPayment || 0), 0);
 
-  const officialCost = Math.max(0, results.officialCost || 0);
-  const sgkSalesCost = Math.max(0, results.sgkSalesCost || 0);
-  const kabaTotalCost = Math.max(0, results.kabaTotalCost || 0);
-  const systemsCost = Math.max(0, results.systemsCost || 0);
-  const finishingTotalCost = Math.max(0, results.finishingTotalCost || 0);
+  const concreteLabel = getConcreteGradeName(params);
+  const s1 = params.stage1Pay ?? 20;
+  const s2 = params.stage2Pay ?? 25;
+  const s3 = params.stage3Pay ?? 25;
+  const s4 = params.stage4Pay ?? 20;
+  const s5 = params.stage5Pay ?? 10;
+  const paymentPlanType = params.paymentPlanType || 'stages';
 
-  // Distribute 100% of sgkSalesCost across the 5 construction phases (0.15 + 0.30 + 0.25 + 0.15 + 0.15 = 1.00)
-  // and allocate any extra common/inflation residual proportionally so total phase budget matches subTotalCost.
-  const baseExpenses = [
-    officialCost + sgkSalesCost * 0.15,
-    kabaTotalCost * 0.55 + sgkSalesCost * 0.30,
-    kabaTotalCost * 0.45 + sgkSalesCost * 0.25,
-    systemsCost + finishingTotalCost * 0.40 + sgkSalesCost * 0.15,
-    finishingTotalCost * 0.60 + sgkSalesCost * 0.15,
-  ];
+  const formatStageOwnerIncome = (stageIndex: number, pct: number, stageTitle: string): string => {
+    const stageRowIncome = results.cashFlowRows?.[stageIndex]?.income ?? 0;
+    if (isContractorShareModel && stageRowIncome <= 0) {
+      return `${stageTitle} — Müteahhit Payı Satış / Öz Kaynak Finansmanı`;
+    }
+    if (paymentPlanType === 'installments') {
+      return stageRowIncome > 0
+        ? `Malikler Aylık Taksit Tahsilatı (${stageTitle}) ~ ${stageRowIncome.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`
+        : `Malikler Aylık Taksit Tahsilatı (${stageTitle})`;
+    }
+    if (paymentPlanType === 'hybrid') {
+      return stageRowIncome > 0
+        ? `Malikler Hibrit Taksit + Hakediş Tahsilatı (${stageTitle}) ~ ${stageRowIncome.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`
+        : `Malikler Hibrit Ödeme (${stageTitle})`;
+    }
+    return stageRowIncome > 0
+      ? `Malikler ${stageIndex + 1}. Aşama Ödemesi (%${pct} · ${stageTitle}) ~ ${stageRowIncome.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`
+      : `Malikler ${stageIndex + 1}. Aşama Ödemesi (%${pct} · ${stageTitle})`;
+  };
 
-  const baseSum = baseExpenses.reduce((acc, v) => acc + v, 0);
-  const targetSubTotal = Math.max(0, results.subTotalCost || baseSum);
-  const residual = targetSubTotal - baseSum;
+  // Single source of truth: use cashFlowRows expenses whenever available (5 stages), so Section 4 & Section 5 match 1:1.
+  // Fall back to category-based allocation when cashFlowRows is not provided (e.g., partial unit fixtures).
+  const hasAuthoritativeCashFlow =
+    Array.isArray(results.cashFlowRows) &&
+    results.cashFlowRows.length === 5 &&
+    results.cashFlowRows.reduce((acc, r) => acc + Math.max(0, r.expense || 0), 0) > 0;
 
-  const adjustedExpenses =
-    baseSum > 0 && Math.abs(residual) > 1
-      ? baseExpenses.map((amount) => Math.max(0, amount + residual * (amount / baseSum)))
-      : baseExpenses;
+  let adjustedExpenses: number[];
+  if (hasAuthoritativeCashFlow) {
+    adjustedExpenses = results.cashFlowRows.map((row) => Math.max(0, row.expense || 0));
+  } else {
+    const officialCost = Math.max(0, results.officialCost || 0);
+    const sgkSalesCost = Math.max(0, results.sgkSalesCost || 0);
+    const kabaTotalCost = Math.max(0, results.kabaTotalCost || 0);
+    const systemsCost = Math.max(0, results.systemsCost || 0);
+    const finishingTotalCost = Math.max(0, results.finishingTotalCost || 0);
+
+    const baseExpenses = [
+      officialCost + sgkSalesCost * 0.15,
+      kabaTotalCost * 0.55 + sgkSalesCost * 0.30,
+      kabaTotalCost * 0.45 + sgkSalesCost * 0.25,
+      systemsCost + finishingTotalCost * 0.40 + sgkSalesCost * 0.15,
+      finishingTotalCost * 0.60 + sgkSalesCost * 0.15,
+    ];
+
+    const baseSum = baseExpenses.reduce((acc, v) => acc + v, 0);
+    const targetSubTotal = Math.max(0, results.subTotalCost || baseSum);
+    const residual = targetSubTotal - baseSum;
+
+    adjustedExpenses =
+      baseSum > 0 && Math.abs(residual) > 1
+        ? baseExpenses.map((amount) => Math.max(0, amount + residual * (amount / baseSum)))
+        : baseExpenses;
+  }
 
   const totalPhaseExpense = adjustedExpenses.reduce((acc, v) => acc + v, 0);
 
@@ -108,7 +152,7 @@ export function buildCfoTimelinePhases(
   if (totalPhaseExpense > 0) {
     const rawShares = adjustedExpenses.map((val) => (val / totalPhaseExpense) * 100);
     const floored = rawShares.map((s) => Math.floor(s));
-    let remainder = 100 - floored.reduce((acc, v) => acc + v, 0);
+    const remainder = 100 - floored.reduce((acc, v) => acc + v, 0);
     const fractionalOrder = rawShares
       .map((s, idx) => ({ idx, frac: s - floored[idx] }))
       .sort((a, b) => b.frac - a.frac);
@@ -121,6 +165,18 @@ export function buildCfoTimelinePhases(
   const m2End = Math.max(3, Math.ceil(totalMonths * 0.4));
   const m3End = Math.max(m2End + 1, Math.ceil(totalMonths * 0.65));
   const m4End = Math.max(m3End + 1, Math.ceil(totalMonths * 0.85));
+
+  const phase1IncomeItems: string[] = isContractorShareModel && totalDownPayments <= 0
+    ? [
+        'Müteahhit Başlangıç Öz Kaynak Sermayesi',
+        'Yüklenici payı bağımsız bölüm ön satış / lansman tahsilatı',
+      ]
+    : [
+        totalDownPayments > 0
+          ? `Malikler Peşinat Ödemeleri ~ ${totalDownPayments.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`
+          : formatStageOwnerIncome(0, s1, 'Sözleşme & Peşinat'),
+        'Müteahhit Başlangıç Öz Kaynak Sermayesi',
+      ];
 
   return [
     {
@@ -135,17 +191,13 @@ export function buildCfoTimelinePhases(
         'Zemin etüdü, jeoloji raporları & yapı denetim hizmet bedeli',
         'Şantiye kurulumu, konteyner, geçici elektrik/su abonelikleri ve başlangıç SGK dosya açılışı',
       ],
-      incomeItems: [
-        `Malikler Peşinat Ödemeleri (%20-25) ~ ${
-          totalDownPayments > 0
-            ? totalDownPayments.toLocaleString('tr-TR', { maximumFractionDigits: 0 }) + ' ₺'
-            : (grandTotal * 0.2).toLocaleString('tr-TR', { maximumFractionDigits: 0 }) + ' ₺'
-        }`,
-        'Müteahhit Başlangıç Öz Kaynak Sermayesi',
-      ],
-      grantPayoutStatus: 'Henüz Kamu Hakedişi Başlamadı (Sıfır Hakediş)',
-      cfoAdvice:
-        'Sözleşme imzasında malik peşinatları eksiksiz tahsil edilmelidir. Resmi harçlar ve proje giderleri peşin ödendiğinden başlangıçta öz kaynak hazır bulundurulmalıdır.',
+      incomeItems: phase1IncomeItems,
+      grantPayoutStatus: hasPublicSupport
+        ? 'Henüz Kamu Hakedişi Başlamadı (Sıfır Hakediş)'
+        : 'Öz Kaynaklı Finansman (6306 Kamu Hakedişi Yok)',
+      cfoAdvice: isContractorShareModel
+        ? 'Kat karşılığı modelde ruhsat, proje ve şantiye kurulumu giderleri tamamen yüklenici öz kaynağından karşılandığından başlangıç işletme sermayesi hazır tutulmalıdır.'
+        : 'Sözleşme imzasında malik peşinatları eksiksiz tahsil edilmelidir. Resmi harçlar ve proje giderleri peşin ödendiğinden başlangıçta öz kaynak hazır bulundurulmalıdır.',
       riskLevel: 'Low',
     },
     {
@@ -156,20 +208,25 @@ export function buildCfoTimelinePhases(
       estimatedExpense: adjustedExpenses[1],
       expenseItems: [
         'Hafriyat & kazı firması, kaya kırıcı & nakliye',
-        'C30/35 Hazır beton alımları (Radye temel & bodrum perdeleri)',
+        `${concreteLabel} alımları (Radye temel & bodrum perdeleri)`,
         'Nervürlü demir donatı alımı (Ton bazlı demir tüccarı)',
         'Kalıpçı, demirci ve beton döküm taşeron hakedişleri',
         'SGK asgari işçilik stopaj ve prim ödemeleri',
       ],
       incomeItems: [
-        'Malikler 2. Aşama Taksiti (%25 Subasman Vizesi)',
-        `1. Kamu / Banka Hakedişi (Temel Vizesi) ~ Tahmini: ${(
-          (totalGrants + totalCredits) *
-          0.25
-        ).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`,
+        formatStageOwnerIncome(1, s2, 'Subasman Vizesi'),
+        ...(hasPublicSupport
+          ? [
+              `1. Kamu / Banka Hakedişi (Temel Vizesi) ~ Tahmini: ${(totalPublicSupport * 0.25).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`,
+            ]
+          : []),
       ],
-      grantPayoutStatus: `Hakediş vizesi onayından sonra ~${grantDelayDays} gün içinde hesaba geçer`,
-      cfoAdvice: `Kamu hakediş ödemelerinde ${grantDelayDays} günlük bürokratik gecikme riski mevcuttur. Beton ve demir tedarikçilerine 30-60 günlük vadeli çek/akreditif verilmeli veya peşinat bakiyesi köprü finansmanı olarak kullanılmalıdır.`,
+      grantPayoutStatus: hasPublicSupport
+        ? `Hakediş vizesi onayından sonra ~${grantDelayDays} gün içinde hesaba geçer`
+        : 'Öz Kaynak / Malik Tahsilatı (Kamu Hakedişi Yok)',
+      cfoAdvice: hasPublicSupport
+        ? `Kamu hakediş ödemelerinde ${grantDelayDays} günlük bürokratik gecikme riski mevcuttur. Beton ve demir tedarikçilerine 30-60 günlük vadeli çek/akreditif verilmeli veya peşinat bakiyesi köprü finansmanı olarak kullanılmalıdır.`
+        : 'Hafriyat, beton ve demir yoğun nakit çıkışı gerektirdiğinden tedarikçilerle 30-60 günlük vade planlanmalı; malik/satış tahsilat takvimi temel betonu öncesinde kilitlenmelidir.',
       riskLevel: 'High',
     },
     {
@@ -185,15 +242,18 @@ export function buildCfoTimelinePhases(
         'Dış cephe iskelesi kurulumu, iş güvenliği fileleri ve dönem SGK primleri',
       ],
       incomeItems: [
-        'Malikler 3. Aşama Taksiti (%25 Kat Betonları)',
-        `2. Kamu / Banka Hakedişi (Kaba Yapı Bitiş Vizesi) ~ Tahmini: ${(
-          (totalGrants + totalCredits) *
-          0.3
-        ).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`,
+        formatStageOwnerIncome(2, s3, 'Kaba Yapı Bitimi'),
+        ...(hasPublicSupport
+          ? [
+              `2. Kamu / Banka Hakedişi (Kaba Yapı Bitiş Vizesi) ~ Tahmini: ${(totalPublicSupport * 0.3).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`,
+            ]
+          : []),
       ],
-      grantPayoutStatus: 'Yapı Denetim kat vizeleri sonrası 15-30 gün içi ödeme',
+      grantPayoutStatus: hasPublicSupport
+        ? 'Yapı Denetim kat vizeleri sonrası 15-30 gün içi ödeme'
+        : 'Öz Kaynak / Malik Tahsilatı (Kamu Hakedişi Yok)',
       cfoAdvice:
-        'Tuğla ve çatı malzemesi toplu alımlarında peşin ödeme iskontoları (%5-%8) değerlendirilmelidir. Maliklerin kat beton taksit ödemeleri aksatılmadan takip edilmelidir.',
+        'Tuğla ve çatı malzemesi toplu alımlarında peşin ödeme iskontoları (%5-%8) değerlendirilmelidir. Kaba yapı bitimindeki tahsilat takvimi aksatılmadan takip edilmelidir.',
       riskLevel: 'Medium',
     },
     {
@@ -209,13 +269,16 @@ export function buildCfoTimelinePhases(
         'Kara sıva, alçı sıva, şap dökümü, dış cephe mantolama ve dönem SGK primleri',
       ],
       incomeItems: [
-        'Malikler 4. Aşama Taksiti (%15-20 İnce Yapı)',
-        `3. Kamu / Banka Hakedişi (Tesisat & Sıva Vizesi) ~ Tahmini: ${(
-          (totalGrants + totalCredits) *
-          0.25
-        ).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`,
+        formatStageOwnerIncome(3, s4, 'İnce Yapı & Tesisat'),
+        ...(hasPublicSupport
+          ? [
+              `3. Kamu / Banka Hakedişi (Tesisat & Sıva Vizesi) ~ Tahmini: ${(totalPublicSupport * 0.25).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`,
+            ]
+          : []),
       ],
-      grantPayoutStatus: 'Yapı Denetim tesisat vizesi onayında hesaba yatar',
+      grantPayoutStatus: hasPublicSupport
+        ? 'Yapı Denetim tesisat vizesi onayında hesaba yatar'
+        : 'Öz Kaynak / Malik Tahsilatı (Kamu Hakedişi Yok)',
       cfoAdvice:
         'Asansör ve PVC doğrama tedarik süreleri uzun olduğundan (45-60 gün), sipariş avansları kaba inşaatın sonunda ödenerek üretim bandına alınmalıdır.',
       riskLevel: 'Medium',
@@ -233,13 +296,16 @@ export function buildCfoTimelinePhases(
         'SGK ilişiksizlik belgesi kapatma stopajı & belediye iskân harçları',
       ],
       incomeItems: [
-        'Malikler Son Taksit (%5-10 Anahtar Teslim & İskân)',
-        `4. Kamu / Banka Son Hakedişi (İskân Vizesi) ~ Tahmini: ${(
-          (totalGrants + totalCredits) *
-          0.2
-        ).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`,
+        formatStageOwnerIncome(4, s5, 'İskân & Anahtar Teslim'),
+        ...(hasPublicSupport
+          ? [
+              `4. Kamu / Banka Son Hakedişi (İskân Vizesi) ~ Tahmini: ${(totalPublicSupport * 0.2).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`,
+            ]
+          : []),
       ],
-      grantPayoutStatus: 'Belediye iskân belgesi düzenlendikten sonra kapanış ödemesi',
+      grantPayoutStatus: hasPublicSupport
+        ? 'Belediye iskân belgesi düzenlendikten sonra kapanış ödemesi'
+        : 'Anahtar teslim ve iskân kapanış tahsilatı',
       cfoAdvice:
         'SGK ilişiksizlik primi ve belediye iskân harçları peşin ödenmeden yapı kullanım izni alınamaz. Şantiye kasasında iskân süreci için mutlaka en az %5 nakit rezerv tutulmalıdır.',
       riskLevel: 'Low',

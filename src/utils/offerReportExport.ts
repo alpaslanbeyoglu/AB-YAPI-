@@ -66,7 +66,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
   if (presentation.showIntroPresentation) {
     introPageHtml = `
   <!-- SUNUM VE GİRİŞ SAYFASI -->
-  <div style="page-break-after: always; break-after: page; padding: 24px; border: 1px solid #e2e8f0; border-radius: 20px; margin-bottom: 30px; background: #faf5ff; display: flex; flex-direction: column; justify-content: space-between; min-height: 250mm; box-sizing: border-box;">
+  <div data-print-section="intro_page" data-print-label="Sunum ve Önsöz Sayfası" style="page-break-after: always; break-after: page; padding: 24px; border: 1px solid #e2e8f0; border-radius: 20px; margin-bottom: 30px; background: #faf5ff; display: flex; flex-direction: column; justify-content: space-between; min-height: 250mm; box-sizing: border-box;">
     <div>
       <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #6b21a8; padding-bottom:15px; margin-bottom:25px;">
         <div style="display:flex; align-items:center; gap:12px;">
@@ -124,7 +124,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 
     historyPageHtml = `
   <!-- FİRMA GEÇMİŞİ VE KURUMSAL PROFİL SAYFASI -->
-  <div style="page-break-after: always; break-after: page; padding: 22px; border: 1px solid #e2e8f0; border-radius: 18px; margin-bottom: 25px; background: #ffffff; display: flex; flex-direction: column; justify-content: space-between; min-height: 240mm; box-sizing: border-box;">
+  <div data-print-section="company_history" data-print-label="Kurumsal Profil ve Referanslar" style="page-break-after: always; break-after: page; padding: 22px; border: 1px solid #e2e8f0; border-radius: 18px; margin-bottom: 25px; background: #ffffff; display: flex; flex-direction: column; justify-content: space-between; min-height: 240mm; box-sizing: border-box;">
     <div>
       <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #6b21a8; padding-bottom:12px; margin-bottom:16px;">
         <div style="display:flex; align-items:center; gap:12px;">
@@ -243,7 +243,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
   ${historyPageHtml}
 
   <!-- HEADER & CORPORATE BRANDING -->
-  <div class="avoid-break" style="border-bottom:2px solid #0f172a;padding-bottom:12px;margin-bottom:14px;">
+  <div data-print-section="header" data-print-label="Firma Anteti ve İletişim Bilgileri" data-print-required="true" class="avoid-break" style="border-bottom:2px solid #0f172a;padding-bottom:12px;margin-bottom:14px;">
     <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;">
       <div style="display:flex;align-items:center;gap:12px;">
         ${vis.showLogo && compLogoEsc ? `<img src="${compLogoEsc}" alt="${compNameEsc}" style="max-height:54px;max-width:140px;object-fit:contain;" />` : ''}
@@ -265,7 +265,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 
   <!-- PROPOSAL TITLE & METADATA BAR -->
   ${presentation.showProposalHeader ? `
-  <div class="avoid-break" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:14px;">
+  <div data-print-section="proposal_meta" data-print-label="Teklif Başlığı ve Geçerlilik Künyesi" class="avoid-break" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:14px;">
     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
       <div>
         <span class="badge ${isContractorShareModel ? 'badge-emerald' : 'badge-indigo'}">
@@ -289,7 +289,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 
   <!-- PROJE VİZYON VE YAŞAM DEĞERLERİ (3 CARDS) -->
   ${presentation.showVisionCards ? `
-  <div class="avoid-break" style="margin-bottom:14px;">
+  <div data-print-section="vision_cards" data-print-label="Proje Vizyon ve Değer Kartları" class="avoid-break" style="margin-bottom:14px;">
     <div class="grid-3">
       <div class="card-muted" style="border-left:3px solid #4f46e5;">
         <div style="font-weight:bold;font-size:11px;color:#1e1b4b;margin-bottom:4px;">✨ Yaşam Odaklı Tasarım</div>
@@ -314,7 +314,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 
   <!-- I. PROJE KÜNYESİ, ARSA VE BİNA ÖZELLİKLERİ -->
   ${presentation.showTechnicalSummary ? `
-  <div class="avoid-break" style="margin-bottom:14px;">
+  <div data-print-section="project_specs" data-print-label="I. Proje Künyesi, Arsa ve Bina Özellikleri" class="avoid-break" style="margin-bottom:14px;">
     <div class="section-header">I. Proje Künyesi, Arsa ve Bina Özellikleri</div>
     <div class="grid-4" style="margin-bottom:8px;">
       <div class="card-muted">
@@ -358,7 +358,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 
   <!-- BAĞIMSIZ BÖLÜM PAYLAŞIMI VE KAT DAĞILIMI -->
   ${sharing.totalUnitCount > 0 ? `
-  <div style="margin-bottom:14px;">
+  <div data-print-section="unit_sharing" data-print-label="Bağımsız Bölüm Paylaşımı ve Kat Dağılımı" style="margin-bottom:14px;">
     <div class="section-header">Bağımsız Bölüm Paylaşımı ve Kat Dağılımı</div>
     <div class="grid-3 avoid-break" style="margin-bottom:8px;">
       <div class="card-muted">
@@ -436,14 +436,14 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
   </div>` : ''}
 
   ${projectBrands?.show ? `
-  <div class="avoid-break" style="margin-bottom:14px;border:1px solid #c7d2fe;border-radius:12px;background:#f8faff;padding:14px;">
+  <div data-print-section="project_brands" data-print-label="Projede Kullanılacak Marka ve Ürünler" class="avoid-break" style="margin-bottom:14px;border:1px solid #c7d2fe;border-radius:12px;background:#f8faff;padding:14px;">
     <div class="section-header" style="margin-top:0;">Projede Kullanılacak Marka ve Ürünler</div>
     <p style="font-size:9.5px;color:#334155;line-height:1.55;white-space:pre-wrap;margin:0;">${e(projectBrands.text || 'Marka ve ürün bilgileri teklif aşamasında belirtilmemiştir.')}</p>
   </div>
   ` : ''}
 
   ${offerCostCoverage.length > 0 ? `
-  <div class="avoid-break" style="margin-bottom:14px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;padding:14px;">
+  <div data-print-section="cost_coverage" data-print-label="Zorunlu Giderlerin Teklif Kapsamı" class="avoid-break" style="margin-bottom:14px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;padding:14px;">
     <div class="section-header" style="margin-top:0;">Zorunlu Giderlerin Teklif Kapsamı</div>
     <table style="width:100%;border-collapse:collapse;font-size:9.5px;">
       <tbody>
@@ -456,7 +456,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 
   <!-- III. YAPISAL KALİTE VE TEKNİK STANDARTLAR -->
   ${presentation.showQualityStandards ? `
-  <div class="avoid-break" style="margin-bottom:14px;">
+  <div data-print-section="quality_standards" data-print-label="III. Yapısal Kalite ve Teknik Standartlar" class="avoid-break" style="margin-bottom:14px;">
     <div class="section-header">III. Yapısal Kalite ve Teknik Standartlar</div>
     <div class="grid-2">
       <div class="card-muted" style="border-left:3px solid #3b82f6;">
@@ -475,7 +475,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 
     <!-- TEKLİ PAKET KAPSAMINDAKİ TEKNİK KONFOR DONANIMLARI (YALNIZCA DAHİL ÖZELLİKLER) -->
     ${!isDualOffer && presentation.showInnovativeOptions && includedInnovativeOptions.length > 0 ? `
-    <div style="margin-top:10px;background:linear-gradient(135deg, #fdf8ff 0%, #f4f5ff 100%);border:1px solid #e9d5ff;border-radius:12px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,0.02);">
+    <div data-testid="single-offer-comfort-section" style="margin-top:10px;background:linear-gradient(135deg, #fdf8ff 0%, #f4f5ff 100%);border:1px solid #e9d5ff;border-radius:12px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,0.02);">
       <div style="font-weight:900;font-size:11px;color:#581c87;margin-bottom:8px;text-transform:uppercase;display:flex;align-items:center;gap:4px;">
         ✨ Teklif Kapsamındaki Yapısal Kalite ve Yaşam Konforu Donanımları
       </div>
@@ -505,7 +505,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 
     <!-- ÇİFT TEKLİF & SEÇENEK KARŞILAŞTIRMA MATRİSİ (DUAL OFFER İÇİN) -->
     ${isDualOffer && dualOffer && presentation.showDualOfferMatrix ? `
-    <div style="margin-top:14px;background:#ffffff;border:2px solid #818cf8;border-radius:12px;padding:12px;box-shadow:0 2px 6px rgba(99,102,241,0.08);">
+    <div data-testid="dual-offer-matrix-section" style="margin-top:14px;background:#ffffff;border:2px solid #818cf8;border-radius:12px;padding:12px;box-shadow:0 2px 6px rgba(99,102,241,0.08);">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;border-bottom:1.5px solid #e0e7ff;padding-bottom:6px;">
         <div style="font-weight:900;font-size:11.5px;color:#312e81;text-transform:uppercase;display:flex;align-items:center;gap:6px;">
           📑 İkili Teklif & Paket Karşılaştırma Matrisi (Seçenekli Sunum)
@@ -609,7 +609,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 
   <!-- II. PROJE ÖZETİ VE FİNANSAL ÇERÇEVE -->
   ${presentation.showFinancialSummary ? `
-  <div class="avoid-break" style="margin-bottom:14px;">
+  <div data-print-section="financial_summary" data-print-label="II. Proje Özeti ve Finansal Çerçeve" class="avoid-break" style="margin-bottom:14px;">
     <div class="section-header">II. Proje Özeti ve Finansal Çerçeve</div>
     <div class="grid-2" style="align-items:stretch;">
       <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;">
@@ -689,7 +689,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 
   <!-- IV. ÖDEME VE TESLİM TAKVİMİ -->
   ${presentation.showPaymentTimeline ? `
-  <div class="avoid-break" style="margin-bottom:14px;">
+  <div data-print-section="payment_timeline" data-print-label="IV. Ödeme ve Teslim Takvimi" class="avoid-break" style="margin-bottom:14px;">
     <div class="section-header">IV. Ödeme ve Teslim Takvimi</div>
     <div class="grid-2">
       <div class="card-muted">
@@ -720,7 +720,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 
   <!-- 5. TEKLİF EKLERİ VE GÖRSELLERİ -->
   ${attachments.length > 0 ? `
-  <div class="avoid-break" style="margin-bottom:14px;">
+  <div data-print-section="attachments" data-print-label="5. Teklif Ekleri ve Görselleri" class="avoid-break" style="margin-bottom:14px;">
     <div class="section-header">5. Teklif Ekleri ve Görselleri</div>
     <div style="display:grid;grid-template-columns:${attachments.length === 1 ? '1fr' : '1fr 1fr'};gap:12px;">
       ${attachments
@@ -738,7 +738,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 
   <!-- 6. KURUMSAL TAAHHÜTLER VE HUKUKİ KORUMA PROTOKOLÜ -->
   ${presentation.showLegalTaahhut ? `
-  <div class="avoid-break" style="margin-bottom:14px;">
+  <div data-print-section="legal_commitments" data-print-label="6. Kurumsal Taahhütler ve Hukuki Koruma" class="avoid-break" style="margin-bottom:14px;">
     <div class="section-header">6. Kurumsal Taahhütler ve Hukuki Koruma Protokolü</div>
     <div class="grid-3">
       <div class="card-muted" style="border-left:3px solid #4f46e5; margin-bottom:8px;">
@@ -791,13 +791,13 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 
   <!-- TEKLİF EK MADDELERİ VE ÖZEL AÇIKLAMALAR -->
   ${publicNotes.length > 0 ? `
-  <div class="avoid-break" style="margin-bottom:14px;">
+  <div data-print-section="public_notes" data-print-label="Proje Açıklamaları ve Özel Notlar" class="avoid-break" style="margin-bottom:14px;">
     <div class="section-header">Proje Açıklamaları ve Özel Notlar</div>
     <div class="card-muted" style="font-size:9.5px;color:#334155;line-height:1.5;white-space:pre-wrap;">${e(publicNotes)}</div>
   </div>
   ` : ''}
   ${additionalClauses.length > 0 ? `
-  <div class="avoid-break" style="margin-bottom:14px;">
+  <div data-print-section="additional_clauses" data-print-label="Teklif Ek Maddeleri ve Özel Hükümler" class="avoid-break" style="margin-bottom:14px;">
     <div class="section-header">Teklif Ek Maddeleri ve Özel Hükümler</div>
     <div class="card-muted">
       <ol style="margin:0;padding-left:16px;font-size:9.5px;color:#334155;line-height:1.45;">
@@ -808,7 +808,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
   ` : ''}
 
   <!-- 7. MARKA KATALOĞU VE KALİTE ÇÖZÜM ORTAKLARI (VEYA MUADİLLERİ) -->
-  <div class="avoid-break" style="margin-bottom:16px;">
+  <div data-print-section="brand_catalog" data-print-label="7. Marka Kataloğu ve Çözüm Ortakları" class="avoid-break" style="margin-bottom:16px;">
     <div class="section-header">7. Marka Kataloğu ve Çözüm Ortakları (Veya Muadilleri)</div>
     <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:12px; margin-bottom:8px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:1px solid #e2e8f0; padding-bottom:6px;">
@@ -1012,7 +1012,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 
   <!-- 8. YETKİLİ İMZA VE KAŞE PROTOKOLÜ -->
   ${presentation.showContractorSignature ? `
-  <div class="avoid-break" style="margin-top:16px;border-top:2px solid #0f172a;padding-top:14px;">
+  <div data-print-section="signatures" data-print-label="8. Yetkili İmza ve Kaşe Protokolü" class="avoid-break" style="margin-top:16px;border-top:2px solid #0f172a;padding-top:14px;">
     <div class="grid-2">
       <div style="text-align:center;border-right:1px dashed #cbd5e1;padding-right:16px;">
         <div style="font-weight:bold;font-size:11px;color:#0f172a;">ARSA SAHİPLERİ / BİNA YÖNETİMİ</div>

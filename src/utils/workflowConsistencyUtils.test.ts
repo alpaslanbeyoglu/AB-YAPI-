@@ -1951,6 +1951,46 @@ describe('1. Aşama Merkezi Malik Kayıt Defteri (Single Source of Truth) Senkro
     expect(formatIndependentUnitTitle({ id: 6, flatType: 'duplex' })).toBe('Dubleks 6');
     expect(formatIndependentUnitTitle({ id: 3, flatType: 'standard' })).toBe('Daire 3');
   });
+
+  it('Zemin iyileştirme ve sabit kazı gideri costMultiplier ile tam 1 kez ölçeklenir (çift çarpım olmaz)', () => {
+    const base = createSampleProject({
+      buildingType: 'commercial',
+      costMultiplier: 1.2,
+      soilType: 'weak',
+      hasSoilImprovement: false,
+      soilImprovementType: 'none',
+      soilImprovementCostPerBaseM2: 2000,
+      soilImprovementFixedCost: 0,
+    });
+    const baseRes = calculateProject(base);
+
+    const withSoil = createSampleProject({
+      buildingType: 'commercial',
+      costMultiplier: 1.2,
+      soilType: 'weak',
+      hasSoilImprovement: true,
+      soilImprovementType: 'bored_pile',
+      soilImprovementCostPerBaseM2: 2000,
+      soilImprovementFixedCost: 150000,
+    });
+    const withSoilRes = calculateProject(withSoil);
+
+    const expectedSoilDelta = Math.round(((withSoilRes.soilImprovementCost || 0) + 150000) * 1.2 * 100) / 100;
+    const actualKabaDelta = Math.round((withSoilRes.kabaTotalCost - baseRes.kabaTotalCost) * 100) / 100;
+    expect(actualKabaDelta).toBeCloseTo(expectedSoilDelta, 1);
+  });
+
+  it('Ortak Ekstra Malik Gideri varken subTotalCost + profitAmount + manualEqualExtraCost = grandTotal eşitliği korunur', () => {
+    const project = createSampleProject({
+      profitRate: 25,
+      manualFlatUnitPrice: undefined,
+      manualShopUnitPrice: undefined,
+      manualEqualExtraCost: 350000,
+      manualEqualExtraCostLabel: 'Yıkım ve Enkaz Kaldırma',
+    });
+    const res = calculateProject(project);
+    expect(Math.round((res.subTotalCost + res.profitAmount + 350000) * 100) / 100).toBe(res.grandTotal);
+  });
 });
 
 

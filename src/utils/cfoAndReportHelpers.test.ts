@@ -103,4 +103,54 @@ describe('cfoAndReportHelpers', () => {
     );
     expect(getEffectiveModelUnitCount({ flatCount: 12, hasGroundFloorShop: true, shopCount: 2 }, { flatCount: 14, flats: [] }, 8)).toBe(14);
   });
+
+  it('syncs CFO timeline expenses 1:1 with results.cashFlowRows when present', () => {
+    const params = { manualMonths: 12, transformationStatus: 'none' } as ProjectParams;
+    const results = {
+      grandTotal: 25_000_000,
+      subTotalCost: 20_000_000,
+      finalMonths: 12,
+      flatResults: [],
+      cashFlowRows: [
+        { name: '1. Aşama', income: 5_000_000, expense: 2_000_000, periodBalance: 3_000_000, cumulativeBalance: 3_000_000 },
+        { name: '2. Aşama', income: 5_000_000, expense: 4_000_000, periodBalance: 1_000_000, cumulativeBalance: 4_000_000 },
+        { name: '3. Aşama', income: 5_000_000, expense: 6_000_000, periodBalance: -1_000_000, cumulativeBalance: 3_000_000 },
+        { name: '4. Aşama', income: 5_000_000, expense: 5_000_000, periodBalance: 0, cumulativeBalance: 3_000_000 },
+        { name: '5. Aşama', income: 5_000_000, expense: 3_000_000, periodBalance: 2_000_000, cumulativeBalance: 5_000_000 },
+      ],
+    } as unknown as CalculationResult;
+
+    const phases = buildCfoTimelinePhases(params, results, 30);
+    expect(phases.map((p) => p.estimatedExpense)).toEqual([2_000_000, 4_000_000, 6_000_000, 5_000_000, 3_000_000]);
+    expect(phases.reduce((sum, p) => sum + p.expenseSharePercent, 0)).toBe(100);
+    // When transformationStatus is 'none', Phase 4 should not mention 6306/Yarısı Bizden support
+    expect(phases[3].incomeItems.join(' ')).not.toContain('Yarısı Bizden');
+    // Liquidity score without public support should not penalize grant delay days (100 - (100-90)*0.8 = 92)
+    expect(calculateLiquidityScore(90, 90, false)).toBe(92);
+    expect(calculateLiquidityScore(90, 90, false)).toBeGreaterThan(calculateLiquidityScore(90, 90, true));
+  });
+
+  it('adapts Phase 1 income messaging for contractorShare projects', () => {
+    const params = {
+      manualMonths: 14,
+      projectModel: 'contractorShare',
+      transformationStatus: 'none',
+    } as ProjectParams;
+    const results = {
+      grandTotal: 30_000_000,
+      subTotalCost: 24_000_000,
+      officialCost: 2_000_000,
+      sgkSalesCost: 2_000_000,
+      kabaTotalCost: 10_000_000,
+      systemsCost: 4_000_000,
+      finishingTotalCost: 6_000_000,
+      finalMonths: 14,
+      flatResults: [],
+    } as unknown as CalculationResult;
+
+    const phases = buildCfoTimelinePhases(params, results, 0);
+    expect(phases[0].incomeItems.join(' ')).toContain('Müteahhit');
+    expect(phases[0].incomeItems.join(' ')).toContain('Yüklenici payı');
+  });
 });
+

@@ -91,11 +91,10 @@ import {
 import { CostDetailsTab } from './CostDetailsTab';
 import { BuildingModelTab } from './BuildingModelTab';
 import { OwnersTab } from './OwnersTab';
-import { OfferTab } from './OfferTab';
+import { Stage8OfferContractWorkspace } from './Stage8OfferContract/Stage8OfferContractWorkspace';
 import { ConstructionProgressTab } from './ConstructionProgressTab';
 import { SpecificationTab } from './SpecificationTab';
 import { AdminReportTab } from './AdminReportTab';
-import { ContractTab } from './ContractTab';
 import { getInitialBuildingModelParams } from '../utils/buildingModelUtils';
 import { BuildingModelParams, SavedProjectData } from '../types';
 import {
@@ -2982,25 +2981,38 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                     );
                   })}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStage5SubView('takeoff');
-                    goToStage(6);
-                  }}
-                  className={`min-h-10 text-xs font-bold px-3.5 py-2 rounded-xl border transition-colors cursor-pointer ${focusRingClass} ${
-                    isDark
-                      ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
-                  }`}
-                >
-                  ← Metraj Cetveli (6. Aşama)
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStage5SubView('takeoff');
+                      goToStage(6);
+                    }}
+                    className={`min-h-10 text-xs font-bold px-3.5 py-2 rounded-xl border whitespace-nowrap transition-colors cursor-pointer ${focusRingClass} ${
+                      isDark
+                        ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    ← Metraj Cetveli (6. Aşama)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => goToStage(8)}
+                    className={`min-h-10 text-xs font-bold px-3.5 py-2 rounded-xl border whitespace-nowrap transition-colors cursor-pointer ${focusRingClass} ${
+                      isDark
+                        ? 'bg-indigo-600 hover:bg-indigo-500 text-white border-indigo-500'
+                        : 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-600'
+                    }`}
+                  >
+                    Teklif ve Sözleşme (8. Aşama) →
+                  </button>
+                </div>
               </div>
 
               {stage6SubView === 'cost' && (
                 <>
-                  {/* Yapı Sınıfı, Teslim Süresi ve Birim m² Maliyet Parametre Şeridi */}
+                  {/* Teslim Süresi ve Birim m² Maliyet Parametre Şeridi */}
                   <div id="stage6CostParamsCard" className={`${bgCard} rounded-2xl p-4 border shadow-xs`}>
                     <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
                       <div className="flex items-center gap-2">
@@ -3010,27 +3022,10 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                         </span>
                       </div>
                       <span className={`text-[11px] font-medium ${textMuted}`}>
-                        Yapı sınıfı, teslim süresi ve birim m² fiyatı doğrudan maliyet hesabını günceller
+                        Teslim süresi ve teklif birim m² fiyatı doğrudan maliyet ve takvim hesabını günceller
                       </span>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      {/* Yapı Sınıfı */}
-                      <div>
-                        <label htmlFor="stage6BuildingTypeSelect" className={`block text-[11px] font-bold uppercase mb-1 ${textMuted}`}>
-                          Yapı Sınıfı
-                        </label>
-                        <select
-                          id="stage6BuildingTypeSelect"
-                          value={params.buildingType || 'standard'}
-                          onChange={(e) => onChangeParams({ ...params, buildingType: e.target.value as any })}
-                          className={`w-full min-h-10 text-xs font-bold px-2.5 py-2 rounded-lg border ${inputBg} ${focusRingClass}`}
-                        >
-                          <option value="standard">Standart</option>
-                          <option value="luxury">Lüks (A+)</option>
-                          <option value="commercial">Ticari</option>
-                        </select>
-                      </div>
-
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       {/* Teslim Süresi */}
                       <div>
                         <label htmlFor="stage6DurationSelect" className={`block text-[11px] font-bold uppercase mb-1 ${textMuted}`}>
@@ -3047,17 +3042,19 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                             <option value="manual">Manuel</option>
                           </select>
                           {params.durationOption === 'manual' && (
-                            <input
-                              type="number"
-                              aria-label="Manuel teslim süresi (ay)"
-                              min="1"
-                              max="60"
-                              value={params.manualMonths || 18}
-                              onChange={(e) => onChangeParams({ ...params, manualMonths: Math.max(1, parseFloat(e.target.value) || 1) })}
-                              className={`w-16 min-h-10 text-xs font-mono tabular-nums font-bold px-2 py-2 rounded-lg border ${inputBg} ${focusRingClass}`}
-                            />
+                            <>
+                              <input
+                                type="number"
+                                aria-label="Manuel teslim süresi (ay)"
+                                min="1"
+                                max="60"
+                                value={params.manualMonths || 18}
+                                onChange={(e) => onChangeParams({ ...params, manualMonths: Math.max(1, parseFloat(e.target.value) || 1) })}
+                                className={`w-16 min-h-10 text-xs font-mono tabular-nums font-bold px-2 py-2 rounded-lg border ${inputBg} ${focusRingClass}`}
+                              />
+                              <span className={`text-xs font-semibold ${textMuted}`}>Ay</span>
+                            </>
                           )}
-                          <span className={`text-xs font-semibold ${textMuted}`}>Ay</span>
                         </div>
                       </div>
 
@@ -3113,68 +3110,26 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
             </div>
           )}
 
-          {/* 8. AŞAMA: TEKLİF VE SÖZLEŞME */}
+          {/* 8. AŞAMA: BİRLEŞİK TEKLİF VE SÖZLEŞME MERKEZİ */}
           {workbenchStage === 8 && (
-            <div className="space-y-4 animate-fade-in">
-              <div className={`${bgCard} rounded-2xl p-2 border shadow-xs flex flex-wrap items-center justify-between gap-2`}>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {[
-                    { id: 'offer' as const, label: 'Müşteri Teklifi ve Teklif Yönetimi', icon: FileText },
-                    { id: 'contract' as const, label: 'Resmi Yapım Sözleşmesi', icon: ScrollText },
-                  ].map((tab) => {
-                    const Icon = tab.icon;
-                    const isActive = stage8SubView === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setStage8SubView(tab.id)}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
-                          isActive
-                            ? 'bg-indigo-600 text-white shadow-xs'
-                            : isGray
-                              ? 'text-slate-300 hover:bg-slate-700/60'
-                              : 'text-slate-600 hover:bg-slate-100'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5" />
-                        <span>{tab.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => goToStage(9)}
-                  className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition-colors cursor-pointer"
-                >
-                  Proje ve Şantiye Yönetimi (9. Aşama) →
-                </button>
-              </div>
-
-              {stage8SubView === 'offer' && (
-                <OfferTab
-                  params={params}
-                  results={results}
-                  onUpdateParam={(k, v) => onChangeParams({ [k]: v })}
-                  onUpdateAllParams={(partial) => onChangeParams(partial)}
-                  onNavigateToSurec={() => goToStage(9)}
-                  onSaveOffer={onSaveOffer}
-                  onNavigateToContract={() => setStage8SubView('contract')}
-                  onSelectWorkbenchStage={goToStage}
-                  evaluation={workbenchEvaluation}
-                  theme={theme}
-                />
-              )}
-
-              {stage8SubView === 'contract' && (
-                <ContractTab
-                  params={params}
-                  results={results}
-                  onUpdateParam={(k, v) => onChangeParams({ [k]: v })}
-                  theme={theme}
-                />
-              )}
+            <div className="animate-fade-in">
+              <Stage8OfferContractWorkspace
+                params={params}
+                results={results}
+                onUpdateParam={(k, v) => onChangeParams({ [k]: v })}
+                onUpdateAllParams={(partial) => onChangeParams(partial)}
+                onNavigateToSurec={() => goToStage(9)}
+                onSaveOffer={onSaveOffer}
+                onSelectWorkbenchStage={goToStage}
+                evaluation={workbenchEvaluation}
+                theme={theme}
+                activeSection={stage8SubView}
+                onChangeActiveSection={(tab) => {
+                  if (tab === 'offer' || tab === 'contract') {
+                    setStage8SubView(tab);
+                  }
+                }}
+              />
             </div>
           )}
 

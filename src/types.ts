@@ -399,8 +399,9 @@ export interface ProjectParams {
   shopGrantAmountPerFlat?: number; // Dükkan (Ticari) başı manuel belirlenen hibe tutarı (TL) - Örn: 350.000 TL
   shopCreditAmountPerFlat?: number; // Dükkan (Ticari) başı manuel belirlenen kredi tutarı (TL) - Örn: 350.000 TL
 
-  // Özel Sözleşme Notları & İlave Maddeler
+  // Özel Sözleşme Notları & Yapılandırılmış Sözleşme Şartları
   customContractNotes?: string;
+  contractConfig?: ContractConfig;
 
   // Otopark Harcı Hesaplama Parametreleri
   parkingFeeMode?: 'included' | 'excluded' | 'none'; // Otopark harcı teklife dahil, hariç veya hesaplanmasın
@@ -1224,6 +1225,30 @@ export interface OfferMeta {
   internalNotes?: string;  // YALNIZCA FİRMA İÇİ — müşteri çıktısına ASLA aktarılmaz
   versions?: OfferVersionSnapshot[];
   statusHistory?: OfferStatusHistoryEntry[];
+}
+
+export type ContractDelayPenaltyMode = 'market_rent' | 'fixed_monthly' | 'daily_rate';
+
+export interface ContractCustomClause {
+  id: string;
+  title: string;
+  body: string;
+}
+
+export interface ContractConfig {
+  evacuationDays?: number;
+  delayPenaltyMode?: ContractDelayPenaltyMode;
+  delayPenaltyAmount?: number;
+  warrantyStructureYears?: number;
+  warrantyFinishYears?: number;
+  warrantyMechanicalYears?: number;
+  authorizedCourt?: string;
+  paymentGraceDays?: number;
+  workStopDays?: number;
+  deedTransferStages?: [number, number, number, number, number];
+  securityRetentionPercent?: number;
+  disabledArticleIds?: string[];
+  customClauses?: ContractCustomClause[];
 }
 
 export interface UnifiedCRMContact {

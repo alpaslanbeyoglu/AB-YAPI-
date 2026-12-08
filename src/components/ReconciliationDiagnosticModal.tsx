@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { ProjectParams, CalculationResult, AppTheme } from '../types';
 import {
   CheckCircle2,
@@ -8,17 +8,15 @@ import {
   Building2,
   Users,
   Layers,
-  ArrowRight,
   ShieldCheck,
   X,
-  Printer,
-  Sparkles,
-  HelpCircle,
   Calculator,
   RefreshCw,
-  PieChart,
   FileText
 } from 'lucide-react';
+import { exportHtmlToPdf, printHtmlContent } from '../utils/pdfExport';
+import { escapeHtml } from '../utils/cfoAndReportHelpers';
+import { PrintAndPdfButtons } from './PrintAndPdfButtons';
 
 interface ReconciliationDiagnosticModalProps {
   isOpen: boolean;
@@ -89,8 +87,120 @@ export const ReconciliationDiagnosticModal: React.FC<ReconciliationDiagnosticMod
     }
   };
 
-  const handlePrint = () => {
-    window.print();
+  const generateReconciliationHtml = () => {
+    const safeProject = escapeHtml(params.projectName || params.projectAddress || 'Kentsel Dönüşüm Projesi');
+    const statusLabel = isPerfectMatch
+      ? '%100 Tam Mutabakat (Sıfır Sapma)'
+      : isMinorVariance
+      ? 'Dengeli Dağılım (Önemsiz Yuvarlama Farkı)'
+      : 'Özel Fiyatlandırma / Şerefiye Farkı Tespit Edildi';
+
+    return `<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <title>Proje ve Malik Mali Mutabakat Raporu</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; font-size: 12px; line-height: 1.5; margin: 0; padding: 14px; background: #ffffff; }
+    h1 { font-size: 16px; margin: 0 0 4px; }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.4px; color: #1e3a8a; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 4px; margin: 18px 0 10px; }
+    .meta { font-size: 11px; color: #475569; margin-bottom: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+    .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; background: #f8fafc; }
+    .label { font-size: 9.5px; font-weight: 700; text-transform: uppercase; color: #475569; }
+    .val { font-size: 14px; font-weight: 800; color: #0f172a; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    th { background: #1e293b; color: #ffffff; padding: 8px 7px; border: 1px solid #334155; text-align: left; }
+    td { padding: 7px; border: 1px solid #cbd5e1; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .total { background: #0f172a; color: #ffffff; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <section data-print-section="header" data-print-label="Mutabakat Denetim Başlığı" data-print-required="true">
+    <h1>Proje &amp; Malik Mali Mutabakat Raporu</h1>
+    <div class="meta">Proje: ${safeProject} · Tarih: ${escapeHtml(new Date().toLocaleDateString('tr-TR'))} · Durum: <strong>${escapeHtml(statusLabel)}</strong></div>
+  </section>
+
+  <section data-print-section="status_summary" data-print-label="Mutabakat Durumu ve Özet Kartları">
+    <h2>1. Özet Mutabakat Göstergeleri</h2>
+    <div class="grid-3">
+      <div class="card">
+        <div class="label">1. Teklif Proje Değeri</div>
+        <div class="val">${offerTotalCost.toLocaleString('tr-TR')} ₺</div>
+        <div class="meta" style="margin:4px 0 0;">Net: ${subTotalCost.toLocaleString('tr-TR')} ₺ · Kâr: +${profitAmount.toLocaleString('tr-TR')} ₺</div>
+      </div>
+      <div class="card">
+        <div class="label">2. Birimler Toplam Payı</div>
+        <div class="val">${sumUnitGrossPay.toLocaleString('tr-TR')} ₺</div>
+        <div class="meta" style="margin:4px 0 0;">${ownerFlats.length} Malik · ${contractorFlats.length} Müteahhit Birimi</div>
+      </div>
+      <div class="card">
+        <div class="label">3. Mutabakat Sapma Tutarı</div>
+        <div class="val">${rawVariance > 0 ? '+' : ''}${rawVariance.toLocaleString('tr-TR')} ₺</div>
+        <div class="meta" style="margin:4px 0 0;">Sapma Oranı: %${variancePercentage.toFixed(3)}</div>
+      </div>
+    </div>
+  </section>
+
+  <section data-print-section="area_breakdown" data-print-label="Ortak Alan ve Metraj Paylaşım Analizi">
+    <h2>2. Ortak Alan &amp; Metraj Paylaşım Analizi</h2>
+    <div class="grid-3">
+      <div class="card">
+        <div class="label">Birimler Taban Alanı</div>
+        <div class="val">${sumUnitFootprintArea.toFixed(1)} m²</div>
+      </div>
+      <div class="card">
+        <div class="label">Ortak Alan Payı</div>
+        <div class="val">+${totalCommonAreaShare.toFixed(1)} m²</div>
+      </div>
+      <div class="card">
+        <div class="label">Çıkma &amp; Balkon Alanı</div>
+        <div class="val">+${totalBalconyAreaShare.toFixed(1)} m²</div>
+      </div>
+    </div>
+  </section>
+
+  <section data-print-section="reconciliation_bridge" data-print-label="Adım Adım Mutabakat Köprüsü Tablosu">
+    <h2>3. Adım Adım Mutabakat Köprüsü</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Adım / Kalem Açıklaması</th>
+          <th class="num">Miktar / Birim</th>
+          <th class="num">Tutar (₺)</th>
+          <th class="num">Kümülatif Bakiye</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>1. Teklif Toplam İnşaat Proje Değeri</td><td class="num">${results.totalArea} m²</td><td class="num">+${offerTotalCost.toLocaleString('tr-TR')} ₺</td><td class="num"><strong>${offerTotalCost.toLocaleString('tr-TR')} ₺</strong></td></tr>
+        <tr><td>↳ Malik Bağımsız Bölüm Brüt Maliyetleri</td><td class="num">${ownerFlats.reduce((s, f) => s + f.area, 0)} m²</td><td class="num">-${sumOwnerGrossPay.toLocaleString('tr-TR')} ₺</td><td class="num">${(offerTotalCost - sumOwnerGrossPay).toLocaleString('tr-TR')} ₺</td></tr>
+        <tr><td>↳ Müteahhit Daire/Dükkan Payı</td><td class="num">${contractorFlats.reduce((s, f) => s + f.area, 0)} m²</td><td class="num">-${sumContractorGrossPay.toLocaleString('tr-TR')} ₺</td><td class="num">${rawVariance.toLocaleString('tr-TR')} ₺</td></tr>
+        <tr><td>↳ (-) Yarısı Bizden Devlet Hibeleri</td><td class="num">${ownerFlats.filter((f) => f.usedGrant > 0).length} Birim</td><td class="num">-${totalGrantUsed.toLocaleString('tr-TR')} ₺</td><td class="num">${(sumOwnerGrossPay - totalGrantUsed).toLocaleString('tr-TR')} ₺</td></tr>
+        <tr><td>↳ (-) Kentsel Dönüşüm Kredileri</td><td class="num">${ownerFlats.filter((f) => f.usedCredit > 0).length} Birim</td><td class="num">-${totalCreditUsed.toLocaleString('tr-TR')} ₺</td><td class="num">${(sumOwnerGrossPay - totalGrantUsed - totalCreditUsed).toLocaleString('tr-TR')} ₺</td></tr>
+        <tr><td>↳ (-) Malik Peşinatları</td><td class="num">${ownerFlats.filter((f) => (f.downPayment || 0) > 0).length} Birim</td><td class="num">-${totalDownPayment.toLocaleString('tr-TR')} ₺</td><td class="num">${totalNetRemainingDebt.toLocaleString('tr-TR')} ₺</td></tr>
+        <tr class="total"><td>= Kat Malikleri Toplam Net Borç</td><td class="num">${ownerFlats.length} Malik</td><td class="num">${totalNetRemainingDebt.toLocaleString('tr-TR')} ₺</td><td class="num">${totalNetRemainingDebt.toLocaleString('tr-TR')} ₺</td></tr>
+      </tbody>
+    </table>
+  </section>
+</body>
+</html>`;
+  };
+
+  const handlePrint = (filteredHtml?: string) => {
+    printHtmlContent(filteredHtml ?? generateReconciliationHtml(), 'Proje_Mali_Mutabakat_Raporu');
+  };
+
+  const handleExportPdf = async (filteredHtml?: string) => {
+    const safeName = (params.projectName || params.projectAddress || 'Proje')
+      .replace(/[^a-zA-Z0-9çÇğĞıİöÖşŞüÜ]/g, '_')
+      .slice(0, 25);
+    await exportHtmlToPdf(
+      filteredHtml ?? generateReconciliationHtml(),
+      `${safeName}_Mali_Mutabakat_Raporu_${new Date().toISOString().slice(0, 10)}.pdf`
+    );
   };
 
   return (
@@ -118,14 +228,13 @@ export const ReconciliationDiagnosticModal: React.FC<ReconciliationDiagnosticMod
           </div>
 
           <div className="flex items-center gap-2 print:hidden">
-            <button
-              onClick={handlePrint}
-              className="p-2.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold"
-              title="Mutabakat Raporunu Yazdır"
-            >
-              <Printer className="w-4 h-4" />
-              <span className="hidden sm:inline">Yazdır</span>
-            </button>
+            <PrintAndPdfButtons
+              onExportPdf={handleExportPdf}
+              onPrint={handlePrint}
+              getHtmlContent={generateReconciliationHtml}
+              documentTitle="Mali Mutabakat Denetim Raporu"
+              theme="dark"
+            />
             <button
               onClick={onClose}
               className="p-2.5 text-slate-400 hover:text-white hover:bg-white/10 rounded-xl transition-all cursor-pointer"

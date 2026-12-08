@@ -1,0 +1,1067 @@
+import {
+  CalculationResult,
+  CompanyProfile,
+  ContractConfig,
+  ContractCustomClause,
+  ContractDelayPenaltyMode,
+  ProjectParams,
+} from '../types';
+import { escapeCssString, escapeHtml, sanitizeUrl } from './customerOfferBoundary';
+import {
+  resolveContractAnnexOwnerInfo,
+  resolveContractProposalNumber,
+} from './workflowConsistencyUtils';
+
+export interface ResolvedContractConfig {
+  evacuationDays: number;
+  delayPenaltyMode: ContractDelayPenaltyMode;
+  delayPenaltyAmount: number;
+  warrantyStructureYears: number;
+  warrantyFinishYears: number;
+  warrantyMechanicalYears: number;
+  authorizedCourt: string;
+  paymentGraceDays: number;
+  workStopDays: number;
+  deedTransferStages: [number, number, number, number, number];
+  securityRetentionPercent: number;
+  disabledArticleIds: string[];
+  customClauses: ContractCustomClause[];
+}
+
+export interface ContractArticleDefinition {
+  id: string;
+  sectionId: 'bolum_1' | 'bolum_2' | 'bolum_3' | 'bolum_4' | 'ozel_sartlar';
+  sectionTitle: string;
+  title: string;
+  required: boolean;
+  enabled: boolean;
+  /** 1-based article number when enabled; null when disabled */
+  articleNumber: number | null;
+  paragraphs: string[];
+  bullets?: Array<{ lead?: string; text: string }>;
+  isCustom?: boolean;
+  customClauseId?: string;
+}
+
+export interface ContractAnnexRow {
+  flatId: number;
+  unitTitle: string;
+  floorText: string;
+  ownerName: string;
+  ownerTc: string;
+  unitTypeLabel: string;
+  multiFloorLabel?: string;
+  landShareStr: string;
+  area: number;
+  unitCost: number;
+  grossPay: number;
+  totalDeductions: number;
+  grantBlockedByOwnerLimit?: boolean;
+  grantUsedOnFlatId?: number;
+  isContractorShare: boolean;
+  isFreeDelivery: boolean;
+  netRemainingDebt: number;
+}
+
+export interface ContractConsolidatedOwnerRow {
+  ownerName: string;
+  assignedFlatLabels: string;
+  totalArea: number;
+  totalGrant: number;
+  totalCredit: number;
+  totalNetDebt: number;
+}
+
+export interface ContractDocumentModel {
+  contractTitle: string;
+  proposalNumber: string;
+  documentNumber: string;
+  issueDate: string;
+  company: {
+    name: string;
+    legalName: string;
+    showLegal: boolean;
+    address: string;
+    showAddress: boolean;
+    taxInfo: string;
+    showTax: boolean;
+    chamberNo: string;
+    website: string;
+    showWebsite: boolean;
+    bankName: string;
+    iban: string;
+    showBank: boolean;
+    logoSrc: string;
+    showLogo: boolean;
+    stampSrc: string;
+    showStamp: boolean;
+    firstAuth?: { name: string; title: string; chamber?: string };
+    secondAuth?: { name: string; title: string; chamber?: string };
+  };
+  config: ResolvedContractConfig;
+  /** All standard + custom articles (including disabled optional ones for editor toggles) */
+  allArticles: ContractArticleDefinition[];
+  /** Enabled articles only, grouped by section */
+  sections: Array<{
+    id: 'bolum_1' | 'bolum_2' | 'bolum_3' | 'bolum_4' | 'ozel_sartlar';
+    title: string;
+    printLabel: string;
+    articles: ContractArticleDefinition[];
+  }>;
+  annexRows: ContractAnnexRow[];
+  consolidatedOwners: ContractConsolidatedOwnerRow[];
+  isContractorShare: boolean;
+  paymentPlanSummaryLabel: string;
+}
+
+export const DEFAULT_DEED_TRANSFER_STAGES: [number, number, number, number, number] = [
+  20, 30, 25, 15, 10,
+];
+
+function clampInt(val: unknown, fallback: number, min: number, max: number): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(num)));
+}
+
+function clampNonNegative(val: unknown, fallback: number): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, num);
+}
+
+export function deriveDefaultCourtName(projectAddress?: string): string {
+  const raw = (projectAddress || '').trim();
+  if (!raw) return 'İstanbul';
+  const slashParts = raw.split('/').map((p) => p.trim()).filter(Boolean);
+  if (slashParts.length >= 2) {
+    return slashParts[slashParts.length - 1];
+  }
+  const firstToken = raw.split(/[,-]/)[0]?.trim();
+  return firstToken || 'Yerel';
+}
+
+export function resolveContractConfig(params: ProjectParams): ResolvedContractConfig {
+  const raw: ContractConfig = params.contractConfig || {};
+  const rawStages = raw.deedTransferStages;
+  const deedTransferStages: [number, number, number, number, number] =
+    Array.isArray(rawStages) && rawStages.length === 5
+      ? [
+          clampInt(rawStages[0], 20, 0, 100),
+          clampInt(rawStages[1], 30, 0, 100),
+          clampInt(rawStages[2], 25, 0, 100),
+          clampInt(rawStages[3], 15, 0, 100),
+          clampInt(rawStages[4], 10, 0, 100),
+        ]
+      : [...DEFAULT_DEED_TRANSFER_STAGES];
+
+  const customClauses: ContractCustomClause[] = Array.isArray(raw.customClauses)
+    ? raw.customClauses
+        .filter((c) => c && typeof c.id === 'string')
+        .map((c) => ({
+          id: c.id,
+          title: (c.title || '').trim(),
+          body: (c.body || '').trim(),
+        }))
+    : [];
+
+  return {
+    evacuationDays: clampInt(raw.evacuationDays, 30, 7, 180),
+    delayPenaltyMode:
+      raw.delayPenaltyMode === 'fixed_monthly' || raw.delayPenaltyMode === 'daily_rate'
+        ? raw.delayPenaltyMode
+        : 'market_rent',
+    delayPenaltyAmount: clampNonNegative(raw.delayPenaltyAmount, 0),
+    warrantyStructureYears: clampInt(raw.warrantyStructureYears, 20, 5, 50),
+    warrantyFinishYears: clampInt(raw.warrantyFinishYears, 5, 1, 20),
+    warrantyMechanicalYears: clampInt(raw.warrantyMechanicalYears, 2, 1, 10),
+    authorizedCourt: (raw.authorizedCourt || '').trim() || deriveDefaultCourtName(params.projectAddress),
+    paymentGraceDays: clampInt(raw.paymentGraceDays, 15, 5, 90),
+    workStopDays: clampInt(raw.workStopDays, 30, 10, 120),
+    deedTransferStages,
+    securityRetentionPercent: clampInt(raw.securityRetentionPercent, deedTransferStages[4], 0, 30),
+    disabledArticleIds: Array.isArray(raw.disabledArticleIds)
+      ? Array.from(new Set(raw.disabledArticleIds.filter(Boolean)))
+      : [],
+    customClauses,
+  };
+}
+
+function fmtTL(val: number): string {
+  return `${Math.round(val || 0).toLocaleString('tr-TR')} TL`;
+}
+
+function fmtSqm(val: number): string {
+  return `${(val || 0).toLocaleString('tr-TR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} m²`;
+}
+
+export function buildContractDocumentModel(
+  params: ProjectParams,
+  results: CalculationResult,
+  companyProfile?: CompanyProfile
+): ContractDocumentModel {
+  const opts = companyProfile?.printOptions || {};
+  const compName = companyProfile?.companyName || 'AB YAPI';
+  const compLegal =
+    companyProfile?.legalName || 'AB YAPI MÜTEAHHİTLİK VE MÜHENDİSLİK TİC. LTD. ŞTİ.';
+  const compAddress =
+    companyProfile?.address ||
+    'Kocamustafapaşa Mah. Orgeneral Abdurrahman Nafiz Gürman Cad. No:42 Fatih / İSTANBUL';
+  const compTax =
+    companyProfile?.taxOffice && companyProfile?.taxNumber
+      ? `${companyProfile.taxOffice} / V.No: ${companyProfile.taxNumber}`
+      : '';
+  const compChamber = companyProfile?.chamberNo || '';
+  const rawCompWeb =
+    companyProfile?.website ||
+    (companyProfile?.companyName === 'AB YAPI' ? 'https://ab-yapi.com.tr/' : '');
+  const compWeb = sanitizeUrl(rawCompWeb, { allowDataImage: false });
+
+  const showFirstAuth = opts.showFirstAuthorized !== false && !!companyProfile?.authorizedPerson;
+  const showFirstAuthChamber =
+    opts.showFirstAuthorizedChamber !== false &&
+    !!(companyProfile?.authorizedChamberNo || companyProfile?.authorizedChamber);
+  const showSecondAuth = opts.showSecondAuthorized === true && !!companyProfile?.authorizedPerson2;
+  const showSecondAuthChamber =
+    opts.showSecondAuthorizedChamber !== false &&
+    !!(companyProfile?.authorizedChamberNo2 || companyProfile?.authorizedChamber2);
+
+  const firstAuth = showFirstAuth
+    ? {
+        name: companyProfile!.authorizedPerson,
+        title: companyProfile!.authorizedTitle || 'Yetkili Temsilci',
+        chamber: showFirstAuthChamber
+          ? companyProfile!.authorizedChamberNo || companyProfile!.authorizedChamber
+          : undefined,
+      }
+    : undefined;
+
+  const secondAuth = showSecondAuth
+    ? {
+        name: companyProfile!.authorizedPerson2!,
+        title: companyProfile!.authorizedTitle2 || 'Yetkili Temsilci',
+        chamber: showSecondAuthChamber
+          ? companyProfile!.authorizedChamberNo2 || companyProfile!.authorizedChamber2
+          : undefined,
+      }
+    : undefined;
+
+  const isContractorShare = params.projectModel === 'contractorShare';
+  const contractTitle = isContractorShare
+    ? 'ARSA PAYI KARŞILIĞI İNŞAAT VE GAYRİMENKUL SATIŞ VAADİ SÖZLEŞMESİ'
+    : params.transformationStatus !== 'none'
+    ? '6306 SAYILI KANUN KAPSAMINDA KENTSEL DÖNÜŞÜM BİNA YAPIM SÖZLEŞMESİ'
+    : 'ÖZ KAYNAKLI BİNA YAPIM VE TAAHHÜT SÖZLEŞMESİ';
+
+  const proposalNumber = resolveContractProposalNumber(params, compName);
+  const currentYear = new Date().getFullYear();
+  const documentNumber = `${compName}-${currentYear}/SÖZ-01`;
+  const issueDate = results.calculatedAt || new Date().toLocaleDateString('tr-TR');
+
+  const config = resolveContractConfig(params);
+  const disabledSet = new Set(config.disabledArticleIds);
+
+  const floorStr = results.floorStructure?.shortLabel || `Z+${Math.max(0, (params.floorCount || 5) - 1)} Katlı`;
+  const floorDetail = results.floorStructure?.detailedLabel || `${params.floorCount || 5} Katlı Yapı`;
+  const unitDetail = results.unitBreakdown?.detailedLabel || `${results.flatResults.length} Bağımsız Bölüm`;
+  const contractorUnitCount = results.flatResults.filter((f) => f.isContractorShare).length;
+
+  const contractorIdentityParts: string[] = [
+    opts.showLegalName !== false ? compLegal : compName,
+  ];
+  if (opts.showAddress !== false && compAddress) contractorIdentityParts.push(`(${compAddress})`);
+  if (opts.showTaxInfo !== false && compTax) contractorIdentityParts.push(`[Vergi Dairesi: ${compTax}]`);
+  if (compChamber) contractorIdentityParts.push(`[Sicil/Oda No: ${compChamber}]`);
+  if (opts.showWebsite !== false && compWeb) contractorIdentityParts.push(`[Web: ${compWeb}]`);
+
+  const authParts: string[] = [];
+  if (firstAuth) {
+    authParts.push(
+      `${firstAuth.name} (${firstAuth.title}${firstAuth.chamber ? ` - ${firstAuth.chamber}` : ''})`
+    );
+  }
+  if (secondAuth) {
+    authParts.push(
+      `${secondAuth.name} (${secondAuth.title}${secondAuth.chamber ? ` - ${secondAuth.chamber}` : ''})`
+    );
+  }
+
+  const partyBullets: Array<{ lead?: string; text: string }> = [
+    { lead: '1. YÜKLENİCİ (MÜTEAHHİT):', text: contractorIdentityParts.join(' ') },
+  ];
+  if (authParts.length > 0) {
+    partyBullets.push({ lead: 'Yetkili Temsilci:', text: authParts.join(' / ') });
+  }
+  if (opts.showBankInfo !== false && companyProfile?.bankName && companyProfile?.iban) {
+    partyBullets.push({
+      lead: 'Resmî Banka Hesabı:',
+      text: `${companyProfile.bankName} — IBAN: ${companyProfile.iban}`,
+    });
+  }
+  partyBullets.push({
+    lead: '2. İŞ SAHİBİ / KAT MALİKLERİ:',
+    text: "İşbu Sözleşme'nin ayrılmaz parçası olan Ek-1 Hak Sahipleri Listesi'nde ad-soyad, T.C. Kimlik numarası ve arsa payı bilgileri yer alan taşınmaz malikleri.",
+  });
+
+  // Payment / Deed schedule article synced 100% with Offer payment plan
+  const paymentPlanType = params.paymentPlanType || 'stages';
+  const installmentCount = Math.max(1, params.installmentCount || 12);
+  const s1 = params.stage1Pay ?? 20;
+  const s2 = params.stage2Pay ?? 20;
+  const s3 = params.stage3Pay ?? 30;
+  const s4 = params.stage4Pay ?? 20;
+  const s5 = params.stage5Pay ?? 10;
+
+  let paymentPlanSummaryLabel = '5 Aşamalı Fiziki Hakediş';
+  let scheduleTitle = 'DİNAMİK FİZİKİ İLERLEME HAKEDİŞ ORANLARI';
+  let scheduleParagraphs: string[] = [];
+  let scheduleBullets: Array<{ lead?: string; text: string }> = [];
+
+  if (isContractorShare) {
+    const [d1, d2, d3, d4, d5] = config.deedTransferStages;
+    paymentPlanSummaryLabel = `Kademeli Tapu Devri (%${d1}/%${d2}/%${d3}/%${d4}/%${d5})`;
+    scheduleTitle = 'KADEMELİ TAPU DEVRİ VE TEMİNAT TAKVİMİ';
+    scheduleParagraphs = [
+      "Yüklenici'ye isabet eden bağımsız bölümlerin arsa payı tapu devirleri, inşaatın fiziki gerçekleşme oranlarına paralel olarak aşağıdaki aşamalarla gerçekleştirilecektir:",
+    ];
+    scheduleBullets = [
+      { lead: `1. Aşama (%${d1}):`, text: 'Radye temel ve subasman seviyesi betonarme vizesi tamamlandığında.' },
+      { lead: `2. Aşama (%${d2}):`, text: 'Betonarme karkas ve tuğla duvarların (kaba inşaat) tamamlanmasında.' },
+      { lead: `3. Aşama (%${d3}):`, text: 'Çatı örtüsü, doğramalar, tesisatlar ve ince sıvaların tamamlanmasında.' },
+      { lead: `4. Aşama (%${d4}):`, text: 'Bağımsız bölümlerin anahtar teslim hale getirilmesinde.' },
+      {
+        lead: `5. Aşama (%${d5} — İskân Teminatı):`,
+        text: "Belediyeden Yapı Kullanım İzin Belgesi'nin (İskân) alınıp bağımsız bölümlerin fiilen eksiksiz tesliminde nihai teminat tapuları devredilir.",
+      },
+    ];
+  } else if (paymentPlanType === 'installments') {
+    paymentPlanSummaryLabel = `Aylık Eşit Taksit (${installmentCount} Ay)`;
+    scheduleTitle = 'AYLIK EŞİT TAKSİTLİ ÖDEME PLANI VE VADE ESASLARI';
+    scheduleParagraphs = [
+      `Yüklenici'ye yapılacak ödemeler, kat maliklerinin peşinat ve kentsel dönüşüm destekleri mahsup edildikten sonra kalan net borç tutarları üzerinden toplam ${installmentCount} eşit aylık taksite bölünerek tahsil edilecektir:`,
+    ];
+    scheduleBullets = [
+      { lead: 'Peşinat ve Başlangıç:', text: 'Sözleşme imza ve ruhsat aşamasında kararlaştırılan peşinat tutarları peşinen tahsil edilir.' },
+      { lead: 'Aylık Vade Günü:', text: "Taksitler her takvim ayının ilk 5 (beş) iş günü içerisinde Yüklenici'nin bildireceği resmî banka hesabına yatırılacaktır." },
+      { lead: 'Gecikme Hali:', text: 'Mücbir sebep olmaksızın vadesinde ödenmeyen taksitlere yasal temerrüt faizi ve TÜİK Yİ-ÜFE farkı yansıtılır.' },
+    ];
+  } else if (paymentPlanType === 'hybrid') {
+    paymentPlanSummaryLabel = `Karma Plan (Ara Ödeme + ${installmentCount} Taksit)`;
+    scheduleTitle = 'KARMA (HİBRİT) ÖDEME PLANI VE HAKEDİŞ ESASLARI';
+    scheduleParagraphs = [
+      "Yüklenici'ye yapılacak ödemeler; peşinat, inşaat ilerleme ara ödemeleri ve aylık eşit taksitlerin birleşimiyle aşağıdaki düzende tahsil edilir:",
+    ];
+    scheduleBullets = [
+      { lead: '1. Peşinat:', text: 'Sözleşme imzasında belirlenen peşinat tutarı.' },
+      { lead: '2. Kaba İnşaat Ara Ödemesi (%25):', text: 'Taşıyıcı betonarme sistem ve tuğla duvarların tamamlanmasında.' },
+      { lead: '3. İskân Ara Ödemesi (%15):', text: 'Yapı Kullanım İzin Belgesi (İskân) alımı ve teslim aşamasında.' },
+      { lead: '4. Aylık Taksitler (%60):', text: `Kalan bakiye toplam ${installmentCount} eşit aylık taksite bölünerek her ayın ilk 5 iş gününde ödenir.` },
+    ];
+  } else {
+    paymentPlanSummaryLabel = `5 Aşamalı Hakediş (%${s1}/%${s2}/%${s3}/%${s4}/%${s5})`;
+    scheduleTitle = 'DİNAMİK FİZİKİ İLERLEME HAKEDİŞ ORANLARI';
+    scheduleParagraphs = [
+      "Yüklenici'ye yapılacak hakediş ödemeleri aşağıdaki 5 fiziki aşama takvimine göre gerçekleştirilir:",
+    ];
+    scheduleBullets = [
+      { lead: `1. Hakediş (%${s1}):`, text: 'Sözleşmenin imzalanması ve ruhsat/mimari projelerin hazırlanması.' },
+      { lead: `2. Hakediş (%${s2}):`, text: 'Hafriyatın tamamlanıp radye temel ve subasman seviyesi betonarme vizesinin alınması.' },
+      { lead: `3. Hakediş (%${s3}):`, text: 'Betonarme karkas ve tuğla duvar örümünün (Kaba İnşaat) tamamlanması.' },
+      { lead: `4. Hakediş (%${s4}):`, text: 'İnce inşaat, tesisatlar, cephe mantolama ve doğramaların tamamlanması.' },
+      { lead: `5. Hakediş (%${s5}):`, text: "Yapı Kullanım İzin Belgesi'nin (İskân) belediyeden alınıp bağımsız bölümlerin anahtar teslim kabulünde." },
+    ];
+  }
+
+  // Delay penalty clause text driven by form
+  let penaltyText =
+    'İnşaatın taahhüt edilen sürede teslim edilmemesi halinde Yüklenici, gecikilen her bir ay için bağımsız bölüm başına bölgedeki emsal rayiç kira bedeli tutarında gecikme tazminatını Arsa Sahiplerine ödemeyi kabul ve taahhüt eder.';
+  if (config.delayPenaltyMode === 'fixed_monthly' && config.delayPenaltyAmount > 0) {
+    penaltyText = `İnşaatın taahhüt edilen sürede teslim edilmemesi halinde Yüklenici, gecikilen her bir ay için bağımsız bölüm başına aylık ${fmtTL(config.delayPenaltyAmount)} tutarında sabit gecikme tazminatını Arsa Sahiplerine ödemeyi kabul ve taahhüt eder.`;
+  } else if (config.delayPenaltyMode === 'daily_rate' && config.delayPenaltyAmount > 0) {
+    penaltyText = `İnşaatın taahhüt edilen sürede teslim edilmemesi halinde Yüklenici, gecikilen her takvim günü için bağımsız bölüm başına günlük ${fmtTL(config.delayPenaltyAmount)} tutarında gecikme tazminatını Arsa Sahiplerine ödemeyi kabul ve taahhüt eder.`;
+  }
+
+  const section2Title = isContractorShare
+    ? 'BÖLÜM II: KAT KARŞILIĞI MALİ HÜKÜMLER VE TAPU DEVRİ ESASLARI'
+    : 'BÖLÜM II: MALİ HÜKÜMLER VE ÖDEME ESASLARI';
+
+  const rawArticles: Array<Omit<ContractArticleDefinition, 'enabled' | 'articleNumber'>> = [
+    // BÖLÜM I
+    {
+      id: 'parties',
+      sectionId: 'bolum_1',
+      sectionTitle: 'BÖLÜM I: TARAFLAR VE PROJE TANIMI',
+      title: 'TARAFLAR',
+      required: true,
+      paragraphs: [
+        'İşbu Sözleşme, aşağıda bilgileri yer alan taraflar arasında 6306 sayılı Afet Riski Altındaki Alanların Dönüştürülmesi Hakkında Kanun ve Türk Borçlar Kanunu hükümleri çerçevesinde imza altına alınmıştır:',
+      ],
+      bullets: partyBullets,
+    },
+    {
+      id: 'subject',
+      sectionId: 'bolum_1',
+      sectionTitle: 'BÖLÜM I: TARAFLAR VE PROJE TANIMI',
+      title: 'SÖZLEŞME KONUSU VE GAYRİMENKUL BİLGİLERİ',
+      required: true,
+      paragraphs: [
+        `İşbu sözleşmenin konusu; Tapuda ${params.projectAddress || 'belirtilen adres'} adresinde kayıtlı bulunan taşınmaz üzerindeki mevcut yapının yıkılması, yerine yürürlükteki imar mevzuatına ve onaylı mimari/statik projesine uygun olarak; taban oturumu ${fmtSqm(results.baseArea)}, toplam brüt inşaat alanı ${fmtSqm(results.totalArea)} olan, ${floorStr} (${floorDetail}) — ${unitDetail} yeni depreme dayanıklı binanın Yüklenici tarafından anahtar teslim imal edilmesi ve taahhüt esaslarının düzenlenmesidir.`,
+      ],
+    },
+
+    // BÖLÜM II
+    {
+      id: 'financial_terms',
+      sectionId: 'bolum_2',
+      sectionTitle: section2Title,
+      title: isContractorShare
+        ? 'KAT KARŞILIĞI İMALAT MODELİ VE FİNANSMAN ESASLARI'
+        : 'PROJE İMALAT BEDELİ VE FİYAT ESASLARI',
+      required: true,
+      paragraphs: isContractorShare
+        ? [
+            `İşbu yapım Arsa Payı Karşılığı İnşaat Modeli ile gerçekleştirilmekte olup, birim imalat referans bedeli ${fmtTL(results.grossCostPerSqM)}/m², toplam anahtar teslim proje bedeli ${fmtTL(results.grandTotal)}'dir. Yüklenici; yapının projelendirilmesi, şantiye organizasyonu, yıkım, zemin iyileştirme, kaba ve ince imalat ile iskân alımına kadar olan tüm yapım giderlerini üstlenmiştir. Arsa Malikleri, bu yapım karşılığında Ek-1'de belirlenen ${contractorUnitCount} adet bağımsız bölümün mülkiyetini Yüklenici'ye devretmeyi taahhüt eder.`,
+          ]
+        : [
+            `Projede yer alan bağımsız bölümlerin birim imalat teklif fiyatı ${fmtTL(results.grossCostPerSqM)}/m², toplam proje yapım bedeli ${fmtTL(results.grandTotal)}'dir. Maliklerin bağımsız bölüm bazında yapacağı ödemeler Ek-1 tablosunda gösterilen dağılıma ve aşağıda belirlenen ödeme takvimine göre tahsil edilir.`,
+          ],
+    },
+    ...(!isContractorShare
+      ? [
+          {
+            id: 'support_and_exemptions',
+            sectionId: 'bolum_2' as const,
+            sectionTitle: section2Title,
+            title: 'KENTSEL DÖNÜŞÜM DESTEK MODELİ VE HARÇ MUAFİYETLERİ',
+            required: false,
+            paragraphs: [
+              params.transformationStatus !== 'none'
+                ? "İşbu proje 6306 sayılı Kanun kapsamında yürütülmektedir. Projede kamu hibe ve kredi desteği mekanizmaları uygulanacak olup ilgili tutarlar Çevre, Şehircilik ve İklim Değişikliği Bakanlığı ile banka ekspertiz onaylı fiziki tamamlanma oranlarına göre Yüklenici hesabına aktarılır. 6306 sayılı Kanun'un sağladığı Tapu Harcı, Damga Vergisi, Noter Harçları ve Belediye Ruhsat Harç muafiyetleri geçerlidir."
+                : 'İşbu proje öz kaynaklı yapım modeliyle yürütülmektedir. İnşaat imalat bedelleri kat malikleri tarafından karşılanacak olup, ilgili belediye ve resmî kurum harçları yürürlükteki mevzuat hükümlerine göre tahakkuk ettirilir.',
+            ],
+          },
+        ]
+      : []),
+    {
+      id: 'payment_or_deed_schedule',
+      sectionId: 'bolum_2',
+      sectionTitle: section2Title,
+      title: scheduleTitle,
+      required: true,
+      paragraphs: scheduleParagraphs,
+      bullets: scheduleBullets,
+    },
+    {
+      id: 'building_inspection',
+      sectionId: 'bolum_2',
+      sectionTitle: section2Title,
+      title: 'YAPI DENETİM ONAYI VE İMALAT VİZELERİ',
+      required: false,
+      paragraphs: [
+        'Hakediş ödemelerinin veya kademeli tapu devirlerinin serbest bırakılmasında T.C. Çevre, Şehircilik ve İklim Değişikliği Bakanlığı onaylı Yapı Denetim Firması seviye tespit raporları ile ilgili belediyenin betonarme ve donatı vize tutanakları esas alınır. Şantiyede onay verilmeyen imalat seviyeleri için ödeme veya devir yapılmaz.',
+      ],
+    },
+    ...(!isContractorShare
+      ? [
+          {
+            id: 'financial_safeguards',
+            sectionId: 'bolum_2' as const,
+            sectionTitle: section2Title,
+            title: 'FİNANSAL GÜVENLİK VE ÖDEME GECİKMESİ ÖNLEMLERİ',
+            required: false,
+            paragraphs: [
+              'Ödeme akışının kesintisiz sürdürülmesi amacıyla taraflar aşağıdaki finansal güvenlik ilkelerinde mutabık kalmıştır:',
+            ],
+            bullets: [
+              {
+                lead: 'Kamu Desteği Gecikmeleri:',
+                text: `Devlet tarafından sağlanan hibe veya kentsel dönüşüm kredilerinin idari sebeplerle ${config.paymentGraceDays} günü aşan gecikmesi durumunda, inşaatın aksamaması için ilgili ödeme sorumluluğu geçici olarak Arsa Sahiplerince öz kaynaklardan karşılanır.`,
+              },
+              {
+                lead: 'İş Durdurma Yetkisi:',
+                text: `Hakediş veya taksit ödemelerinin toplamda ${config.workStopDays} takvim gününü aşacak şekilde aksaması halinde Yüklenici inşaatı geçici olarak durdurma hakkına sahiptir; durdurma süresi teslim süresine ilave edilir.`,
+              },
+              {
+                lead: 'Peşinat Kullanımı:',
+                text: 'Alınan peşinatlar şantiye mobilizasyonu ile demir-beton gibi temel imalat kalemlerinin ön alımı ve fiyat sabitlemesi amacıyla kullanılır.',
+              },
+            ],
+          },
+        ]
+      : []),
+
+    // BÖLÜM III
+    {
+      id: 'evacuation',
+      sectionId: 'bolum_3',
+      sectionTitle: 'BÖLÜM III: SÜRE, GECİKME TAZMİNATI, MÜCBİR SEBEPLER VE İŞ GÜVENLİĞİ',
+      title: 'BİNANIN TAHLİYESİ VE DEMİRBAŞLAR',
+      required: false,
+      paragraphs: [
+        `İş Sahibi / Kat Malikleri veya kiracıları, yıkım ruhsatı veya tahliye bildiriminin tebliğini müteakip en geç ${config.evacuationDays} takvim günü içerisinde taşınmazı boş ve borçsuz olarak Yüklenici'ye teslim edecektir. Binada bırakılan sökülebilir hurda/demirbaş malzemeler yıkım sözleşmesi kapsamında değerlendirilir.`,
+      ],
+    },
+    {
+      id: 'delivery_and_penalty',
+      sectionId: 'bolum_3',
+      sectionTitle: 'BÖLÜM III: SÜRE, GECİKME TAZMİNATI, MÜCBİR SEBEPLER VE İŞ GÜVENLİĞİ',
+      title: 'İNŞAAT TESLİM SÜRESİ VE GECİKME TAZMİNATI (CEZAİ ŞART)',
+      required: true,
+      paragraphs: [
+        `İnşaatın teslim süresi, belediye inşaat ruhsatının alındığı tarihten itibaren ${results.finalMonths} Ay olarak kararlaştırılmıştır. ${penaltyText}`,
+      ],
+    },
+    {
+      id: 'force_majeure',
+      sectionId: 'bolum_3',
+      sectionTitle: 'BÖLÜM III: SÜRE, GECİKME TAZMİNATI, MÜCBİR SEBEPLER VE İŞ GÜVENLİĞİ',
+      title: 'MÜCBİR SEBEPLER VE SÜRE UZATIMI',
+      required: false,
+      paragraphs: [
+        'Deprem, sel, yangın, salgın gibi doğal afetler ile Belediyeler ve resmî kurumlar nezdinde yürütülen ruhsat/imar planı askı ve itiraz süreçleri, imar planı değişiklikleri ve Yüklenici kusurundan kaynaklanmayan idari durdurmalar mücbir sebep kabul edilir. Mücbir sebep hallerinde geçen süreler inşaat teslim süresine ilave edilir.',
+      ],
+    },
+    {
+      id: 'ohs_sgk',
+      sectionId: 'bolum_3',
+      sectionTitle: 'BÖLÜM III: SÜRE, GECİKME TAZMİNATI, MÜCBİR SEBEPLER VE İŞ GÜVENLİĞİ',
+      title: 'İŞ SAĞLIĞI, GÜVENLİĞİ VE SGK YÜKÜMLÜLÜKLERİ',
+      required: false,
+      paragraphs: [
+        'Yüklenici, 6331 sayılı İş Sağlığı ve Güvenliği Kanunu ile 4857 sayılı İş Kanunu hükümlerine uymak zorundadır. Şantiyede meydana gelebilecek iş kazalarından ve üçüncü şahıslara verilebilecek zararlardan münhasıran Yüklenici sorumludur. Tüm çalışanların SGK primleri ve All-Risk şantiye sigortası Yüklenici tarafından karşılanır.',
+      ],
+    },
+
+    // BÖLÜM IV
+    {
+      id: 'warranties',
+      sectionId: 'bolum_4',
+      sectionTitle: 'BÖLÜM IV: GARANTİ SÜRELERİ (TBK m. 478) VE UYUŞMAZLIKLAR',
+      title: 'MEVZUATA UYGUN GARANTİ SÜRELERİ',
+      required: false,
+      paragraphs: [
+        'Yüklenici, anahtar teslim tarihinden itibaren Türk Borçlar Kanunu madde 478 uyarınca aşağıdaki garanti sürelerini taahhüt eder:',
+      ],
+      bullets: [
+        {
+          lead: 'Ağır Kusur ve Gizli Ayıplar (Taşıyıcı Sistem, Beton, Demir):',
+          text: `${config.warrantyStructureYears} Yıl Garanti.`,
+        },
+        {
+          lead: 'Açık Ayıplar, İnce İşçilik ve Su/Isı Yalıtımı:',
+          text: `${config.warrantyFinishYears} Yıl Garanti.`,
+        },
+        {
+          lead: 'Mekanik, Elektrik Donanım ve Asansör Cihazları:',
+          text: `Üretici garantisi uyarınca ${config.warrantyMechanicalYears} Yıl Garanti.`,
+        },
+      ],
+    },
+    {
+      id: 'condominium_deed',
+      sectionId: 'bolum_4',
+      sectionTitle: 'BÖLÜM IV: GARANTİ SÜRELERİ (TBK m. 478) VE UYUŞMAZLIKLAR',
+      title: 'KAT İRTİFAKI VE KAT MÜLKİYETİ İŞLEMLERİ',
+      required: false,
+      paragraphs: [
+        'Kat irtifakı kurulması, yapı kullanım izin belgesinin (iskân) alınması ve kat mülkiyetine geçiş işlemleri Yüklenici tarafından takip edilir; ilgili yasal harç ve vergiler yürürlükteki mevzuat ve 6306 muafiyet esasları çerçevesinde karşılanır.',
+      ],
+    },
+    {
+      id: 'disputes',
+      sectionId: 'bolum_4',
+      sectionTitle: 'BÖLÜM IV: GARANTİ SÜRELERİ (TBK m. 478) VE UYUŞMAZLIKLAR',
+      title: 'UYUŞMAZLIKLARIN ÇÖZÜMÜ',
+      required: true,
+      paragraphs: [
+        `İşbu Sözleşmeden doğabilecek her türlü uyuşmazlığın çözümünde ${config.authorizedCourt} Mahkemeleri ve İcra Daireleri yetkilidir.`,
+      ],
+    },
+  ];
+
+  // Append structured custom clauses
+  config.customClauses.forEach((clause, idx) => {
+    if (!clause.title && !clause.body) return;
+    rawArticles.push({
+      id: `custom_${clause.id}`,
+      sectionId: 'ozel_sartlar',
+      sectionTitle: 'BÖLÜM V: İLAVE ÖZEL ŞARTLAR VE HÜKÜMLER',
+      title: (clause.title || `ÖZEL ŞART ${idx + 1}`).toLocaleUpperCase('tr-TR'),
+      required: false,
+      paragraphs: clause.body ? clause.body.split(/\n+/).map((l) => l.trim()).filter(Boolean) : [],
+      isCustom: true,
+      customClauseId: clause.id,
+    });
+  });
+
+  // Backward-compatible support for legacy customContractNotes
+  const legacyNotes = (params.customContractNotes || '').trim();
+  if (legacyNotes) {
+    rawArticles.push({
+      id: 'legacy_custom_notes',
+      sectionId: 'ozel_sartlar',
+      sectionTitle: 'BÖLÜM V: İLAVE ÖZEL ŞARTLAR VE HÜKÜMLER',
+      title: 'İLAVE ÖZEL NOTLAR VE TAAHHÜTLER',
+      required: false,
+      paragraphs: legacyNotes.split(/\n+/).map((l) => l.trim()).filter(Boolean),
+      isCustom: true,
+    });
+  }
+
+  // Assign contiguous article numbers for enabled articles
+  let counter = 1;
+  const allArticles: ContractArticleDefinition[] = rawArticles.map((art) => {
+    const enabled = art.required || !disabledSet.has(art.id);
+    const articleNumber = enabled ? counter++ : null;
+    return {
+      ...art,
+      enabled,
+      articleNumber,
+    };
+  });
+
+  const sectionOrder: Array<{
+    id: 'bolum_1' | 'bolum_2' | 'bolum_3' | 'bolum_4' | 'ozel_sartlar';
+    title: string;
+    printLabel: string;
+  }> = [
+    {
+      id: 'bolum_1',
+      title: 'BÖLÜM I: TARAFLAR VE PROJE TANIMI',
+      printLabel: 'Bölüm I: Taraflar ve Proje Tanımı',
+    },
+    {
+      id: 'bolum_2',
+      title: section2Title,
+      printLabel: isContractorShare
+        ? 'Bölüm II: Kat Karşılığı Mali Hükümler ve Tapu Devri'
+        : 'Bölüm II: Mali Hükümler ve Ödeme Planı',
+    },
+    {
+      id: 'bolum_3',
+      title: 'BÖLÜM III: SÜRE, GECİKME TAZMİNATI, MÜCBİR SEBEPLER VE İŞ GÜVENLİĞİ',
+      printLabel: 'Bölüm III: Süre, Cezai Şart ve İş Güvenliği',
+    },
+    {
+      id: 'bolum_4',
+      title: 'BÖLÜM IV: GARANTİ SÜRELERİ (TBK m. 478) VE UYUŞMAZLIKLAR',
+      printLabel: 'Bölüm IV: Garanti Süreleri ve Uyuşmazlıklar',
+    },
+    {
+      id: 'ozel_sartlar',
+      title: 'BÖLÜM V: İLAVE ÖZEL ŞARTLAR VE HÜKÜMLER',
+      printLabel: 'Bölüm V: İlave Özel Maddeler',
+    },
+  ];
+
+  const sections = sectionOrder
+    .map((sec) => ({
+      ...sec,
+      articles: allArticles.filter((a) => a.sectionId === sec.id && a.enabled),
+    }))
+    .filter((sec) => sec.articles.length > 0);
+
+  // Build Ek-1 Annex Rows (100% synced with flatResults + landowners + 6306 single grant)
+  const annexRows: ContractAnnexRow[] = results.flatResults.map((f, idx) => {
+    const resolvedOwner = resolveContractAnnexOwnerInfo(f, params, idx);
+    const landShareStr =
+      resolvedOwner.landShareText && resolvedOwner.landShareText !== '-'
+        ? resolvedOwner.landShareText
+        : f.landShareNumerator && params.totalLandShareDenominator
+        ? `${f.landShareNumerator}/${params.totalLandShareDenominator}`
+        : `1/${Math.max(1, results.flatResults.length)}`;
+
+    const origFlat = params.flats?.find((fl) => fl.id === f.id);
+    const hasBasementAnnex = Boolean(f.hasBasementAnnex || origFlat?.hasBasementAnnex);
+    const multiFloorLabel = f.multiFloorLabel || origFlat?.multiFloorLabel;
+
+    const floorText =
+      f.flatType === 'shop' && hasBasementAnnex
+        ? 'Zemin + Bodrum Kat'
+        : f.floorNumber !== undefined
+        ? f.floorNumber === 0
+          ? 'Zemin Kat'
+          : f.floorNumber < 0
+          ? `${Math.abs(f.floorNumber)}. Bodrum Kat`
+          : f.flatType === 'duplex'
+          ? `${f.floorNumber}. Kat + Çatı Piyesi`
+          : `${f.floorNumber}. Kat`
+        : f.flatType === 'shop'
+        ? 'Zemin Kat'
+        : f.flatType === 'basement_shop' || f.flatType === 'basement_flat'
+        ? 'Bodrum Kat'
+        : `${Math.ceil(f.id / (params.flatsPerFloor || 2))}. Kat`;
+
+    const unitTitle =
+      f.flatType === 'basement_shop'
+        ? `Bodrum İşyeri ${f.id}`
+        : f.flatType === 'basement_flat'
+        ? `Bodrum Daire ${f.id}`
+        : f.flatType === 'shop'
+        ? hasBasementAnnex
+          ? `Dükkan ${f.id} (Zemin+Bodrum)`
+          : `Dükkan ${f.id}`
+        : f.flatType === 'mansard'
+        ? `Daire ${f.id} (Mansart)`
+        : f.flatType === 'duplex'
+        ? `Daire ${f.id} (Çatı Dubleks)`
+        : `Daire ${f.id}`;
+
+    const unitTypeLabel =
+      f.flatType === 'basement_shop'
+        ? 'Bodrum İşyeri'
+        : f.flatType === 'basement_flat'
+        ? 'Bodrum Dairesi'
+        : f.flatType === 'shop'
+        ? hasBasementAnnex
+          ? 'Zemin + Bodrum Eklentili Dükkan'
+          : 'Ticari Dükkan'
+        : f.flatType === 'mansard'
+        ? 'Mansart Katı'
+        : f.flatType === 'duplex'
+        ? 'Çatı Dubleksi'
+        : 'Konut';
+
+    const unitCost = f.unitPrice || results.grossCostPerSqM;
+    const totalDeductions =
+      (f.downPayment || 0) +
+      (f.usedGrant || 0) +
+      (f.usedCredit || 0) +
+      (f.contractorShareDeduction || 0);
+
+    return {
+      flatId: f.id,
+      unitTitle,
+      floorText,
+      ownerName: resolvedOwner.ownerName,
+      ownerTc: resolvedOwner.ownerTc,
+      unitTypeLabel,
+      multiFloorLabel,
+      landShareStr,
+      area: f.area,
+      unitCost,
+      grossPay: f.grossPay,
+      totalDeductions,
+      grantBlockedByOwnerLimit: f.grantBlockedByOwnerLimit,
+      grantUsedOnFlatId: f.grantUsedOnFlatId,
+      isContractorShare: !!f.isContractorShare,
+      isFreeDelivery: isContractorShare && !f.isContractorShare && f.netRemainingDebt === 0,
+      netRemainingDebt: f.netRemainingDebt,
+    };
+  });
+
+  const consolidatedOwners: ContractConsolidatedOwnerRow[] = (results.ownerConsolidatedSummaries || [])
+    .filter((cs) => cs.assignedFlatIds.length > 1)
+    .map((cs) => ({
+      ownerName: cs.ownerName,
+      assignedFlatLabels: cs.assignedFlatIds.map((id) => `No ${id}`).join(', '),
+      totalArea: cs.totalGrossArea,
+      totalGrant: cs.usedGrantTotal,
+      totalCredit: cs.usedCreditTotal,
+      totalNetDebt: cs.totalNetRemainingDebt,
+    }));
+
+  return {
+    contractTitle,
+    proposalNumber,
+    documentNumber,
+    issueDate,
+    company: {
+      name: compName,
+      legalName: compLegal,
+      showLegal: opts.showLegalName !== false,
+      address: compAddress,
+      showAddress: opts.showAddress !== false,
+      taxInfo: compTax,
+      showTax: opts.showTaxInfo !== false,
+      chamberNo: compChamber,
+      website: compWeb,
+      showWebsite: opts.showWebsite !== false,
+      bankName: companyProfile?.bankName || '',
+      iban: companyProfile?.iban || '',
+      showBank: opts.showBankInfo !== false,
+      logoSrc: companyProfile?.logoBase64 || '',
+      showLogo: opts.showLogo !== false,
+      stampSrc: companyProfile?.stampBase64 || companyProfile?.stampUrl || '',
+      showStamp: opts.showStamp !== false,
+      firstAuth,
+      secondAuth,
+    },
+    config,
+    allArticles,
+    sections,
+    annexRows,
+    consolidatedOwners,
+    isContractorShare,
+    paymentPlanSummaryLabel,
+  };
+}
+
+export function renderContractDocumentHtml(model: ContractDocumentModel): string {
+  const { company, sections, annexRows, consolidatedOwners } = model;
+  const footerBrand = escapeCssString(
+    `${company.name}${company.showWebsite && company.website ? ` • ${company.website}` : ''} — Yapım Sözleşmesi`
+  );
+
+  const sectionsHtml = sections
+    .map((sec) => {
+      const articlesHtml = sec.articles
+        .map((art) => {
+          const paragraphsHtml = art.paragraphs
+            .map((p) => `<p style="margin:4px 0 6px 0;">${escapeHtml(p)}</p>`)
+            .join('');
+          const bulletsHtml =
+            art.bullets && art.bullets.length > 0
+              ? `<ul style="margin:4px 0 8px 0;padding-left:18px;">${art.bullets
+                  .map(
+                    (b) =>
+                      `<li style="margin-bottom:3px;">${
+                        b.lead ? `<strong>${escapeHtml(b.lead)}</strong> ` : ''
+                      }${escapeHtml(b.text)}</li>`
+                  )
+                  .join('')}</ul>`
+              : '';
+          return `
+            <div class="avoid-break" style="margin-bottom:8px;">
+              <h4 style="color:#0f172a;margin:8px 0 3px 0;font-size:11px;font-weight:700;">MADDE ${art.articleNumber}: ${escapeHtml(art.title)}</h4>
+              ${paragraphsHtml}
+              ${bulletsHtml}
+            </div>`;
+        })
+        .join('');
+
+      return `
+        <div data-print-section="${escapeHtml(sec.id)}" data-print-label="${escapeHtml(sec.printLabel)}" style="margin-bottom:12px;">
+          <h3 style="color:#0f172a;border-bottom:1.5px solid #0f172a;padding-bottom:3px;margin:14px 0 8px 0;font-size:11.5px;text-transform:uppercase;letter-spacing:0.02em;">${escapeHtml(sec.title)}</h3>
+          ${articlesHtml}
+        </div>`;
+    })
+    .join('');
+
+  const annexRowsHtml = annexRows
+    .map((row) => {
+      const debtCell = row.isContractorShare
+        ? `<span style="color:#047857;font-weight:700;">Müteahhit Uhdesinde</span>`
+        : row.isFreeDelivery
+        ? `<span style="color:#047857;font-weight:700;">0 TL</span><div style="font-size:8.5px;color:#059669;">(Bedelsiz Teslim)</div>`
+        : `<span style="font-weight:700;color:#0f172a;">${escapeHtml(fmtTL(row.netRemainingDebt))}</span>`;
+
+      const deductionCell = `${
+        row.totalDeductions > 0 ? `-${escapeHtml(fmtTL(row.totalDeductions))}` : '0 TL'
+      }${
+        row.grantBlockedByOwnerLimit
+          ? `<div style="font-size:8.5px;color:#b45309;">6306 Tek Hibe: No ${row.grantUsedOnFlatId}'de</div>`
+          : ''
+      }`;
+
+      return `
+        <tr>
+          <td style="padding:5px 7px;border:1px solid #cbd5e1;font-weight:600;color:#0f172a;">
+            ${escapeHtml(row.unitTitle)}
+            <div style="font-size:8.5px;color:#64748b;font-weight:400;">${escapeHtml(row.floorText)}</div>
+          </td>
+          <td style="padding:5px 7px;border:1px solid #cbd5e1;">${escapeHtml(row.ownerName)}</td>
+          <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;">${escapeHtml(row.ownerTc)}</td>
+          <td style="padding:5px 7px;border:1px solid #cbd5e1;font-size:9px;color:#334155;">
+            ${escapeHtml(row.unitTypeLabel)}
+            ${row.multiFloorLabel ? `<div style="font-size:8.5px;color:#4338ca;font-weight:600;">${escapeHtml(row.multiFloorLabel)}</div>` : ''}
+          </td>
+          <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:center;">${escapeHtml(row.landShareStr)}</td>
+          <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;">${row.area} m²</td>
+          <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;">${escapeHtml(fmtTL(row.grossPay))}</td>
+          <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;color:#047857;">${deductionCell}</td>
+          <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;">${debtCell}</td>
+          <td style="padding:5px 7px;border:1px solid #cbd5e1;text-align:center;color:#94a3b8;font-size:9px;">................</td>
+        </tr>`;
+    })
+    .join('');
+
+  const consolidatedHtml =
+    consolidatedOwners.length > 0
+      ? `
+        <div data-print-section="konsolide_ozet" data-print-label="Ek-1B: Çoklu Bölüm Malik Konsolide Özeti" class="avoid-break" style="margin-top:12px;">
+          <h4 style="color:#0f172a;margin:0 0 6px 0;font-size:10.5px;font-weight:700;text-transform:uppercase;">Malik Bazlı Konsolide Özet (6306 Tek Hibe Kuralı)</h4>
+          <table>
+            <thead>
+              <tr>
+                <th>Arsa Maliki</th>
+                <th>Tahsisli Bölümler</th>
+                <th style="text-align:right;">Toplam Brüt Alan</th>
+                <th style="text-align:right;">6306 Tek Hibe</th>
+                <th style="text-align:right;">Toplam Kredi</th>
+                <th style="text-align:right;">Konsolide Net Borç</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${consolidatedOwners
+                .map(
+                  (co) => `
+                  <tr>
+                    <td style="padding:5px 7px;border:1px solid #cbd5e1;font-weight:600;">${escapeHtml(co.ownerName)}</td>
+                    <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;">${escapeHtml(co.assignedFlatLabels)}</td>
+                    <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;">${co.totalArea} m²</td>
+                    <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;color:#047857;">${escapeHtml(fmtTL(co.totalGrant))}</td>
+                    <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;color:#0369a1;">${escapeHtml(fmtTL(co.totalCredit))}</td>
+                    <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;font-weight:700;">${escapeHtml(fmtTL(co.totalNetDebt))}</td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`
+      : '';
+
+  return `<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <title>${escapeHtml(model.contractTitle)}</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 12mm 10mm 15mm 10mm;
+      @bottom-right {
+        content: "Sayfa " counter(page) " / " counter(pages);
+        font-size: 9px;
+        color: #64748b;
+        font-weight: 600;
+        font-family: sans-serif;
+      }
+      @bottom-left {
+        content: "${footerBrand}";
+        font-size: 9px;
+        color: #64748b;
+        font-family: sans-serif;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 0;
+      color: #0f172a;
+      width: 100%;
+      margin: 0 auto;
+      line-height: 1.5;
+      font-size: 10.5px;
+      background: #ffffff;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 9.5px; }
+    th { background: #0f172a; color: #ffffff; padding: 6px 7px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
+    thead { display: table-header-group; }
+    .avoid-break { page-break-inside: avoid; break-inside: avoid; }
+    .no-print { display: none !important; }
+  </style>
+</head>
+<body>
+  <div data-print-section="header" data-print-label="Firma Anteti ve Sözleşme Başlığı" data-print-required="true" class="avoid-break" style="display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:14px;">
+    <div style="display:flex;align-items:center;gap:12px;">
+      ${company.showLogo && company.logoSrc ? `<img src="${escapeHtml(company.logoSrc)}" alt="${escapeHtml(company.name)}" style="max-height:48px;max-width:130px;object-fit:contain;" />` : ''}
+      <div>
+        <h2 style="margin:0;color:#0f172a;text-align:left;font-size:13.5px;font-weight:700;letter-spacing:0.01em;">${escapeHtml(model.contractTitle)}</h2>
+        <p style="margin:3px 0 0 0;font-size:9.5px;color:#475569;font-family:monospace;">
+          Tarih: ${escapeHtml(model.issueDate)} · Teklif No: ${escapeHtml(model.proposalNumber)} · Belge No: ${escapeHtml(model.documentNumber)}
+        </p>
+      </div>
+    </div>
+  </div>
+
+  ${sectionsHtml}
+
+  <div data-print-section="ek1_tablo" data-print-label="Ek-1: Hak Sahipleri ve Bağımsız Bölüm Dağılımı" style="margin-top:14px;">
+    <h3 style="color:#0f172a;border-bottom:1.5px solid #0f172a;padding-bottom:3px;margin:14px 0 8px 0;font-size:11.5px;text-transform:uppercase;">EK-1: HAK SAHİPLERİ VE BAĞIMSIZ BÖLÜM DAĞILIM LİSTESİ</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Bağımsız Bölüm &amp; Kat</th>
+          <th>Hak Sahibi</th>
+          <th>T.C. Kimlik No</th>
+          <th>Nitelik</th>
+          <th style="text-align:center;">Arsa Payı</th>
+          <th style="text-align:right;">Brüt Alan</th>
+          <th style="text-align:right;">İmalat Bedeli</th>
+          <th style="text-align:right;">Peşinat / Mahsup</th>
+          <th style="text-align:right;">Net Kalan Borç</th>
+          <th style="text-align:center;">İmza</th>
+        </tr>
+      </thead>
+      <tbody>${annexRowsHtml}</tbody>
+    </table>
+  </div>
+
+  ${consolidatedHtml}
+
+  <div data-print-section="signatures" data-print-label="Taraf İmzaları ve Firma Kaşesi" class="avoid-break" style="display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:24px;border-top:2px solid #0f172a;padding-top:14px;font-size:10.5px;">
+    <div style="text-align:center;border-right:1px dashed #cbd5e1;padding-right:16px;">
+      <p style="font-weight:700;margin:0 0 28px 0;color:#0f172a;">ARSA SAHİPLERİ / KAT MALİKLERİ</p>
+      <div style="height:32px;border-bottom:1px solid #94a3b8;margin:0 20px 6px 20px;"></div>
+      <p style="color:#64748b;font-size:9px;margin:0;">Tarih: ${escapeHtml(model.issueDate)}</p>
+    </div>
+    <div style="text-align:center;padding-left:16px;position:relative;">
+      <p style="font-weight:700;margin:0 0 4px 0;color:#0f172a;">YÜKLENİCİ FİRMA KAŞE / İMZA</p>
+      <p style="font-size:9px;color:#475569;margin:0 0 8px 0;">${escapeHtml(company.showLegal ? company.legalName : company.name)}</p>
+      <div style="display:flex;justify-content:center;gap:16px;align-items:center;min-height:48px;position:relative;">
+        ${company.showStamp && company.stampSrc ? `<img src="${escapeHtml(company.stampSrc)}" alt="Kaşe/İmza" style="max-height:48px;object-fit:contain;position:absolute;z-index:2;opacity:0.88;" />` : ''}
+        ${
+          company.firstAuth
+            ? `<div style="position:relative;z-index:1;">
+                <p style="font-weight:700;color:#0f172a;font-size:10.5px;margin:0;">${escapeHtml(company.firstAuth.name)}</p>
+                <p style="font-size:9px;color:#4338ca;margin:0;">${escapeHtml(company.firstAuth.title)}</p>
+                ${company.firstAuth.chamber ? `<p style="font-size:8.5px;color:#64748b;margin:0;font-family:monospace;">${escapeHtml(company.firstAuth.chamber)}</p>` : ''}
+              </div>`
+            : ''
+        }
+        ${
+          company.secondAuth
+            ? `<div style="position:relative;z-index:1;border-left:1px solid #e2e8f0;padding-left:12px;">
+                <p style="font-weight:700;color:#0f172a;font-size:10.5px;margin:0;">${escapeHtml(company.secondAuth.name)}</p>
+                <p style="font-size:9px;color:#047857;margin:0;">${escapeHtml(company.secondAuth.title)}</p>
+                ${company.secondAuth.chamber ? `<p style="font-size:8.5px;color:#64748b;margin:0;font-family:monospace;">${escapeHtml(company.secondAuth.chamber)}</p>` : ''}
+              </div>`
+            : ''
+        }
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+export function buildContractPlainText(model: ContractDocumentModel): string {
+  const lines: string[] = [
+    model.contractTitle,
+    `Tarih: ${model.issueDate} | Teklif No: ${model.proposalNumber} | Belge No: ${model.documentNumber}`,
+    '',
+  ];
+
+  model.sections.forEach((sec) => {
+    lines.push(sec.title);
+    lines.push('-'.repeat(sec.title.length));
+    sec.articles.forEach((art) => {
+      lines.push(`MADDE ${art.articleNumber}: ${art.title}`);
+      art.paragraphs.forEach((p) => lines.push(p));
+      if (art.bullets) {
+        art.bullets.forEach((b) => {
+          lines.push(`  - ${b.lead ? `${b.lead} ` : ''}${b.text}`);
+        });
+      }
+      lines.push('');
+    });
+  });
+
+  lines.push('EK-1: HAK SAHİPLERİ VE BAĞIMSIZ BÖLÜM DAĞILIM LİSTESİ');
+  model.annexRows.forEach((row) => {
+    const status = row.isContractorShare
+      ? 'Müteahhit Uhdesinde'
+      : row.isFreeDelivery
+      ? '0 TL (Bedelsiz Teslim)'
+      : fmtTL(row.netRemainingDebt);
+    lines.push(
+      `  • ${row.unitTitle} (${row.floorText}) | ${row.ownerName} (${row.ownerTc}) | Arsa Payı: ${row.landShareStr} | ${row.area} m² | Bedel: ${fmtTL(row.grossPay)} | Kalan: ${status}`
+    );
+  });
+
+  return lines.join('\n');
+}

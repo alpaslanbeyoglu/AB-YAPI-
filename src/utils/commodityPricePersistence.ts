@@ -104,13 +104,13 @@ export const COMMODITY_PRICE_SPECS: Record<string, CommodityPriceSpec> = {
     itemId: 'k_soil_improvement',
     paramKey: 'soilImprovementCostPerBaseM2',
     companyPriceKey: 'soilImprovementCostPerBaseM2',
-    factorType: 'none',
+    factorType: 'multiplier',
     defaultValue: 1800,
   },
   k_soil_fixed: {
     itemId: 'k_soil_fixed',
     paramKey: 'soilImprovementFixedCost',
-    factorType: 'none',
+    factorType: 'multiplier',
     defaultValue: 0,
   },
 

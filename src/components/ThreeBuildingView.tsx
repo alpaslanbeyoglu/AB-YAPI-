@@ -3859,14 +3859,21 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
     // 6.3 Render Roads
     if (roadsGroupRef.current) {
       const roadsGroup = roadsGroupRef.current;
-      // Clear existing roads
+      // Clear existing roads and dispose GPU resources
       while (roadsGroup.children.length > 0) {
         const child = roadsGroup.children[0];
-        if (child instanceof THREE.Mesh) {
-          child.geometry.dispose();
-          if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
-          else child.material.dispose();
-        }
+        child.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry.dispose();
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach((m) => {
+              const stdMat = m as THREE.MeshStandardMaterial;
+              if (stdMat.map) stdMat.map.dispose();
+              if (stdMat.emissiveMap && stdMat.emissiveMap !== stdMat.map) stdMat.emissiveMap.dispose();
+              m.dispose();
+            });
+          }
+        });
         roadsGroup.remove(child);
       }
 
@@ -3970,86 +3977,85 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           s2.position.set(posX - nx_sw * s1Offset, 0.12, posZ - nz_sw * s1Offset);
           roadsGroup.add(s2);
 
-          // 3D Road Name Badge / Billboard in 3D View
+          // Road-surface painted street name (directly on asphalt, no standing signpost/board)
           const roadTypeLabel = road.type === 'highway' ? 'Bulvar / Anayol' : road.type === 'avenue' ? 'Cadde' : road.type === 'road' ? 'İmar Yolu' : 'Sokak';
-          const roadDisplayName = road.name || `${road.facadeIndex + 1}. Cephe ${roadTypeLabel}`;
+          const roadDisplayName = (road.name !== undefined ? road.name : `${road.facadeIndex + 1}. Cephe ${roadTypeLabel}`).trim();
 
-          const canvas = document.createElement('canvas');
-          canvas.width = 512;
-          canvas.height = 160;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.fillStyle = '#0f172a';
-            ctx.beginPath();
-            if ((ctx as any).roundRect) (ctx as any).roundRect(8, 8, 496, 144, 24);
-            else ctx.rect(8, 8, 496, 144);
-            ctx.fill();
+          if (roadDisplayName.length > 0) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-            ctx.lineWidth = 6;
-            ctx.strokeStyle = '#f59e0b';
-            ctx.stroke();
+              const labelText = roadDisplayName.toLocaleUpperCase('tr-TR');
+              const maxTextWidth = canvas.width - 80;
+              let fontSize = 96;
+              ctx.font = `800 ${fontSize}px Inter, system-ui, -apple-system, sans-serif`;
+              while (fontSize > 42 && ctx.measureText(labelText).width > maxTextWidth) {
+                fontSize -= 4;
+                ctx.font = `800 ${fontSize}px Inter, system-ui, -apple-system, sans-serif`;
+              }
 
-            ctx.fillStyle = '#f59e0b';
-            ctx.font = 'bold 24px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(`🛣️ ${roadTypeLabel.toUpperCase()}`, 256, 42);
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.lineJoin = 'round';
+              ctx.lineWidth = Math.max(6, fontSize * 0.11);
+              ctx.strokeStyle = 'rgba(15, 23, 42, 0.5)';
+              ctx.strokeText(labelText, canvas.width / 2, canvas.height / 2, maxTextWidth);
 
-            ctx.fillStyle = '#ffffff';
-            ctx.font = 'bold 32px sans-serif';
-            ctx.fillText(roadDisplayName, 256, 88);
+              ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
+              ctx.fillText(labelText, canvas.width / 2, canvas.height / 2, maxTextWidth);
 
-            ctx.fillStyle = '#38bdf8';
-            ctx.font = 'bold 22px monospace';
-            ctx.fillText(`GENİŞLİK: ${roadWidth.toFixed(1)}m`, 256, 128);
+              const roadTex = new THREE.CanvasTexture(canvas);
+              roadTex.colorSpace = THREE.SRGBColorSpace;
+              roadTex.anisotropy = Math.min(8, rendererRef.current?.capabilities.getMaxAnisotropy() || 1);
+              roadTex.needsUpdate = true;
 
-            const roadTex = new THREE.CanvasTexture(canvas);
-            roadTex.colorSpace = THREE.SRGBColorSpace;
-            roadTex.anisotropy = Math.min(8, rendererRef.current?.capabilities.getMaxAnisotropy() || 1);
-            roadTex.needsUpdate = true;
+              const hasCenterLine = road.type !== 'street';
+              const labelHeight = hasCenterLine
+                ? Math.min(roadWidth * 0.28, 2.2)
+                : Math.min(roadWidth * 0.36, 2.2);
+              const labelWidth = labelHeight * (canvas.width / canvas.height);
+              const laneOffset = hasCenterLine ? roadWidth * 0.24 : 0;
 
-            // Flat on road asphalt
-            const labelMesh = new THREE.Mesh(
-              new THREE.PlaneGeometry(8, 2.5),
-              new THREE.MeshBasicMaterial({ map: roadTex, transparent: true, opacity: 0.95, side: THREE.DoubleSide })
-            );
-            labelMesh.rotation.x = -Math.PI / 2;
-            labelMesh.rotation.z = rotY;
-            labelMesh.position.set(posX, 0.08, posZ);
-            labelMesh.userData.isRoadLabel = true;
-            labelMesh.visible = showStreetNames;
-            roadsGroup.add(labelMesh);
+              let labelRotZ = rotY;
+              if (Math.cos(labelRotZ) < -0.01) {
+                labelRotZ += Math.PI;
+              }
 
-            // Upright 3D Signpost Billboard on sidewalk
-            const signGroup = new THREE.Group();
-            signGroup.position.set(posX - nx_sw * (roadWidth / 2 + 1.2), 0, posZ - nz_sw * (roadWidth / 2 + 1.2));
-            signGroup.userData.isRoadLabel = true;
-            signGroup.visible = showStreetNames;
+              const labelMat = new THREE.MeshStandardMaterial({
+                map: roadTex,
+                emissiveMap: roadTex,
+                emissive: new THREE.Color(0xffffff),
+                emissiveIntensity: isNightScene ? 0.35 : 0.12,
+                transparent: true,
+                opacity: 0.95,
+                roughness: 0.92,
+                metalness: 0.0,
+                depthWrite: false,
+                polygonOffset: true,
+                polygonOffsetFactor: -1,
+                polygonOffsetUnits: -1,
+              });
 
-            const poleMesh = new THREE.Mesh(
-              safeCylinder(0.06, 0.06, 2.8, 8),
-              new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8, roughness: 0.2 })
-            );
-            poleMesh.position.y = 1.4;
-            signGroup.add(poleMesh);
-
-            const boardMesh = new THREE.Mesh(
-              safeBox(3.6, 1.2, 0.08),
-              new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.2, roughness: 0.5 })
-            );
-            boardMesh.position.y = 2.4;
-            boardMesh.rotation.y = rotY;
-            signGroup.add(boardMesh);
-
-            const boardFaceMesh = new THREE.Mesh(
-              new THREE.PlaneGeometry(3.5, 1.1),
-              new THREE.MeshBasicMaterial({ map: roadTex, transparent: true })
-            );
-            boardFaceMesh.position.set(0, 2.4, 0.045);
-            boardFaceMesh.rotation.y = rotY;
-            signGroup.add(boardFaceMesh);
-
-            roadsGroup.add(signGroup);
+              const labelMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(labelWidth, labelHeight),
+                labelMat
+              );
+              labelMesh.rotation.x = -Math.PI / 2;
+              labelMesh.rotation.z = labelRotZ;
+              labelMesh.position.set(
+                posX + nx_sw * laneOffset,
+                0.04,
+                posZ + nz_sw * laneOffset
+              );
+              labelMesh.receiveShadow = true;
+              labelMesh.userData.isRoadLabel = true;
+              labelMesh.visible = showStreetNames;
+              roadsGroup.add(labelMesh);
+            }
           }
         });
       }

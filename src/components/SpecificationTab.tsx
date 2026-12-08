@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { CheckCircle2, ShieldCheck, FileText, FileSpreadsheet, Copy, Search, X } from 'lucide-react';
 import { ProjectParams, CalculationResult, AppTheme } from '../types';
-import { exportElementToPdf, printHtmlContent } from '../utils/pdfExport';
+import { exportHtmlToPdf, printHtmlContent } from '../utils/pdfExport';
+import { cloneElementToStandaloneHtml } from '../utils/printDocumentSections';
 import { PrintAndPdfButtons } from './PrintAndPdfButtons';
 import { Logo } from './Logo';
 import { getRoofInfo, getRoomTypeDescription } from '../utils/roofUtils';
@@ -79,19 +80,21 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
     ? `${safeFlatCount + (safeShopCount || 1)} Adet, ${safeFlatCount} Daire, ${safeShopCount || 1} Dükkan`
     : `${safeFlatCount} Adet, ${safeFlatCount} Daire, 0 Dükkan`);
 
-  const handleExportPdf = async () => {
-    if (!specContainerRef.current) return;
+  const handleExportPdf = async (filteredHtml?: string) => {
+    const html = filteredHtml ?? generateSpecHtml();
+    if (!html) return;
     const isCommon = activeTab === 'common';
     const safeAddr = safeAddress.replace(/[^a-zA-Z0-9çÇğĞıİöÖşŞüÜ]/g, '_').slice(0, 25);
     const safeName = profile.companyName.replace(/[^a-zA-Z0-9çÇğĞıİöÖşŞüÜ]/g, '_');
     const fileName = isCommon
       ? `${safeName}_Ortak_Teknik_Sartname_${new Date().toISOString().slice(0, 10)}.pdf`
       : `${safeName}_Projeye_Ozel_Teknik_Sartname_${safeAddr}_${new Date().toISOString().slice(0, 10)}.pdf`;
-    await exportElementToPdf(specContainerRef.current, fileName);
+    await exportHtmlToPdf(html, fileName);
   };
 
-  const handlePrint = () => {
-    const html = generateSpecHtml();
+  const handlePrint = (filteredHtml?: string) => {
+    const html = filteredHtml ?? generateSpecHtml();
+    if (!html) return;
     const safeName = profile.companyName.replace(/[^a-zA-Z0-9çÇğĞıİöÖşŞüÜ]/g, '_');
     const docTitle = activeTab === 'common'
       ? `${safeName}_Ortak_Teknik_Sartname`
@@ -156,37 +159,10 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
   const generateSpecHtml = () => {
     const source = specContainerRef.current;
     if (!source) return '';
-
-    const output = document.implementation.createHTMLDocument(activeTab === 'common' ? specTitle : projectTitle);
-    output.documentElement.lang = 'tr';
-    const charset = output.createElement('meta');
-    charset.setAttribute('charset', 'utf-8');
-    output.head.prepend(charset);
-
-    for (const sheet of document.querySelectorAll<HTMLStyleElement | HTMLLinkElement>('style, link[rel="stylesheet"]')) {
-      const copy = sheet.cloneNode(true) as HTMLStyleElement | HTMLLinkElement;
-      if (sheet instanceof HTMLLinkElement && copy instanceof HTMLLinkElement) copy.href = sheet.href;
-      output.head.append(copy);
-    }
-    const style = output.createElement('style');
-    style.textContent = `
-      @page { size: A4 portrait; margin: 12mm 10mm; }
-      body { background: white; }
-      @media print {
-        table { break-inside: auto !important; page-break-inside: auto !important; }
-        thead { display: table-header-group; }
-        h2, h3, h4 { break-after: avoid; }
-        .overflow-x-auto { overflow: visible; }
-      }
-    `;
-    output.head.append(style);
-    const copy = source.cloneNode(true) as HTMLElement;
-    const images = source.querySelectorAll('img');
-    copy.querySelectorAll('img').forEach((image, index) => {
-      image.src = images[index].currentSrc || images[index].src;
-    });
-    output.body.append(copy);
-    return '<!DOCTYPE html>' + output.documentElement.outerHTML;
+    return cloneElementToStandaloneHtml(
+      source,
+      activeTab === 'common' ? specTitle : projectTitle
+    );
   };
 
   const controlsBarBg = isDark
@@ -209,7 +185,11 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
     : 'border-slate-300 bg-slate-50 text-slate-900 placeholder:text-slate-400 focus:bg-white';
 
   const renderSignatureBlock = () => (
-    <div className="grid grid-cols-2 gap-8 pt-8 px-4 text-xs text-slate-700 border-t border-slate-200">
+    <div
+      data-print-section="signatures"
+      data-print-label="İmza ve Onay Bloğu"
+      className="grid grid-cols-2 gap-8 pt-8 px-4 text-xs text-slate-700 border-t border-slate-200"
+    >
       <div className="text-center border-r border-dashed border-slate-300 pr-4">
         <p className="font-bold mb-10 text-slate-900">KAT MALİKLERİ ONAYI</p>
         <div className="h-10 border-b border-slate-300 mx-8 mb-2" />
@@ -385,7 +365,12 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
         <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-6 sm:p-10 text-xs leading-relaxed text-slate-800 print:border-none print:shadow-none print:p-0">
           
           {/* Corporate Header Bar */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-b border-slate-200 pb-5 mb-6 print:border-slate-300">
+          <div
+            data-print-section="header"
+            data-print-label="Firma Anteti ve Şartname Başlığı"
+            data-print-required="true"
+            className="flex flex-col sm:flex-row items-center justify-between gap-4 border-b border-slate-200 pb-5 mb-6 print:border-slate-300"
+          >
             <div className="flex items-center gap-3">
               <Logo size="lg" variant="full" theme="light" />
             </div>
@@ -405,7 +390,7 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
           {/* Content Modules */}
           <div className="space-y-8">
             {/* SECTION 01 */}
-            <div className="space-y-4">
+            <div data-print-section="common_01" data-print-label="01. Kaba Yapı, Zemin ve Statik" className="space-y-4">
               <h3 className="font-extrabold text-indigo-950 text-xs sm:text-sm border-b-2 border-slate-200 pb-1.5 uppercase tracking-wide flex items-center gap-1.5">
                 <span className="text-indigo-600 font-mono">01.</span> {highlightText('KABA YAPI, ZEMİN VE STATİK KRİTERLERİ')}
               </h3>
@@ -448,7 +433,7 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
             </div>
 
             {/* SECTION 02 */}
-            <div className="space-y-4">
+            <div data-print-section="common_02" data-print-label="02. Duvarlar ve Çatı İmalatları" className="space-y-4">
               <h3 className="font-extrabold text-indigo-950 text-xs sm:text-sm border-b-2 border-slate-200 pb-1.5 uppercase tracking-wide flex items-center gap-1.5">
                 <span className="text-indigo-600 font-mono">02.</span> {highlightText('DUVARLAR VE ÇATI İMALAT ÇEŞİTLİLİKLERİ')}
               </h3>
@@ -479,7 +464,7 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
             </div>
 
             {/* SECTION 03 */}
-            <div className="space-y-4">
+            <div data-print-section="common_03" data-print-label="03. Dış Cephe ve Doğramalar" className="space-y-4">
               <h3 className="font-extrabold text-indigo-950 text-xs sm:text-sm border-b-2 border-slate-200 pb-1.5 uppercase tracking-wide flex items-center gap-1.5">
                 <span className="text-indigo-600 font-mono">03.</span> {highlightText('DIŞ CEPHE VE DOĞRAMA ÇEŞİTLİLİKLERİ')}
               </h3>
@@ -508,7 +493,7 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
             </div>
 
             {/* SECTION 04 */}
-            <div className="space-y-4">
+            <div data-print-section="common_04" data-print-label="04. İç Mekân, Kaplama ve Donatılar" className="space-y-4">
               <h3 className="font-extrabold text-indigo-950 text-xs sm:text-sm border-b-2 border-slate-200 pb-1.5 uppercase tracking-wide flex items-center gap-1.5">
                 <span className="text-indigo-600 font-mono">04.</span> {highlightText('İÇ MEKÂN, KAPLAMA VE DONATI SEÇENEKLERİ')}
               </h3>
@@ -540,7 +525,7 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
             </div>
 
             {/* SECTION 05 */}
-            <div className="space-y-4">
+            <div data-print-section="common_05" data-print-label="05. Mekanik, Elektrik ve Asansör" className="space-y-4">
               <h3 className="font-extrabold text-indigo-950 text-xs sm:text-sm border-b-2 border-slate-200 pb-1.5 uppercase tracking-wide flex items-center gap-1.5">
                 <span className="text-indigo-600 font-mono">05.</span> {highlightText('MEKANİK, ELEKTRİK VE ASANSÖR STANDARTLARI')}
               </h3>
@@ -572,7 +557,7 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
             </div>
 
             {/* SECTION 06 */}
-            <div className="space-y-4">
+            <div data-print-section="common_06" data-print-label="06. Yıkım ve Uygulama Esasları" className="space-y-4">
               <h3 className="font-extrabold text-indigo-950 text-xs sm:text-sm border-b-2 border-slate-200 pb-1.5 uppercase tracking-wide flex items-center gap-1.5">
                 <span className="text-indigo-600 font-mono">06.</span> {highlightText('YIKIM VE UYGULAMA ESASLARI')}
               </h3>
@@ -591,7 +576,11 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
             </div>
 
             {/* Kurumsal Onay */}
-            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-700 leading-relaxed mt-6">
+            <div
+              data-print-section="common_approval"
+              data-print-label="Kurumsal Onay Beyanı"
+              className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-700 leading-relaxed mt-6"
+            >
               <span className="font-bold text-slate-800 flex items-center gap-1.5 mb-1">
                 <ShieldCheck className="w-4 h-4 text-slate-600" aria-hidden="true" />
                 Kurumsal Onay:
@@ -608,7 +597,12 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
         <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-6 sm:p-10 text-xs leading-relaxed text-slate-800 print:border-none print:shadow-none print:p-0">
           
           {/* Corporate Header Bar */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-b border-slate-200 pb-5 mb-6 print:border-slate-300">
+          <div
+            data-print-section="header"
+            data-print-label="Firma Anteti ve Şartname Başlığı"
+            data-print-required="true"
+            className="flex flex-col sm:flex-row items-center justify-between gap-4 border-b border-slate-200 pb-5 mb-6 print:border-slate-300"
+          >
             <div className="flex items-center gap-3">
               <Logo size="lg" variant="full" theme="light" />
             </div>
@@ -627,7 +621,7 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
 
           <div className="space-y-8">
             {/* C-01 */}
-            <div>
+            <div data-print-section="project_01" data-print-label="01. Proje Genel Metraj Künyesi">
               <h3 className="font-extrabold text-indigo-900 text-xs sm:text-sm border-b-2 border-slate-200 pb-1.5 uppercase tracking-wide flex items-center gap-1.5">
                 <span className="text-indigo-600 font-mono">01.</span> {highlightText('PROJE GENEL METRAJ KÜNYESİ')}
               </h3>
@@ -683,7 +677,7 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
             </div>
 
             {/* C-02 */}
-            <div>
+            <div data-print-section="project_02" data-print-label="02. Taşıyıcı Sistem Malzemeleri">
               <h3 className="font-extrabold text-indigo-900 text-xs sm:text-sm border-b-2 border-slate-200 pb-1.5 uppercase tracking-wide flex items-center gap-1.5">
                 <span className="text-indigo-600 font-mono">02.</span> {highlightText('TAŞIYICI SİSTEM MALZEMELERİ')}
               </h3>
@@ -693,7 +687,7 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
             </div>
 
             {/* C-03 */}
-            <div>
+            <div data-print-section="project_03" data-print-label="03. Cephe, Dış Geometri ve Donanımlar">
               <h3 className="font-extrabold text-indigo-900 text-xs sm:text-sm border-b-2 border-slate-200 pb-1.5 uppercase tracking-wide flex items-center gap-1.5">
                 <span className="text-indigo-600 font-mono">03.</span> {highlightText('CEPHE, DIŞ GEOMETRİ VE MİMARİ BİLEŞENLER')}
               </h3>
@@ -778,7 +772,7 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
             </div>
 
             {/* C-04 */}
-            <div>
+            <div data-print-section="project_04" data-print-label="04. Hak Sahibi Malikler Katılım Tablosu">
               <h3 className="font-extrabold text-indigo-900 text-xs sm:text-sm border-b-2 border-slate-200 pb-1.5 uppercase tracking-wide flex items-center gap-1.5">
                 <span className="text-indigo-600 font-mono">04.</span> {highlightText('HAK SAHİBİ MALİKLER KATILIM TABLOSU')}
               </h3>

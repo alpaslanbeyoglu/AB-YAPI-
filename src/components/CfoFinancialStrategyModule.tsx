@@ -27,12 +27,22 @@ interface CfoFinancialStrategyModuleProps {
   params: ProjectParams;
   results: CalculationResult;
   theme?: AppTheme;
+  grantDelayDays?: number;
+  onChangeGrantDelayDays?: (days: number) => void;
+  ownerTimelinessPercent?: number;
+  onChangeOwnerTimelinessPercent?: (percent: number) => void;
+  expandAllForExport?: boolean;
 }
 
 export const CfoFinancialStrategyModule: React.FC<CfoFinancialStrategyModuleProps> = ({
   params,
   results,
   theme = 'light',
+  grantDelayDays: controlledGrantDelayDays,
+  onChangeGrantDelayDays,
+  ownerTimelinessPercent: controlledOwnerTimelinessPercent,
+  onChangeOwnerTimelinessPercent,
+  expandAllForExport = false,
 }) => {
   const isDark = theme === 'dark';
   const isGray = theme === 'gray';
@@ -40,10 +50,15 @@ export const CfoFinancialStrategyModule: React.FC<CfoFinancialStrategyModuleProp
   const delaySliderId = useId();
   const timelinessSliderId = useId();
 
-  // Interactive CFO Simulation States
-  const [grantDelayDays, setGrantDelayDays] = useState<number>(30); // 15, 30, 45, 60
-  const [ownerTimelinessPercent, setOwnerTimelinessPercent] = useState<number>(90); // 100, 90, 80, 70, 60
+  // Interactive CFO Simulation States (supports controlled sync with AdminReportTab print/PDF)
+  const [internalGrantDelayDays, setInternalGrantDelayDays] = useState<number>(30); // 15, 30, 45, 60
+  const [internalOwnerTimelinessPercent, setInternalOwnerTimelinessPercent] = useState<number>(90); // 100, 90, 80, 70, 60
   const [activeTab, setActiveTab] = useState<'timeline' | 'recommendations' | 'simulation'>('timeline');
+
+  const grantDelayDays = controlledGrantDelayDays ?? internalGrantDelayDays;
+  const setGrantDelayDays = onChangeGrantDelayDays ?? setInternalGrantDelayDays;
+  const ownerTimelinessPercent = controlledOwnerTimelinessPercent ?? internalOwnerTimelinessPercent;
+  const setOwnerTimelinessPercent = onChangeOwnerTimelinessPercent ?? setInternalOwnerTimelinessPercent;
 
   // Key Financial Figures
   const subTotalCost = results.subTotalCost || 0;
@@ -54,17 +69,19 @@ export const CfoFinancialStrategyModule: React.FC<CfoFinancialStrategyModuleProp
   const ownerFlats = flats.filter((f) => !f.isContractorShare);
   const totalGrants = ownerFlats.reduce((sum, f) => sum + (f.usedGrant || 0), 0);
   const totalCredits = ownerFlats.reduce((sum, f) => sum + (f.usedCredit || 0), 0);
+  const totalPublicSupport = totalGrants + totalCredits;
+  const hasPublicSupport = params.transformationStatus !== 'none' && totalPublicSupport > 0;
 
   // Financial Health Metrics
   const avgMonthlyExpense = subTotalCost / totalMonths;
   const recommendedWorkingCapitalBuffer = avgMonthlyExpense * 1.5;
-  const liquidityScore = calculateLiquidityScore(grantDelayDays, ownerTimelinessPercent);
+  const liquidityScore = calculateLiquidityScore(grantDelayDays, ownerTimelinessPercent, hasPublicSupport);
   const liquidityStatus = getLiquidityHealthStatus(liquidityScore);
   const simulatedMinimumReserve = calculateSimulatedMinimumReserve(
     recommendedWorkingCapitalBuffer,
     ownerTimelinessPercent
   );
-  const bridgeFinancingNeed = (totalGrants + totalCredits) * (grantDelayDays / 365);
+  const bridgeFinancingNeed = hasPublicSupport ? totalPublicSupport * (grantDelayDays / 365) : 0;
 
   const timelinePhases = buildCfoTimelinePhases(params, results, grantDelayDays);
 
@@ -234,13 +251,21 @@ export const CfoFinancialStrategyModule: React.FC<CfoFinancialStrategyModuleProp
           </div>
           <div
             className={`text-2xl font-bold font-mono tabular-nums ${
-              isDark ? 'text-indigo-300' : 'text-indigo-700'
+              hasPublicSupport
+                ? isDark
+                  ? 'text-indigo-300'
+                  : 'text-indigo-700'
+                : mutedText
             }`}
           >
-            {(totalGrants + totalCredits).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺
+            {hasPublicSupport
+              ? `${totalPublicSupport.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`
+              : '0 ₺'}
           </div>
           <p className={`text-[11px] leading-snug ${mutedText}`}>
-            4 aşamada Bakanlık/Banka hakedişi ile aktarılacak
+            {hasPublicSupport
+              ? '4 aşamada Bakanlık/Banka hakedişi ile aktarılacak'
+              : 'Öz kaynaklı proje · 6306 kamu desteği kapalı'}
           </p>
         </div>
 
@@ -250,17 +275,19 @@ export const CfoFinancialStrategyModule: React.FC<CfoFinancialStrategyModuleProp
             <span>Tahmini Hakediş Vadesi</span>
             <Clock className="w-4 h-4 text-slate-500" aria-hidden="true" />
           </div>
-          <div className={`text-2xl font-bold font-mono tabular-nums ${titleText}`}>
-            ~{grantDelayDays} Gün
+          <div className={`text-2xl font-bold font-mono tabular-nums ${hasPublicSupport ? titleText : mutedText}`}>
+            {hasPublicSupport ? `~${grantDelayDays} Gün` : 'Uygulanmaz'}
           </div>
           <p className={`text-[11px] leading-snug ${mutedText}`}>
-            Vize onayından müteahhit hesabına geçiş süresi
+            {hasPublicSupport
+              ? 'Vize onayından müteahhit hesabına geçiş süresi'
+              : 'Kamu hakediş gecikme riski bulunmuyor'}
           </p>
         </div>
       </div>
 
       {/* TAB 1: Detailed Timeline & Cash Flow Phase Matrix */}
-      {activeTab === 'timeline' && (
+      {(expandAllForExport || activeTab === 'timeline') && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className={`text-xs font-bold tracking-wide flex items-center gap-2 ${sectionHeading}`}>
@@ -403,7 +430,7 @@ export const CfoFinancialStrategyModule: React.FC<CfoFinancialStrategyModuleProp
       )}
 
       {/* TAB 2: Strategic CFO Recommendations */}
-      {activeTab === 'recommendations' && (
+      {(expandAllForExport || activeTab === 'recommendations') && (
         <div className="space-y-4">
           <h4 className={`text-xs font-bold tracking-wide flex items-center gap-2 ${sectionHeading}`}>
             <Zap className="w-4 h-4 text-amber-500" aria-hidden="true" />
@@ -503,7 +530,7 @@ export const CfoFinancialStrategyModule: React.FC<CfoFinancialStrategyModuleProp
       )}
 
       {/* TAB 3: Interactive Vade & Likidite Simulator */}
-      {activeTab === 'simulation' && (
+      {(expandAllForExport || activeTab === 'simulation') && (
         <div className="space-y-4">
           <h4 className={`text-xs font-bold tracking-wide flex items-center gap-2 ${sectionHeading}`}>
             <Scale className="w-4 h-4 text-indigo-500" aria-hidden="true" />
@@ -513,17 +540,21 @@ export const CfoFinancialStrategyModule: React.FC<CfoFinancialStrategyModuleProp
           <div className={`p-5 border rounded-xl space-y-6 ${surfaceClass}`}>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Slider 1: Public Grant Delay Days */}
-              <div className="space-y-2">
+              <div className={`space-y-2 ${!hasPublicSupport ? 'opacity-60' : ''}`}>
                 <div className="flex justify-between items-center text-xs gap-2">
                   <label htmlFor={delaySliderId} className={`font-semibold ${titleText}`}>
                     Kamu Hakediş Ödeme Vadesi (Gecikme Gün)
                   </label>
                   <span
                     className={`font-mono tabular-nums font-bold ${
-                      isDark ? 'text-indigo-300' : 'text-indigo-700'
+                      hasPublicSupport
+                        ? isDark
+                          ? 'text-indigo-300'
+                          : 'text-indigo-700'
+                        : mutedText
                     }`}
                   >
-                    {grantDelayDays} Gün
+                    {hasPublicSupport ? `${grantDelayDays} Gün` : '6306 Yok'}
                   </span>
                 </div>
                 <input
@@ -532,16 +563,23 @@ export const CfoFinancialStrategyModule: React.FC<CfoFinancialStrategyModuleProp
                   min={15}
                   max={60}
                   step={15}
+                  disabled={!hasPublicSupport}
                   value={grantDelayDays}
                   onChange={(e) => setGrantDelayDays(Number(e.target.value))}
-                  className="w-full accent-indigo-600 h-2 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                  className="w-full accent-indigo-600 h-2 rounded-lg cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                 />
-                <div className={`flex justify-between text-[11px] font-mono tabular-nums ${mutedText}`}>
-                  <span>15 Gün (Hızlı)</span>
-                  <span>30 Gün (Normal)</span>
-                  <span>45 Gün (Bürokratik)</span>
-                  <span>60 Gün (Kritik)</span>
-                </div>
+                {hasPublicSupport ? (
+                  <div className={`flex justify-between text-[11px] font-mono tabular-nums ${mutedText}`}>
+                    <span>15 Gün (Hızlı)</span>
+                    <span>30 Gün (Normal)</span>
+                    <span>45 Gün (Bürokratik)</span>
+                    <span>60 Gün (Kritik)</span>
+                  </div>
+                ) : (
+                  <p className={`text-[11px] ${mutedText}`}>
+                    6306 kamu desteği kapalı olduğundan vade gecikmesi skora ve köprü ihtiyacına etki etmez.
+                  </p>
+                )}
               </div>
 
               {/* Slider 2: Owner Payment Timeliness */}

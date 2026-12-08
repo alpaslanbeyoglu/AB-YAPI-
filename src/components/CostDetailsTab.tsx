@@ -11,7 +11,6 @@ import {
   HardHat,
   ChevronDown,
   ChevronUp,
-  Printer,
   ChevronRight,
   Info,
   Package,
@@ -55,8 +54,9 @@ import {
   getSavedCompanyPriceForItem,
   parsePriceInput,
 } from '../utils/commodityPricePersistence';
-import { printHtmlContent } from '../utils/pdfExport';
+import { exportHtmlToPdf, printHtmlContent } from '../utils/pdfExport';
 import { escapeHtml } from '../utils/cfoAndReportHelpers';
+import { PrintAndPdfButtons } from './PrintAndPdfButtons';
 
 interface CostDetailsTabProps {
   params: ProjectParams;
@@ -258,13 +258,27 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
     });
   };
 
-  // Simulation states
-  const [simFx, setSimFx] = useState<number>(10);
-  const [simMat, setSimMat] = useState<number>(15);
-  const [simLab, setSimLab] = useState<number>(20);
+  // Simulation states (default to 0% so closed simulator stays neutral until user tests a scenario)
+  const [simFx, setSimFx] = useState<number>(0);
+  const [simMat, setSimMat] = useState<number>(0);
+  const [simLab, setSimLab] = useState<number>(0);
 
   const donutSvgRef = useRef<SVGSVGElement>(null);
   const stackedSvgRef = useRef<SVGSVGElement>(null);
+  const takeoffTableRef = useRef<HTMLDivElement>(null);
+  const costSettingsRef = useRef<HTMLDivElement>(null);
+
+  const handleToggleCostSettings = () => {
+    setIsCostSettingsOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        requestAnimationFrame(() => {
+          costSettingsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+      }
+      return next;
+    });
+  };
 
   const isDark = theme === 'dark';
   const isGray = theme === 'gray';
@@ -300,6 +314,29 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
     ? 'bg-slate-800 border-slate-700 text-slate-100 placeholder:text-slate-400 focus:bg-slate-800'
     : 'bg-slate-50 border-slate-300 text-slate-800 placeholder:text-slate-400 focus:bg-white';
 
+  const settingsLabelClass = `block text-[10px] font-bold uppercase mb-1 ${
+    isDark ? 'text-slate-300' : 'text-slate-600'
+  }`;
+  const settingsInputClass = `w-full px-3 py-2 border rounded-lg text-xs font-bold font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+    isDark
+      ? 'bg-slate-800 border-slate-700 text-slate-100 placeholder:text-slate-400 focus:border-indigo-400'
+      : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-indigo-600'
+  }`;
+  const settingsTextInputClass = `w-full px-3 py-2 border rounded-lg text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+    isDark
+      ? 'bg-slate-800 border-slate-700 text-slate-100 placeholder:text-slate-400 focus:border-indigo-400'
+      : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-indigo-600'
+  }`;
+  const settingsSelectClass = `w-full min-h-9 px-2.5 py-1.5 border rounded-lg text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+    isDark
+      ? 'bg-slate-800 border-slate-700 text-slate-100 focus:border-indigo-400'
+      : 'bg-white border-slate-300 text-slate-800 focus:border-indigo-600'
+  }`;
+  const settingsSubCardClass = isDark
+    ? 'bg-slate-800/70 border-slate-700'
+    : 'bg-slate-50 border-slate-200';
+  const settingsHintClass = `text-[9px] mt-0.5 block ${isDark ? 'text-slate-400' : 'text-slate-500'}`;
+
   // Currency multiplier
   const effectiveUsdRate = params.usdRate > 0 ? params.usdRate : BASE_COSTS.usdRate;
   const rate = currency === 'TL' ? 1 : 1 / effectiveUsdRate;
@@ -309,8 +346,9 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
   const totalArea = Math.max(10, results.totalArea || 100);
   const flatCount = Math.max(1, results.flatCount || params.flatCount || 10);
   const multiplier = Math.max(0.1, params.costMultiplier || 1);
-  const activeKabaTypeMult = params.quality === 'luxury' ? 1.15 : params.quality === 'premium' ? 1.08 : 1.0;
-  const activeInceTypeMult = params.quality === 'luxury' ? 1.25 : params.quality === 'premium' ? 1.12 : 1.0;
+  // Synchronized 1:1 with calculatorEngine.ts buildingType multipliers
+  const activeKabaTypeMult = params.buildingType === 'commercial' ? 1.15 : 1.0;
+  const activeInceTypeMult = params.buildingType === 'luxury' ? 1.35 : 1.0;
 
   // Facade ratios
   let activeOpenFacadeRatio = 1.0;
@@ -664,7 +702,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
           laborShare: 0,
         }
       ] : []),
-      // ZEMİN İYİLEŞTİRME GİDERLERİ
+      // ZEMİN İYİLEŞTİRME GİDERLERİ (calculatorEngine ile birebir aynı şekilde costMultiplier ile ölçeklenir)
       ...(params.hasSoilImprovement && results.soilImprovementCost ? [
         {
           id: 'k_soil_improvement',
@@ -672,8 +710,8 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
           name: `Zemin İyileştirme Uygulaması (${params.soilImprovementType === 'jet_grouting' ? 'Jet Grouting' : params.soilImprovementType === 'bored_pile' ? 'Fore Kazık' : 'Ankrajlı İksa'})`,
           unit: 'm²',
           quantity: results.baseArea || results.activeBaseArea || Math.round(totalArea * 0.3),
-          unitPrice: params.soilImprovementCostPerBaseM2 ?? 1800,
-          total: results.soilImprovementCost,
+          unitPrice: Math.round((params.soilImprovementCostPerBaseM2 ?? 1800) * multiplier * 100) / 100,
+          total: Math.round(results.soilImprovementCost * multiplier * 100) / 100,
           laborShare: 50,
         } as MaterialTakeoffItem
       ] : []),
@@ -684,8 +722,8 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
           name: 'Zor Kazı / Kaya Kırıcı / Ekstra Hafriyat Sabit Bedeli',
           unit: 'Götürü',
           quantity: 1,
-          unitPrice: params.soilImprovementFixedCost,
-          total: params.soilImprovementFixedCost,
+          unitPrice: Math.round(params.soilImprovementFixedCost * multiplier * 100) / 100,
+          total: Math.round(params.soilImprovementFixedCost * multiplier * 100) / 100,
           laborShare: 50,
         } as MaterialTakeoffItem
       ] : []),
@@ -791,6 +829,28 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
     });
   }, [materialItems, filterCategory, searchQuery]);
 
+  const isFiltered = filterCategory !== 'all' || searchQuery.trim().length > 0;
+  const filteredTotal = useMemo(
+    () => filteredItems.reduce((sum, item) => sum + item.total, 0),
+    [filteredItems]
+  );
+  const filteredSharePercent = totalSum > 0 ? (filteredTotal / totalSum) * 100 : 0;
+  const safeManualExtraCost = Math.max(0, Number(params.manualEqualExtraCost) || 0);
+  const netConstructionBudget = Math.max(0, totalSum - safeManualExtraCost);
+
+  const handleSelectCategoryFromChart = (categoryKey: string, toggleOffIfSame = false) => {
+    setFilterCategory((prev) => {
+      const next = toggleOffIfSame && prev === categoryKey ? 'all' : categoryKey;
+      if (isCostOnly && next !== 'all') {
+        setShowTakeoffInCostView(true);
+        window.setTimeout(() => {
+          takeoffTableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 60);
+      }
+      return next;
+    });
+  };
+
   // 2. D3 Chart Renderers
   useEffect(() => {
     if (activeChart === 'donut' && donutSvgRef.current) {
@@ -860,7 +920,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
           setHoveredData(null);
         })
         .on('click', function (event, d) {
-          setFilterCategory(d.data.key);
+          handleSelectCategoryFromChart(d.data.key, true);
         });
     }
 
@@ -880,6 +940,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
       const categories = costGroups.map((d) => d.name);
 
       const stackData = costGroups.map((d) => ({
+        key: d.key,
         category: d.name,
         material: d.material * rate,
         labor: d.labor * rate,
@@ -918,7 +979,10 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             percent: totalSum > 0 ? ((totalVal / rate) / totalSum) * 100 : 0,
           });
         })
-        .on('mouseleave', () => setHoveredData(null));
+        .on('mouseleave', () => setHoveredData(null))
+        .on('click', (event, d: any) => {
+          handleSelectCategoryFromChart(d.data.key, true);
+        });
 
       // Y-Axis
       const yAxisGroup = g.append('g')
@@ -982,11 +1046,28 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  // Clean A4 print export without app chrome
-  const handlePrintCostTable = () => {
+  // Canonical A4 HTML for Preview, Print, and PDF (identical across all 3 channels)
+  const generateCostTableHtml = () => {
     const compTitle = escapeHtml(companyProfile?.companyName || 'AB YAPI');
     const projectAddr = escapeHtml(params.projectAddress || 'Proje Adresi Belirtilmedi');
     const calcDate = escapeHtml(results.calculatedAt || new Date().toLocaleDateString('tr-TR'));
+    const unitCostDisplay = totalArea > 0 ? (netConstructionBudget / totalArea) * rate : 0;
+    const matPercent = totalSum > 0 ? (totalMaterial / totalSum) * 100 : 0;
+    const labPercent = totalSum > 0 ? (totalLabor / totalSum) * 100 : 0;
+
+    const groupSummaryRowsHtml = costGroups
+      .map((grp) => {
+        const share = totalSum > 0 ? (grp.total / totalSum) * 100 : 0;
+        return `<tr>
+          <td style="padding:7px;border:1px solid #cbd5e1;font-weight:600;">${escapeHtml(grp.name)}</td>
+          <td style="padding:7px;border:1px solid #cbd5e1;text-align:right;font-variant-numeric:tabular-nums;">${sym}${(grp.material * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</td>
+          <td style="padding:7px;border:1px solid #cbd5e1;text-align:right;font-variant-numeric:tabular-nums;">${sym}${(grp.labor * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</td>
+          <td style="padding:7px;border:1px solid #cbd5e1;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;">${sym}${(grp.total * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</td>
+          <td style="padding:7px;border:1px solid #cbd5e1;text-align:right;font-variant-numeric:tabular-nums;">%${share.toFixed(1)}</td>
+        </tr>`;
+      })
+      .join('');
+
     const rowsHtml = filteredItems
       .map((item) => {
         const share = totalSum > 0 ? (item.total / totalSum) * 100 : 0;
@@ -1002,50 +1083,142 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
       })
       .join('');
 
-    const html = `<!DOCTYPE html>
+    const filterSummaryParts: string[] = [];
+    if (filterCategory !== 'all') filterSummaryParts.push(`Grup: ${getCategoryName(filterCategory)}`);
+    if (searchQuery.trim()) filterSummaryParts.push(`Arama: "${searchQuery.trim()}"`);
+    const filterMetaHtml = filterSummaryParts.length > 0
+      ? ` · Aktif Filtre: ${escapeHtml(filterSummaryParts.join(' / '))}`
+      : '';
+
+    const tfootRowsHtml = isFiltered
+      ? `<tr>
+          <td colspan="5">Filtrelenen Kalemler Ara Toplamı (${filteredItems.length} kalem)</td>
+          <td class="num">${sym}${(filteredTotal * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</td>
+          <td class="num">%${filteredSharePercent.toFixed(1)}</td>
+        </tr>
+        <tr>
+          <td colspan="5">${safeManualExtraCost > 0 ? `Genel Toplam (Net İmalat: ${sym}${(netConstructionBudget * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} + Ortak Ek Gider: ${sym}${(safeManualExtraCost * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })})` : 'Kârsız İnşaat İmalat Cetveli Genel Toplamı'}</td>
+          <td class="num">${sym}${(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</td>
+          <td class="num">%100,0</td>
+        </tr>`
+      : `<tr>
+          <td colspan="5">${safeManualExtraCost > 0 ? `Kârsız İmalat + Ortak Ek Gider Genel Toplamı (Net İmalat: ${sym}${(netConstructionBudget * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })})` : 'Kârsız İnşaat İmalat Cetveli Genel Toplamı'}</td>
+          <td class="num">${sym}${(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</td>
+          <td class="num">%100,0</td>
+        </tr>`;
+
+    const hasParkingNotice = params.parkingFeeMode && params.parkingFeeMode !== 'none' && (results.parkingFeeActual || 0) > 0;
+
+    return `<!DOCTYPE html>
 <html lang="tr">
 <head>
   <meta charset="UTF-8">
   <title>${compTitle} - Maliyet ve Metraj Cetveli</title>
   <style>
     @page { size: A4 portrait; margin: 12mm; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; font-size: 12px; line-height: 1.5; }
-    h1 { font-size: 16px; margin: 0 0 4px; }
-    .meta { color: #475569; font-size: 11px; margin-bottom: 14px; }
-    table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; font-size: 12px; line-height: 1.5; margin: 0; padding: 14px; background: #ffffff; }
+    h1 { font-size: 16px; margin: 0 0 4px; color: #0f172a; }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.4px; color: #1e3a8a; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 4px; margin: 18px 0 10px; }
+    .meta { color: #475569; font-size: 11px; margin-bottom: 12px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+    .kpi-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; background: #f8fafc; }
+    .kpi-label { font-size: 9.5px; font-weight: 700; text-transform: uppercase; color: #475569; }
+    .kpi-val { font-size: 13px; font-weight: 800; color: #0f172a; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 9.5px; color: #64748b; margin-top: 1px; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 12px; }
     th { background: #1e293b; color: #ffffff; padding: 8px 7px; border: 1px solid #334155; text-align: left; }
-    .num { text-align: right; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
     tfoot td { background: #f1f5f9; font-weight: 700; padding: 9px 7px; border: 1px solid #94a3b8; }
+    .notice-box { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 10px 12px; font-size: 11px; color: #1e3a8a; margin-top: 10px; }
   </style>
 </head>
 <body>
-  <h1>${compTitle} — İnşaat Maliyet ve Metraj Cetveli (${currency})</h1>
-  <div class="meta">Proje: ${projectAddr} · Tarih: ${calcDate} · Toplam Alan: ${totalArea.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} m² · Kur: ${effectiveUsdRate.toFixed(2)} TL/$</div>
-  <table>
-    <thead>
-      <tr>
-        <th>Kod</th>
-        <th>Grup</th>
-        <th>İmalat Kalemi</th>
-        <th class="num">Metraj</th>
-        <th class="num">Birim Fiyat</th>
-        <th class="num">Toplam Tutar</th>
-        <th class="num">Pay</th>
-      </tr>
-    </thead>
-    <tbody>${rowsHtml}</tbody>
-    <tfoot>
-      <tr>
-        <td colspan="5">Kârsız İnşaat İmalat Cetveli Genel Toplamı</td>
-        <td class="num">${sym}${(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</td>
-        <td class="num">%100,0</td>
-      </tr>
-    </tfoot>
-  </table>
+  <section data-print-section="header" data-print-label="Proje Başlığı ve Maliyet Künyesi" data-print-required="true">
+    <h1>${compTitle} — İnşaat Maliyet ve Metraj Cetveli (${currency})</h1>
+    <div class="meta">Proje: ${projectAddr} · Tarih: ${calcDate} · Toplam Alan: ${totalArea.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} m² · Kur: ${effectiveUsdRate.toFixed(2)} TL/$${filterMetaHtml}</div>
+  </section>
+
+  <section data-print-section="kpi_summary" data-print-label="Özet Maliyet ve Grup Dağılımı">
+    <h2>1. Özet Maliyet Göstergeleri ve İmalat Grupları</h2>
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Toplam İmalat Bütçesi</div>
+        <div class="kpi-val">${sym}${(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</div>
+        <div class="kpi-sub">Kârsız doğrudan maliyet</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Net Birim m² Maliyeti</div>
+        <div class="kpi-val">${sym}${unitCostDisplay.toLocaleString('tr-TR', { maximumFractionDigits: 0 })}/m²</div>
+        <div class="kpi-sub">${totalArea.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} m² baz alınmıştır</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Malzeme Payı</div>
+        <div class="kpi-val">${sym}${(totalMaterial * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</div>
+        <div class="kpi-sub">Toplamın %${matPercent.toFixed(1)}'i</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">İşçilik ve Uygulama</div>
+        <div class="kpi-val">${sym}${(totalLabor * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</div>
+        <div class="kpi-sub">Toplamın %${labPercent.toFixed(1)}'i</div>
+      </div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>İmalat Grubu</th>
+          <th class="num">Malzeme</th>
+          <th class="num">İşçilik</th>
+          <th class="num">Grup Toplamı</th>
+          <th class="num">Pay</th>
+        </tr>
+      </thead>
+      <tbody>${groupSummaryRowsHtml}</tbody>
+    </table>
+  </section>
+
+  <section data-print-section="takeoff_table" data-print-label="İnşaat Malzeme Metraj ve İmalat Cetveli">
+    <h2>2. Detaylı İmalat ve Metraj Cetveli</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Kod</th>
+          <th>Grup</th>
+          <th>İmalat Kalemi</th>
+          <th class="num">Metraj</th>
+          <th class="num">Birim Fiyat</th>
+          <th class="num">Toplam Tutar</th>
+          <th class="num">Pay</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+      <tfoot>${tfootRowsHtml}</tfoot>
+    </table>
+  </section>
+
+  ${hasParkingNotice ? `
+  <section data-print-section="parking_fee" data-print-label="Otopark Harcı Mevzuat Beyanı">
+    <div class="notice-box">
+      <strong>Otopark Harcı Mevzuat Beyanı (${params.parkingFeeMode === 'included' ? 'Teklife Dahil' : 'Teklif Harici — Malik Sorumluluğu'}):</strong>
+      ${results.parkingRequiredSpaces || 0} araç gereksinimi (${results.parkingDeficientSpaces || 0} eksik araç) üzerinden hesaplanan tahmini belediye otopark harcı tutarı
+      <strong>${sym}${((results.parkingFeeActual || 0) * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</strong> olarak belirlenmiştir.
+    </div>
+  </section>` : ''}
 </body>
 </html>`;
+  };
 
+  const handlePrintCostTable = (filteredHtml?: string) => {
+    const html = filteredHtml ?? generateCostTableHtml();
     printHtmlContent(html, `${companyProfile?.companyName || 'AB_YAPI'}_Maliyet_Metraj_Cetveli`);
+  };
+
+  const handleExportCostPdf = async (filteredHtml?: string) => {
+    const html = filteredHtml ?? generateCostTableHtml();
+    const safeComp = (companyProfile?.companyName || 'AB_YAPI').replace(/[^a-zA-Z0-9çÇğĞıİöÖşŞüÜ]/g, '_');
+    const safeAddr = (params.projectAddress || 'Proje').replace(/[^a-zA-Z0-9çÇğĞıİöÖşŞüÜ]/g, '_').slice(0, 25);
+    const fileName = `${safeComp}_Maliyet_Metraj_Cetveli_${safeAddr}_${new Date().toISOString().slice(0, 10)}.pdf`;
+    await exportHtmlToPdf(html, fileName);
   };
 
   const getCategoryBadgeClass = (category: string) => {
@@ -1082,7 +1255,8 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
     }
   };
 
-  const unitCostPerM2 = totalArea > 0 ? totalSum / totalArea : 0;
+  // Net birim m² maliyeti (kârsız inşaat imalatı / m² — Yönetici Raporu ile birebir eşleşir)
+  const unitCostPerM2 = totalArea > 0 ? netConstructionBudget / totalArea : 0;
   const unitUsdPerM2 = unitCostPerM2 / effectiveUsdRate;
 
   return (
@@ -1141,7 +1315,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               type="button"
               id="btn-toggle-cost-settings"
               aria-expanded={isCostSettingsOpen}
-              onClick={() => setIsCostSettingsOpen(!isCostSettingsOpen)}
+              onClick={handleToggleCostSettings}
               className={`min-h-10 flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                 isCostSettingsOpen
                   ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
@@ -1175,21 +1349,14 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               <span className="hidden sm:inline">Excel / CSV İndir</span>
             </button>
 
-            {/* Print / PDF */}
-            <button
-              type="button"
-              id="btn-print-report"
-              onClick={handlePrintCostTable}
-              className={`min-h-10 flex items-center gap-1.5 px-3 py-2 border rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                isDark
-                  ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
-              }`}
-              title="A4 formatında yazdır veya PDF kaydet"
-            >
-              <Printer className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Yazdır / PDF</span>
-            </button>
+            {/* Preview / Print / PDF */}
+            <PrintAndPdfButtons
+              onExportPdf={handleExportCostPdf}
+              onPrint={handlePrintCostTable}
+              getHtmlContent={generateCostTableHtml}
+              documentTitle="Maliyet ve Metraj Cetveli"
+              theme={theme}
+            />
           </div>
         </div>
 
@@ -1198,15 +1365,22 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
           {/* Toplam İnşaat Maliyeti */}
           <div className="p-4 rounded-xl bg-slate-900 text-white border border-slate-800 shadow-sm relative overflow-hidden">
             <div className="flex items-center justify-between text-slate-400 mb-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider">Toplam İmalat Bütçesi</span>
+              <span className="text-[10px] font-bold uppercase tracking-wider">
+                {safeManualExtraCost > 0 ? 'Toplam İmalat + Ortak Ek Gider' : 'Toplam İmalat Bütçesi'}
+              </span>
               <Building className="w-4 h-4 text-indigo-400" />
             </div>
-            <div className="text-xl font-black text-white font-mono">
+            <div className="text-xl font-black text-white font-mono tabular-nums">
               {sym}{(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
             </div>
+            {safeManualExtraCost > 0 && (
+              <div className="mt-1 text-[10px] text-slate-300 font-mono tabular-nums">
+                Net İmalat: {sym}{(netConstructionBudget * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} · Ortak Ek: {sym}{(safeManualExtraCost * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+              </div>
+            )}
             <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-800 text-[11px] text-slate-300">
-              <span>Birim İmalat / m²:</span>
-              <span className="font-bold text-amber-400 font-mono">
+              <span>Net Birim İmalat / m²:</span>
+              <span className="font-bold text-amber-400 font-mono tabular-nums">
                 {sym}{(unitCostPerM2 * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}/m²
                 {currency === 'TL' && ` ($${unitUsdPerM2.toLocaleString('tr-TR', { maximumFractionDigits: 0 })})`}
               </span>
@@ -1214,60 +1388,78 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
           </div>
 
           {/* Kaba İnşaat Payı */}
-          <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 shadow-xs">
-            <div className="flex items-center justify-between text-indigo-900 mb-1.5">
+          <div className={`p-4 rounded-xl border shadow-xs ${
+            isDark
+              ? 'bg-indigo-950/50 border-indigo-800/70 text-indigo-100'
+              : 'bg-indigo-50/70 border-indigo-200 text-indigo-950'
+          }`}>
+            <div className={`flex items-center justify-between mb-1.5 ${isDark ? 'text-indigo-300' : 'text-indigo-900'}`}>
               <span className="text-[10px] font-bold uppercase tracking-wider">Kaba İnşaat Payı</span>
-              <Hammer className="w-4 h-4 text-indigo-600" />
+              <Hammer className={`w-4 h-4 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
             </div>
-            <div className="text-lg font-black text-indigo-950 font-mono">
+            <div className={`text-lg font-black font-mono tabular-nums ${isDark ? 'text-white' : 'text-indigo-950'}`}>
               {sym}{(roughCost * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
             </div>
-            <div className="flex items-center justify-between mt-2 pt-2 border-t border-indigo-100 text-[11px] text-indigo-800">
-              <span>Beton & Demir:</span>
-              <span className="font-bold font-mono">
+            <div className={`flex items-center justify-between mt-2 pt-2 border-t text-[11px] ${
+              isDark ? 'border-indigo-800/60 text-indigo-200' : 'border-indigo-100 text-indigo-800'
+            }`}>
+              <span>Beton &amp; Demir:</span>
+              <span className="font-bold font-mono tabular-nums">
                 {concreteM3.toLocaleString('tr-TR')} m³ | {steelTon.toLocaleString('tr-TR')} Ton
               </span>
             </div>
           </div>
 
           {/* İnce İşçilik & Donanım */}
-          <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 shadow-xs">
-            <div className="flex items-center justify-between text-emerald-900 mb-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider">İnce İşçilik & Donanım</span>
-              <Layers className="w-4 h-4 text-emerald-600" />
+          <div className={`p-4 rounded-xl border shadow-xs ${
+            isDark
+              ? 'bg-emerald-950/50 border-emerald-800/70 text-emerald-100'
+              : 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
+          }`}>
+            <div className={`flex items-center justify-between mb-1.5 ${isDark ? 'text-emerald-300' : 'text-emerald-900'}`}>
+              <span className="text-[10px] font-bold uppercase tracking-wider">İnce İşçilik &amp; Donanım</span>
+              <Layers className={`w-4 h-4 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
             </div>
-            <div className="text-lg font-black text-emerald-950 font-mono">
+            <div className={`text-lg font-black font-mono tabular-nums ${isDark ? 'text-white' : 'text-emerald-950'}`}>
               {sym}{(fineCost * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
             </div>
-            <div className="flex items-center justify-between mt-2 pt-2 border-t border-emerald-100 text-[11px] text-emerald-800">
+            <div className={`flex items-center justify-between mt-2 pt-2 border-t text-[11px] ${
+              isDark ? 'border-emerald-800/60 text-emerald-200' : 'border-emerald-100 text-emerald-800'
+            }`}>
               <span>Daire Donatı Payı:</span>
-              <span className="font-bold font-mono">
+              <span className="font-bold font-mono tabular-nums">
                 %{totalSum > 0 ? ((fineCost / totalSum) * 100).toFixed(1) : 0} Oran
               </span>
             </div>
           </div>
 
           {/* Mekanik, Resmi Harçlar & Ortak Giderler */}
-          <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 shadow-xs">
-            <div className="flex items-center justify-between text-amber-900 mb-1.5">
+          <div className={`p-4 rounded-xl border shadow-xs ${
+            isDark
+              ? 'bg-amber-950/50 border-amber-800/70 text-amber-100'
+              : 'bg-amber-50/70 border-amber-200 text-amber-950'
+          }`}>
+            <div className={`flex items-center justify-between mb-1.5 ${isDark ? 'text-amber-300' : 'text-amber-900'}`}>
               <span className="text-[10px] font-bold uppercase tracking-wider">
                 {commonCost > 0 ? 'Tesisat, Resmi & Ortak' : 'Tesisat & Resmi/SGK'}
               </span>
-              <ShieldCheck className="w-4 h-4 text-amber-600" />
+              <ShieldCheck className={`w-4 h-4 ${isDark ? 'text-amber-400' : 'text-amber-600'}`} />
             </div>
-            <div className="text-lg font-black text-amber-950 font-mono">
+            <div className={`text-lg font-black font-mono tabular-nums ${isDark ? 'text-white' : 'text-amber-950'}`}>
               {sym}{((systemsCost + officialCostCombined + commonCost) * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
             </div>
-            <div className="flex items-center justify-between mt-2 pt-2 border-t border-amber-100 text-[11px] text-amber-800">
+            <div className={`flex items-center justify-between mt-2 pt-2 border-t text-[11px] ${
+              isDark ? 'border-amber-800/60 text-amber-200' : 'border-amber-100 text-amber-800'
+            }`}>
               <span>{commonCost > 0 ? 'Ruhsat/SGK & Ortak:' : 'Ruhsat & SGK:'}</span>
-              <span className="font-bold font-mono">
+              <span className="font-bold font-mono tabular-nums">
                 {sym}{((officialCostCombined + commonCost) * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
               </span>
             </div>
           </div>
         </div>
 
-        <div className={`mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border px-4 py-3 ${subSurface}`}>
+        <div className={`mt-4 rounded-xl border px-4 py-3 ${subSurface}`}>
           <div className="min-w-0">
             <div className={`text-[11px] font-semibold ${mutedText}`}>Bu projede kullanılan baz fiyatlar</div>
             <div className={`mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs ${bodyText}`}>
@@ -1275,43 +1467,71 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               <span>Demir <strong className="font-mono tabular-nums">{(params.priceSteel ?? 36200).toLocaleString('tr-TR')} ₺/ton</strong></span>
               <span>Kur <strong className="font-mono tabular-nums">{effectiveUsdRate.toLocaleString('tr-TR')} ₺/$</strong></span>
             </div>
-            <p className={`mt-1 text-[11px] ${mutedText}`}>Bu değerler bu projenin maliyet hesabında kullanılır; kaynak fiyat listesi ve diğer kalemler düzenleme panelindedir.</p>
+            <p className={`mt-1 text-[11px] ${mutedText}`}>Bu değerler bu projenin maliyet hesabında kullanılır; diğer kalemleri üstteki &ldquo;Birim Fiyatları Düzenle&rdquo; panelinden güncelleyebilirsiniz.</p>
           </div>
-          <button
-            type="button"
-            onClick={() => setIsCostSettingsOpen(true)}
-            className={`min-h-9 shrink-0 rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-              isDark
-                ? 'border-indigo-500/40 bg-slate-900 text-indigo-300 hover:bg-slate-800'
-                : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
-            }`}
-          >
-            Baz fiyatları düzenle
-          </button>
         </div>
       </div>
 
       {/* 2. EXPANDABLE BIRIM FIYAT & RAYIÇ DUZENLEME PANELİ */}
       {isCostSettingsOpen && (
-        <div className="p-5 rounded-2xl border border-indigo-200 bg-indigo-50/30 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-indigo-100">
-            <div>
-              <h3 className="text-sm font-extrabold text-indigo-950 flex items-center gap-2">
-                <Sliders className="w-4 h-4 text-indigo-600" />
-                Birim Fiyat & Şantiye Rayiç Yönetim Masası
-              </h3>
-              <p className="text-[11px] text-indigo-800/80 mt-0.5">
-                Aşağıdaki malzeme ve işçilik birim fiyatlarını güncellediğinizde tüm metraj cetveli ve toplam bütçe anında yeniden hesaplanır.
-              </p>
+        <div
+          ref={costSettingsRef}
+          className={`p-5 rounded-2xl border shadow-sm space-y-4 ${
+            isDark
+              ? 'border-indigo-800/70 bg-slate-900/95 text-slate-100'
+              : 'border-indigo-200 bg-indigo-50/30 text-slate-900'
+          }`}
+        >
+          <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b ${
+            isDark ? 'border-slate-800' : 'border-indigo-100'
+          }`}>
+            <div className="flex flex-wrap items-center justify-between gap-3 w-full sm:w-auto">
+              <div>
+                <h3 className={`text-sm font-extrabold flex items-center gap-2 ${isDark ? 'text-white' : 'text-indigo-950'}`}>
+                  <Sliders className={`w-4 h-4 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+                  Birim Fiyat &amp; Şantiye Rayiç Yönetim Masası
+                </h3>
+                <p className={`text-[11px] mt-0.5 ${isDark ? 'text-slate-400' : 'text-indigo-800/80'}`}>
+                  Aşağıdaki malzeme ve işçilik birim fiyatlarını güncellediğinizde tüm metraj cetveli ve toplam bütçe anında yeniden hesaplanır.
+                </p>
+              </div>
+              <div className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border shadow-xs shrink-0 ${
+                isDark ? 'bg-slate-800 border-slate-700' : 'bg-white border-indigo-200'
+              }`}>
+                <label htmlFor="cost-settings-usd-rate" className={`text-[10px] font-bold uppercase whitespace-nowrap ${
+                  isDark ? 'text-slate-300' : 'text-slate-600'
+                }`}>
+                  USD Kuru (₺/$)
+                </label>
+                <input
+                  id="cost-settings-usd-rate"
+                  type="number"
+                  step="0.1"
+                  min="1"
+                  value={params.usdRate ?? BASE_COSTS.usdRate}
+                  onChange={(e) => updateParam('usdRate', Math.max(1, Number(e.target.value) || BASE_COSTS.usdRate))}
+                  className={`w-20 px-2 py-1 border rounded-lg text-xs font-bold font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                    isDark
+                      ? 'bg-slate-900 border-slate-700 text-slate-100 focus:border-indigo-400'
+                      : 'bg-white border-slate-300 text-slate-900 focus:border-indigo-600'
+                  }`}
+                />
+              </div>
             </div>
 
             {/* Tabs for categories */}
-            <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-indigo-200 shadow-xs self-start sm:self-auto">
+            <div className={`flex flex-wrap items-center gap-1 p-1 rounded-xl border shadow-xs self-start sm:self-auto ${
+              isDark ? 'bg-slate-800 border-slate-700' : 'bg-white border-indigo-200'
+            }`}>
               <button
                 type="button"
                 onClick={() => setActiveSettingsTab('kaba')}
                 className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  activeSettingsTab === 'kaba' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  activeSettingsTab === 'kaba'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : isDark
+                    ? 'text-slate-300 hover:text-white'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 Kaba İnşaat
@@ -1320,7 +1540,11 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                 type="button"
                 onClick={() => setActiveSettingsTab('ince')}
                 className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  activeSettingsTab === 'ince' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  activeSettingsTab === 'ince'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : isDark
+                    ? 'text-slate-300 hover:text-white'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 İnce İşçilik
@@ -1329,7 +1553,11 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                 type="button"
                 onClick={() => setActiveSettingsTab('tesisat')}
                 className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  activeSettingsTab === 'tesisat' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  activeSettingsTab === 'tesisat'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : isDark
+                    ? 'text-slate-300 hover:text-white'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 Mekanik/Elektrik
@@ -1338,7 +1566,11 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                 type="button"
                 onClick={() => setActiveSettingsTab('resmi')}
                 className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  activeSettingsTab === 'resmi' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  activeSettingsTab === 'resmi'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : isDark
+                    ? 'text-slate-300 hover:text-white'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 Resmi/SGK
@@ -1347,7 +1579,11 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                 type="button"
                 onClick={() => setActiveSettingsTab('ortak')}
                 className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  activeSettingsTab === 'ortak' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  activeSettingsTab === 'ortak'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : isDark
+                    ? 'text-slate-300 hover:text-white'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 Ortak Gider (Eşit Dağıtılan)
@@ -1357,7 +1593,11 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                 aria-pressed={activeSettingsTab === 'guvence'}
                 onClick={() => setActiveSettingsTab('guvence')}
                 className={`min-h-9 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
-                  activeSettingsTab === 'guvence' ? 'bg-rose-600 text-white shadow-xs' : 'text-rose-700 hover:text-rose-900 hover:bg-rose-50'
+                  activeSettingsTab === 'guvence'
+                    ? 'bg-rose-600 text-white shadow-xs'
+                    : isDark
+                    ? 'text-rose-300 hover:text-rose-200 hover:bg-rose-950/60'
+                    : 'text-rose-700 hover:text-rose-900 hover:bg-rose-50'
                 }`}
               >
                 Güvence &amp; Risk (Zemin/Enflasyon)
@@ -1366,7 +1606,11 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
           </div>
 
           {/* Form Fields by Tab */}
-          <div className="bg-white p-4 rounded-xl border border-indigo-100 shadow-xs text-slate-900">
+          <div className={`p-4 rounded-xl border shadow-xs ${
+            isDark
+              ? 'bg-slate-900 border-slate-800 text-slate-100'
+              : 'bg-white border-indigo-100 text-slate-900'
+          }`}>
             {activeSettingsTab === 'kaba' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div className="col-span-1 sm:col-span-2 lg:col-span-4 flex items-center gap-2 mb-2">
@@ -1375,36 +1619,36 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                     type="checkbox"
                     checked={!!params.useTotalLaborPrice}
                     onChange={(e) => updateParam('useTotalLaborPrice', e.target.checked)}
-                    className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded"
+                    className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-slate-400 rounded"
                   />
-                  <label htmlFor="chk-total-labor-price" className="text-xs font-semibold text-slate-700 cursor-pointer">
+                  <label htmlFor="chk-total-labor-price" className={`text-xs font-semibold cursor-pointer ${bodyText}`}>
                     Kalıp, Demir, Beton ve Duvar İşçiliğini &ldquo;Toplam Birim Fiyat&rdquo; olarak gir
                   </label>
                 </div>
                 {params.useTotalLaborPrice && (
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                    <label className={settingsLabelClass}>
                       Toplam İşçilik Fiyatı (₺/m²)
                     </label>
                     <input
                       type="number"
                       value={params.totalLaborUnitPrice ?? 1100}
                       onChange={(e) => updateParam('totalLaborUnitPrice', Math.max(0, Number(e.target.value) || 0))}
-                      className="w-full px-3 py-2 border border-indigo-500 rounded-lg text-xs font-bold font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      className={settingsInputClass}
                     />
                   </div>
                 )}
                 {/* Hazır Beton Seçimi & Fiyatı */}
-                <div className="space-y-1.5 col-span-1 md:col-span-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                <div className={`space-y-1.5 col-span-1 md:col-span-2 p-3 rounded-xl border ${settingsSubCardClass}`}>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                      <label className={settingsLabelClass}>
                         Hazır Beton Sınıfı Seçimi
                       </label>
                       <select
                         value={params.concreteGrade || 'c30_37'}
                         onChange={(e) => changeConcreteGrade(e.target.value as NonNullable<ProjectParams['concreteGrade']>)}
-                        className="w-full min-h-9 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        className={settingsSelectClass}
                       >
                         <option value="c30_37">C30/37 Hazır Beton (TBDY 2018 Yasal Asgari)</option>
                         <option value="c35_45">C35/45 Yüksek Dayanımlı Kentsel Dönüşüm Betonu</option>
@@ -1416,21 +1660,21 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                      <label className={settingsLabelClass}>
                         Hazır Beton Birim Fiyatı (₺/m³)
                       </label>
                       <input
                         type="number"
                         value={params.priceConcrete ?? 3850}
                         onChange={(e) => updateParam('priceConcrete', Math.max(0, Number(e.target.value) || 0))}
-                        className="w-full min-h-9 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        className={settingsInputClass}
                       />
                     </div>
                   </div>
 
                   {params.concreteGrade === 'custom' && (
                     <div className="pt-1">
-                      <label className="block text-[10px] font-bold text-indigo-700 uppercase mb-0.5">
+                      <label className={`block text-[10px] font-bold uppercase mb-0.5 ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
                         Özel Beton Sınıfı İsmi:
                       </label>
                       <input
@@ -1438,23 +1682,27 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                         value={params.customConcreteGradeName || ''}
                         onChange={(e) => updateParam('customConcreteGradeName', e.target.value)}
                         placeholder="Örn: C45/55 Sülfata Dayanıklı Özel Sismik Beton"
-                        className="w-full min-h-9 px-2.5 py-1.5 border border-indigo-400 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-950 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        className={`w-full min-h-9 px-2.5 py-1.5 border rounded-lg text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                          isDark
+                            ? 'border-indigo-500/60 bg-indigo-950/50 text-indigo-100 placeholder:text-indigo-300/60'
+                            : 'border-indigo-400 bg-indigo-50 text-indigo-950'
+                        }`}
                       />
                     </div>
                   )}
                 </div>
 
                 {/* Demir Donatı Çeliği Seçimi & Fiyatı */}
-                <div className="space-y-1.5 col-span-1 md:col-span-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                <div className={`space-y-1.5 col-span-1 md:col-span-2 p-3 rounded-xl border ${settingsSubCardClass}`}>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                      <label className={settingsLabelClass}>
                         İnşaat Demiri / Donatı Çeliği Seçimi
                       </label>
                       <select
                         value={params.steelType || 's420_nervurlu'}
                         onChange={(e) => changeReinforcementType(e.target.value as NonNullable<ProjectParams['steelType']>)}
-                        className="w-full min-h-9 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        className={settingsSelectClass}
                       >
                         <option value="s420_nervurlu">S420 / B450C Nervürlü İnşaat Demiri (Q8-Q32 Standart)</option>
                         <option value="b500c_nervurlu">B500C / S500 Yüksek Süneklikli Deprem Çeliği</option>
@@ -1467,21 +1715,21 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                      <label className={settingsLabelClass}>
                         Demir Malzeme Birim Fiyatı (₺/Ton)
                       </label>
                       <input
                         type="number"
                         value={params.priceSteel ?? 36200}
                         onChange={(e) => updateParam('priceSteel', Math.max(0, Number(e.target.value) || 0))}
-                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                        className={settingsInputClass}
                       />
                     </div>
                   </div>
 
                   {params.steelType === 'custom' && (
                     <div className="pt-1">
-                      <label className="block text-[10px] font-bold text-indigo-700 uppercase mb-0.5">
+                      <label className={`block text-[10px] font-bold uppercase mb-0.5 ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
                         Özel Çelik / Donatı Malzemesi İsmi:
                       </label>
                       <input
@@ -1489,7 +1737,11 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                         value={params.customSteelTypeName || ''}
                         onChange={(e) => updateParam('customSteelTypeName', e.target.value)}
                         placeholder="Örn: S500-B Galvaniz Kaplamalı Deprem Donatısı (Ø12-Ø28)"
-                        className="w-full px-2.5 py-1.5 border border-indigo-400 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-950 focus:outline-none"
+                        className={`w-full min-h-9 px-2.5 py-1.5 border rounded-lg text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                          isDark
+                            ? 'border-indigo-500/60 bg-indigo-950/50 text-indigo-100 placeholder:text-indigo-300/60'
+                            : 'border-indigo-400 bg-indigo-50 text-indigo-950'
+                        }`}
                       />
                     </div>
                   )}
@@ -1497,77 +1749,77 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
 
                 {!params.useTotalLaborPrice && (
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
-                      Demir İşçiliği & Montaj (₺/Ton)
+                    <label className={settingsLabelClass}>
+                      Demir İşçiliği &amp; Montaj (₺/Ton)
                     </label>
                     <input
                       type="number"
                       value={params.priceSteelLabor ?? 4800}
                       onChange={(e) => updateParam('priceSteelLabor', Math.max(0, Number(e.target.value) || 0))}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                      className={settingsInputClass}
                     />
-                    <span className="text-[9px] text-slate-400 mt-0.5 block">Usta Ekibi: 4.500 - 5.500 ₺/Ton</span>
+                    <span className={settingsHintClass}>Usta Ekibi: 4.500 - 5.500 ₺/Ton</span>
                   </div>
                 )}
 
                 {!params.useTotalLaborPrice && (
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
-                      Kalıp & Döküm İşçiliği (₺/m²)
+                    <label className={settingsLabelClass}>
+                      Kalıp &amp; Döküm İşçiliği (₺/m²)
                     </label>
                     <input
                       type="number"
                       value={params.priceFormworkLabor ?? 1100}
                       onChange={(e) => updateParam('priceFormworkLabor', Math.max(0, Number(e.target.value) || 0))}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                      className={settingsInputClass}
                     />
-                    <span className="text-[9px] text-slate-400 mt-0.5 block">Kalıp & İskele: 950 - 1.300 ₺/m²</span>
+                    <span className={settingsHintClass}>Kalıp &amp; İskele: 950 - 1.300 ₺/m²</span>
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                  <label className={settingsLabelClass}>
                     Tuğla / Bims Malzeme (₺/m²)
                   </label>
                   <input
                     type="number"
                     value={params.priceBrickMaterial ?? 240}
                     onChange={(e) => updateParam('priceBrickMaterial', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
-                  <span className="text-[9px] text-slate-400 mt-0.5 block">13.5'luk Tuğla & Harç: 220 - 280 ₺</span>
+                  <span className={settingsHintClass}>13.5&apos;luk Tuğla &amp; Harç: 220 - 280 ₺</span>
                 </div>
 
                 {!params.useTotalLaborPrice && (
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                    <label className={settingsLabelClass}>
                       Tuğla Duvar Örme İşçiliği (₺/m²)
                     </label>
                     <input
                       type="number"
                       value={params.priceBrickLabor ?? 420}
                       onChange={(e) => updateParam('priceBrickLabor', Math.max(0, Number(e.target.value) || 0))}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                      className={settingsInputClass}
                     />
-                    <span className="text-[9px] text-slate-400 mt-0.5 block">Duvarcı Ustası: 380 - 480 ₺/m²</span>
+                    <span className={settingsHintClass}>Duvarcı Ustası: 380 - 480 ₺/m²</span>
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
-                    Temel Kazı & Hafriyat (₺/m³)
+                  <label className={settingsLabelClass}>
+                    Temel Kazı &amp; Hafriyat (₺/m³)
                   </label>
                   <input
                     type="number"
                     value={params.priceExcavation ?? 320}
                     onChange={(e) => updateParam('priceExcavation', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
-                  <span className="text-[9px] text-slate-400 mt-0.5 block">Ekskavatör + Nakliye: 280 - 380 ₺</span>
+                  <span className={settingsHintClass}>Ekskavatör + Nakliye: 280 - 380 ₺</span>
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                  <label className={settingsLabelClass}>
                     Genel Şantiye Maliyet Çarpanı
                   </label>
                   <input
@@ -1575,9 +1827,9 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                     step="0.05"
                     value={params.costMultiplier ?? 1.0}
                     onChange={(e) => updateParam('costMultiplier', Math.max(0.1, Number(e.target.value) || 1))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
-                  <span className="text-[9px] text-slate-400 mt-0.5 block">Bölgesel katsayı (Varsayılan 1.00)</span>
+                  <span className={settingsHintClass}>Bölgesel katsayı (Varsayılan 1.00)</span>
                 </div>
               </div>
             )}
@@ -1585,80 +1837,80 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             {activeSettingsTab === 'ince' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                  <label className={settingsLabelClass}>
                     Sıhhi Tesisat (₺/Daire)
                   </label>
                   <input
                     type="number"
                     value={params.pricePlumbing ?? 75000}
                     onChange={(e) => updateParam('pricePlumbing', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                  <label className={settingsLabelClass}>
                     Elektrik Tesisatı (₺/Daire)
                   </label>
                   <input
                     type="number"
                     value={params.priceElectric ?? 60000}
                     onChange={(e) => updateParam('priceElectric', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                  <label className={settingsLabelClass}>
                     Isıcamlı PVC Doğrama (₺/m²)
                   </label>
                   <input
                     type="number"
                     value={params.pricePvc ?? 4800}
                     onChange={(e) => updateParam('pricePvc', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
-                    Seramik & Fayans (₺/m²)
+                  <label className={settingsLabelClass}>
+                    Seramik &amp; Fayans (₺/m²)
                   </label>
                   <input
                     type="number"
                     value={params.priceTiles ?? 850}
                     onChange={(e) => updateParam('priceTiles', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
-                    Mutfak Dolabı & Tezgah (₺/Daire)
+                  <label className={settingsLabelClass}>
+                    Mutfak Dolabı &amp; Tezgah (₺/Daire)
                   </label>
                   <input
                     type="number"
                     value={params.priceKitchen ?? 135000}
                     onChange={(e) => updateParam('priceKitchen', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                  <label className={settingsLabelClass}>
                     İç Kapı Setleri (₺/Daire)
                   </label>
                   <input
                     type="number"
                     value={params.priceDoors ?? 85000}
                     onChange={(e) => updateParam('priceDoors', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
-                    Alçı Sıva & Boya (₺/m²)
+                  <label className={settingsLabelClass}>
+                    Alçı Sıva &amp; Boya (₺/m²)
                   </label>
                   <input
                     type="number"
                     value={params.pricePaintPlaster ?? 520}
                     onChange={(e) => updateParam('pricePaintPlaster', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
                 </div>
               </div>
@@ -1667,96 +1919,118 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             {activeSettingsTab === 'tesisat' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                  <label className={settingsLabelClass}>
                     Asansör Sistemi (₺/Adet)
                   </label>
                   <input
                     type="number"
                     value={params.costElevator ?? 350000}
                     onChange={(e) => updateParam('costElevator', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                  <label className={settingsLabelClass}>
                     Doğalgaz Kolon Tesisatı (₺/Daire)
                   </label>
                   <input
                     type="number"
                     value={params.priceGas ?? 65000}
                     onChange={(e) => updateParam('priceGas', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                  <label className={settingsLabelClass}>
                     Akıllı Ev Otomasyonu (₺/Daire)
                   </label>
                   <input
                     type="number"
                     value={params.priceSmartHome ?? 15000}
                     onChange={(e) => updateParam('priceSmartHome', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                  <label className={settingsLabelClass}>
                     Görüntülü Diafon Merkezi (₺)
                   </label>
                   <input
                     type="number"
                     value={params.costIntercom ?? 50000}
                     onChange={(e) => updateParam('costIntercom', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
                 </div>
               </div>
             )}
 
             {activeSettingsTab === 'resmi' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
-                    Belediye Ruhsat & Projeler (₺/m²)
+                  <label className={settingsLabelClass}>
+                    Belediye Ruhsat &amp; Projeler (₺/m²)
                   </label>
                   <input
                     type="number"
                     value={params.priceProjectPermit ?? 580}
                     onChange={(e) => updateParam('priceProjectPermit', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                  <label className={settingsLabelClass}>
                     SGK Asgari İşçilik (₺/m²)
                   </label>
                   <input
                     type="number"
                     value={params.priceSgk ?? 460}
                     onChange={(e) => updateParam('priceSgk', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
-                    Noter & Sözleşmeler (₺/Proje)
+                  <label className={settingsLabelClass}>
+                    Noter &amp; Sözleşmeler (₺/Proje)
                   </label>
                   <input
                     type="number"
                     value={params.costNotaryContract ?? 40000}
                     onChange={(e) => updateParam('costNotaryContract', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
-                    Şirket & Şantiye Kuruluşu (₺/Proje)
+                  <label className={settingsLabelClass}>
+                    Şirket &amp; Şantiye Kuruluşu (₺/Proje)
                   </label>
                   <input
                     type="number"
                     value={params.costCompany ?? 50000}
                     onChange={(e) => updateParam('costCompany', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
+                  />
+                </div>
+                <div>
+                  <label className={settingsLabelClass}>
+                    All-Risk Şantiye Sigortası (₺/Proje)
+                  </label>
+                  <input
+                    type="number"
+                    value={params.costInsurance ?? 35000}
+                    onChange={(e) => updateParam('costInsurance', Math.max(0, Number(e.target.value) || 0))}
+                    className={settingsInputClass}
+                  />
+                </div>
+                <div>
+                  <label className={settingsLabelClass}>
+                    Satış &amp; Pazarlama Gideri (₺/Daire)
+                  </label>
+                  <input
+                    type="number"
+                    value={params.costSalesMarketing ?? 30000}
+                    onChange={(e) => updateParam('costSalesMarketing', Math.max(0, Number(e.target.value) || 0))}
+                    className={settingsInputClass}
                   />
                 </div>
               </div>
@@ -1765,7 +2039,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             {activeSettingsTab === 'ortak' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                  <label className={settingsLabelClass}>
                     Ortak Gider Açıklaması / Başlığı
                   </label>
                   <input
@@ -1773,21 +2047,21 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                     placeholder="Örn: Yıkım, Enkaz Kaldırma, Zemin Etüdü"
                     value={params.manualEqualExtraCostLabel || ''}
                     onChange={(e) => updateParam('manualEqualExtraCostLabel', e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold focus:outline-none focus:border-indigo-600"
+                    className={settingsTextInputClass}
                   />
-                  <span className="text-[9px] text-slate-400 mt-0.5 block">Bu başlık sözleşme ve teklif sayfalarında gösterilecektir.</span>
+                  <span className={settingsHintClass}>Bu başlık sözleşme ve teklif sayfalarında gösterilecektir.</span>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                  <label className={settingsLabelClass}>
                     Toplam Ekstra Ortak Gider Tutarı (₺)
                   </label>
                   <input
                     type="number"
                     value={params.manualEqualExtraCost || 0}
                     onChange={(e) => updateParam('manualEqualExtraCost', Math.max(0, Number(e.target.value) || 0))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                    className={settingsInputClass}
                   />
-                  <span className="text-[9px] text-slate-400 mt-0.5 block">Tüm maliklere (müteahhit hariç arsa sahiplerine) eşit dağıtılır.</span>
+                  <span className={settingsHintClass}>Tüm maliklere (müteahhit hariç arsa sahiplerine) eşit dağıtılır.</span>
                 </div>
               </div>
             )}
@@ -1795,26 +2069,32 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             {activeSettingsTab === 'guvence' && (
               <div className="space-y-6">
                 {/* 1. Zemin ve Temel Güvencesi */}
-                <div className="p-4 rounded-xl border border-rose-100 bg-rose-50/20 space-y-4">
-                  <div className="flex items-center gap-2 pb-2 border-b border-rose-100">
-                    <span className="text-sm font-extrabold text-rose-950">🌍 Zemin Sınıfı & Ekstra Temel Güçlendirme Önlemleri</span>
+                <div className={`p-4 rounded-xl border space-y-4 ${
+                  isDark ? 'border-rose-800/60 bg-rose-950/30' : 'border-rose-100 bg-rose-50/20'
+                }`}>
+                  <div className={`flex items-center gap-2 pb-2 border-b ${
+                    isDark ? 'border-rose-800/50' : 'border-rose-100'
+                  }`}>
+                    <span className={`text-sm font-extrabold ${isDark ? 'text-rose-200' : 'text-rose-950'}`}>
+                      Zemin Sınıfı &amp; Ekstra Temel Güçlendirme Önlemleri
+                    </span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                      <label className={settingsLabelClass}>
                         Zemin Grubu / Sınıfı
                       </label>
                       <select
                         value={params.soilType || 'solid'}
                         onChange={(e) => updateParam('soilType', e.target.value as any)}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold focus:outline-none focus:border-indigo-600 bg-white"
+                        className={settingsSelectClass}
                       >
                         <option value="solid">Sağlam Zemin (Kaya, Sert Kil - İlave Maliyetsiz)</option>
-                        <option value="medium">Orta Sert Zemin (Demir & Beton %5 Artışlı)</option>
-                        <option value="weak">Zayıf Zemin (Alüvyon/Yumuşak Kil - Demir & Beton %15 Artışlı)</option>
+                        <option value="medium">Orta Sert Zemin (Demir &amp; Beton %5 Artışlı)</option>
+                        <option value="weak">Zayıf Zemin (Alüvyon/Yumuşak Kil - Demir &amp; Beton %15 Artışlı)</option>
                       </select>
-                      <span className="text-[9px] text-slate-400 mt-1 block">Zemin taşıma gücüne göre betonarme kesitleri otomatik büyütülür.</span>
+                      <span className={settingsHintClass}>Zemin taşıma gücüne göre betonarme kesitleri otomatik büyütülür.</span>
                     </div>
 
                     <div className="flex flex-col justify-center">
@@ -1825,24 +2105,24 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                           checked={!!params.hasSoilImprovement}
                           disabled={params.soilType === 'solid'}
                           onChange={(e) => updateParam('hasSoilImprovement', e.target.checked)}
-                          className="h-4 w-4 text-rose-600 focus:ring-rose-500 border-gray-300 rounded"
+                          className="h-4 w-4 text-rose-600 focus:ring-rose-500 border-slate-400 rounded"
                         />
-                        <label htmlFor="hasSoilImprovement" className="text-xs font-bold text-slate-700 cursor-pointer">
+                        <label htmlFor="hasSoilImprovement" className={`text-xs font-bold cursor-pointer ${bodyText}`}>
                           Zemin İyileştirme Uygulansın
                         </label>
                       </div>
-                      <span className="text-[9px] text-slate-400 block">Zayıf/Orta zeminlerde kazık veya enjeksiyon zorunluluğu için emniyet payı.</span>
+                      <span className={settingsHintClass}>Zayıf/Orta zeminlerde kazık veya enjeksiyon zorunluluğu için emniyet payı.</span>
                     </div>
 
                     {params.hasSoilImprovement && params.soilType !== 'solid' && (
                       <div>
-                        <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                        <label className={settingsLabelClass}>
                           İyileştirme / Kazık Yöntemi
                         </label>
                         <select
                           value={params.soilImprovementType || 'none'}
                           onChange={(e) => updateParam('soilImprovementType', e.target.value as any)}
-                          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold focus:outline-none focus:border-indigo-600 bg-white"
+                          className={settingsSelectClass}
                         >
                           <option value="none">Seçilmedi (0 ₺)</option>
                           <option value="jet_grouting">Jet Grouting (Çimento Enjeksiyonu)</option>
@@ -1854,38 +2134,44 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
 
                     {params.hasSoilImprovement && params.soilType !== 'solid' && (
                       <div>
-                        <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                        <label className={settingsLabelClass}>
                           Metrekare Birim Maliyeti (₺/Taban m²)
                         </label>
                         <input
                           type="number"
                           value={params.soilImprovementCostPerBaseM2 ?? 1800}
                           onChange={(e) => updateParam('soilImprovementCostPerBaseM2', Math.max(0, Number(e.target.value) || 0))}
-                          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                          className={settingsInputClass}
                         />
-                        <span className="text-[9px] text-slate-400 mt-1 block">Taban oturum alanına göre hesaplanır.</span>
+                        <span className={settingsHintClass}>Taban oturum alanına göre hesaplanır.</span>
                       </div>
                     )}
 
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                      <label className={settingsLabelClass}>
                         Beklenmedik Zemin/Kazı Ek Gideri (₺ Sabit)
                       </label>
                       <input
                         type="number"
                         value={params.soilImprovementFixedCost ?? 0}
                         onChange={(e) => updateParam('soilImprovementFixedCost', Math.max(0, Number(e.target.value) || 0))}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold font-mono focus:outline-none focus:border-indigo-600"
+                        className={settingsInputClass}
                       />
-                      <span className="text-[9px] text-slate-400 mt-1 block">Kaya kırıcı (hidrolik çekiç) kiralama, zor nakliye vb. ek giderler.</span>
+                      <span className={settingsHintClass}>Kaya kırıcı (hidrolik çekiç) kiralama, zor nakliye vb. ek giderler.</span>
                     </div>
                   </div>
                 </div>
 
                 {/* 2. Enflasyon ve Risk Rezervi */}
-                <div className="p-4 rounded-xl border border-amber-100 bg-amber-50/20 space-y-4">
-                  <div className="flex items-center gap-2 pb-2 border-b border-amber-100">
-                    <span className="text-sm font-extrabold text-amber-950">📈 Enflasyon, Malzeme Artışı & Risk Güvence Havuzu</span>
+                <div className={`p-4 rounded-xl border space-y-4 ${
+                  isDark ? 'border-amber-800/60 bg-amber-950/30' : 'border-amber-100 bg-amber-50/20'
+                }`}>
+                  <div className={`flex items-center gap-2 pb-2 border-b ${
+                    isDark ? 'border-amber-800/50' : 'border-amber-100'
+                  }`}>
+                    <span className={`text-sm font-extrabold ${isDark ? 'text-amber-200' : 'text-amber-950'}`}>
+                      Enflasyon, Malzeme Artışı &amp; Risk Güvence Havuzu
+                    </span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
@@ -1896,13 +2182,13 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                           id="hasInflationBuffer"
                           checked={!!params.hasInflationBuffer}
                           onChange={(e) => updateParam('hasInflationBuffer', e.target.checked)}
-                          className="h-4 w-4 text-amber-600 focus:ring-amber-500 border-gray-300 rounded"
+                          className="h-4 w-4 text-amber-600 focus:ring-amber-500 border-slate-400 rounded"
                         />
-                        <label htmlFor="hasInflationBuffer" className="text-xs font-bold text-slate-700 cursor-pointer">
+                        <label htmlFor="hasInflationBuffer" className={`text-xs font-bold cursor-pointer ${bodyText}`}>
                           Fiyat İstikrar Sigortası / Enflasyon Risk Payı Ekle
                         </label>
                       </div>
-                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                      <p className={`text-[11px] leading-relaxed ${mutedText}`}>
                         Yapım süresi boyunca oluşabilecek beklenmedik demir, beton ve işçilik fiyat artışlarına karşı maliyeti sigortalayan emniyet payıdır. Projenin genel bütçesine eklenebilir veya devre dışı bırakılabilir.
                       </p>
                     </div>
@@ -1910,10 +2196,12 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                     {params.hasInflationBuffer && (
                       <div>
                         <div className="flex justify-between items-center mb-1">
-                          <label className="block text-[10px] font-bold text-slate-600 uppercase">
+                          <label className={settingsLabelClass}>
                             Risk Payı Oranı (%)
                           </label>
-                          <span className="text-xs font-extrabold text-amber-700 font-mono">%{params.inflationBufferRate ?? 15}</span>
+                          <span className={`text-xs font-extrabold font-mono tabular-nums ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                            %{params.inflationBufferRate ?? 15}
+                          </span>
                         </div>
                         <input
                           type="range"
@@ -1924,7 +2212,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                           onChange={(e) => updateParam('inflationBufferRate', Number(e.target.value))}
                           className="w-full accent-amber-600"
                         />
-                        <div className="flex justify-between text-[9px] text-slate-400 mt-1">
+                        <div className={`flex justify-between text-[9px] mt-1 ${mutedText}`}>
                           <span>%5 (Minimum Risk)</span>
                           <span>%15 (Dengeli Piyasa)</span>
                           <span>%50 (Yüksek Enflasyon)</span>
@@ -2271,7 +2559,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                     key={group.key}
                     type="button"
                     aria-pressed={isSelected}
-                    onClick={() => setFilterCategory(isSelected ? 'all' : group.key)}
+                    onClick={() => handleSelectCategoryFromChart(group.key, true)}
                     className={`w-full text-left p-3 rounded-xl border transition-colors cursor-pointer text-xs flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                       isSelected
                         ? isDark
@@ -2316,22 +2604,26 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               </h3>
 
               <div className="grid grid-cols-2 gap-3 mb-4">
-                <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-xl">
-                  <span className="text-[10px] font-bold text-blue-900 uppercase block">Toplam Malzeme Gideri</span>
-                  <span className="text-sm font-black text-blue-950 font-mono mt-0.5 block">
+                <div className={`p-3 border rounded-xl ${
+                  isDark ? 'bg-blue-950/45 border-blue-800/70' : 'bg-blue-50/70 border-blue-200'
+                }`}>
+                  <span className={`text-[10px] font-bold uppercase block ${isDark ? 'text-blue-300' : 'text-blue-900'}`}>Toplam Malzeme Gideri</span>
+                  <span className={`text-sm font-black font-mono tabular-nums mt-0.5 block ${isDark ? 'text-white' : 'text-blue-950'}`}>
                     {sym}{(totalMaterial * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                   </span>
-                  <span className="text-[10px] font-bold text-blue-600 mt-0.5 block">
+                  <span className={`text-[10px] font-bold font-mono tabular-nums mt-0.5 block ${isDark ? 'text-blue-300' : 'text-blue-600'}`}>
                     %{totalSum > 0 ? ((totalMaterial / totalSum) * 100).toFixed(1) : 0} Pay
                   </span>
                 </div>
 
-                <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl">
-                  <span className="text-[10px] font-bold text-emerald-900 uppercase block">Toplam İşçilik Gideri</span>
-                  <span className="text-sm font-black text-emerald-950 font-mono mt-0.5 block">
+                <div className={`p-3 border rounded-xl ${
+                  isDark ? 'bg-emerald-950/45 border-emerald-800/70' : 'bg-emerald-50/70 border-emerald-200'
+                }`}>
+                  <span className={`text-[10px] font-bold uppercase block ${isDark ? 'text-emerald-300' : 'text-emerald-900'}`}>Toplam İşçilik Gideri</span>
+                  <span className={`text-sm font-black font-mono tabular-nums mt-0.5 block ${isDark ? 'text-white' : 'text-emerald-950'}`}>
                     {sym}{(totalLabor * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                   </span>
-                  <span className="text-[10px] font-bold text-emerald-600 mt-0.5 block">
+                  <span className={`text-[10px] font-bold font-mono tabular-nums mt-0.5 block ${isDark ? 'text-emerald-300' : 'text-emerald-600'}`}>
                     %{totalSum > 0 ? ((totalLabor / totalSum) * 100).toFixed(1) : 0} Pay
                   </span>
                 </div>
@@ -2341,12 +2633,12 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               <div className="space-y-3">
                 <div>
                   <div className="flex justify-between text-xs mb-1">
-                    <span className="text-slate-600 font-medium">Kaba İnşaat (Kalıp, Demir, Tuğla Ekipleri)</span>
-                    <span className="font-bold text-slate-800 font-mono">
+                    <span className={`font-medium ${bodyText}`}>Kaba İnşaat (Kalıp, Demir, Tuğla Ekipleri)</span>
+                    <span className={`font-bold font-mono tabular-nums ${headingText}`}>
                       {sym}{(roughLabor * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                     </span>
                   </div>
-                  <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                  <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
                     <div
                       className="bg-indigo-600 h-full rounded-full transition-all"
                       style={{ width: `${totalLabor > 0 ? (roughLabor / totalLabor) * 100 : 0}%` }}
@@ -2356,12 +2648,12 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
 
                 <div>
                   <div className="flex justify-between text-xs mb-1">
-                    <span className="text-slate-600 font-medium">İnce İşçilik (Sıva, Boya, Seramik, PVC)</span>
-                    <span className="font-bold text-slate-800 font-mono">
+                    <span className={`font-medium ${bodyText}`}>İnce İşçilik (Sıva, Boya, Seramik, PVC)</span>
+                    <span className={`font-bold font-mono tabular-nums ${headingText}`}>
                       {sym}{(fineLabor * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                     </span>
                   </div>
-                  <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                  <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
                     <div
                       className="bg-emerald-500 h-full rounded-full transition-all"
                       style={{ width: `${totalLabor > 0 ? (fineLabor / totalLabor) * 100 : 0}%` }}
@@ -2371,14 +2663,14 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
 
                 <div>
                   <div className="flex justify-between text-xs mb-1">
-                    <span className="text-slate-600 font-medium">
+                    <span className={`font-medium ${bodyText}`}>
                       {commonLabor > 0 ? 'Tesisat, Montaj, SGK & Risk İşçilik' : 'Tesisat, Montaj & SGK İşçilik'}
                     </span>
-                    <span className="font-bold text-slate-800 font-mono">
+                    <span className={`font-bold font-mono tabular-nums ${headingText}`}>
                       {sym}{((systemsLabor + officialLabor + commonLabor) * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                     </span>
                   </div>
-                  <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                  <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
                     <div
                       className="bg-amber-500 h-full rounded-full transition-all"
                       style={{ width: `${totalLabor > 0 ? ((systemsLabor + officialLabor + commonLabor) / totalLabor) * 100 : 0}%` }}
@@ -2388,10 +2680,10 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               </div>
             </div>
 
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] text-slate-600 mt-4 flex items-start gap-2">
-              <Info className="w-4 h-4 shrink-0 text-indigo-600 mt-0.5" />
+            <div className={`border rounded-xl p-3 text-[11px] mt-4 flex items-start gap-2 ${subSurface}`}>
+              <Info className={`w-4 h-4 shrink-0 mt-0.5 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
               <span>
-                <strong>Rayiç Uyumluluğu:</strong> Hesaplamalar 2026 ÇŞİDB analiz formatına, SGK asgari işçilik oranlarına ve güncel piyasa malzeme girdi fiyatlarına göre modellenmiştir.
+                <strong className={headingText}>Rayiç Uyumluluğu:</strong> Hesaplamalar 2026 ÇŞİDB analiz formatına, SGK asgari işçilik oranlarına ve güncel piyasa malzeme girdi fiyatlarına göre modellenmiştir.
               </span>
             </div>
           </div>
@@ -2838,7 +3130,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
         <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs ${subSurface}`}>
           <div className={bodyText}>
             <strong className={headingText}>Metraj &amp; Keşif Cetveli ({materialItems.length} kalem):</strong>{' '}
-            5. Aşama (Teknik Şartname ve Metraj) ile aynı hesaplama motorundan beslenir.
+            6. Aşama (Teknik Şartname ve Metraj) ile aynı hesaplama motorundan beslenir.
           </div>
           <button
             type="button"
@@ -2857,7 +3149,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
 
       {/* 6. İNŞAAT MALZEME METRAJ VE İMALAT CETVELİ TABLOSU */}
       {(!isCostOnly || showTakeoffInCostView) && (
-      <div className={`p-5 rounded-2xl border shadow-xs ${cardSurface}`}>
+      <div ref={takeoffTableRef} className={`p-5 rounded-2xl border shadow-xs ${cardSurface}`}>
         <div className={`flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4 pb-4 border-b ${dividerBorder}`}>
           <div>
             <h3 className={`text-sm font-bold flex items-center gap-2 ${headingText}`}>
@@ -2907,19 +3199,13 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                   <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Excel / CSV</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handlePrintCostTable}
-                  className={`min-h-9 flex items-center gap-1.5 px-3 py-1.5 border rounded-xl text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                    isDark
-                      ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
-                  }`}
-                  title="A4 formatında yazdır veya PDF kaydet"
-                >
-                  <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Yazdır / PDF</span>
-                </button>
+                <PrintAndPdfButtons
+                  onExportPdf={handleExportCostPdf}
+                  onPrint={handlePrintCostTable}
+                  getHtmlContent={generateCostTableHtml}
+                  documentTitle="Malzeme Metraj Cetveli"
+                  theme={theme}
+                />
               </>
             )}
 
@@ -3037,76 +3323,145 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               )}
             </tbody>
             <tfoot>
-              <tr className="bg-slate-900 text-white font-bold text-xs">
-                <td className="py-3.5 px-3 rounded-l-xl">TOPLAM</td>
-                <td className="py-3.5 px-3" colSpan={3}>
-                  Kârsız İnşaat İmalat Cetveli Genel Toplamı
-                </td>
-                <td className="py-3.5 px-3 text-right font-bold font-mono tabular-nums text-amber-400">
-                  {sym}
-                  {(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-                </td>
-                <td className="py-3.5 px-3 rounded-r-xl text-right font-mono tabular-nums text-indigo-200">%100.0</td>
-              </tr>
+              {isFiltered ? (
+                <>
+                  <tr className="bg-indigo-950 text-white font-bold text-xs">
+                    <td className="py-3 px-3 rounded-tl-xl">FİLTRE</td>
+                    <td className="py-3 px-3" colSpan={3}>
+                      Filtrelenen Kalemler Ara Toplamı ({filteredItems.length} kalem)
+                    </td>
+                    <td className="py-3 px-3 text-right font-bold font-mono tabular-nums text-amber-300">
+                      {sym}
+                      {(filteredTotal * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+                    </td>
+                    <td className="py-3 px-3 rounded-tr-xl text-right font-mono tabular-nums text-indigo-200">
+                      %{filteredSharePercent.toFixed(1)}
+                    </td>
+                  </tr>
+                  <tr className="bg-slate-900 text-slate-300 font-semibold text-[11px] border-t border-slate-800">
+                    <td className="py-2.5 px-3 rounded-bl-xl">GENEL</td>
+                    <td className="py-2.5 px-3" colSpan={3}>
+                      {safeManualExtraCost > 0
+                        ? `Tüm Proje Genel Toplamı (Net İmalat: ${sym}${(netConstructionBudget * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} + Ortak Ek Gider: ${sym}${(safeManualExtraCost * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })})`
+                        : 'Kârsız İnşaat İmalat Cetveli Genel Toplamı'}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums text-white">
+                      {sym}
+                      {(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+                    </td>
+                    <td className="py-2.5 px-3 rounded-br-xl text-right font-mono tabular-nums text-slate-400">
+                      %100.0
+                    </td>
+                  </tr>
+                </>
+              ) : (
+                <tr className="bg-slate-900 text-white font-bold text-xs">
+                  <td className="py-3.5 px-3 rounded-l-xl">TOPLAM</td>
+                  <td className="py-3.5 px-3" colSpan={3}>
+                    {safeManualExtraCost > 0
+                      ? `Kârsız İmalat + Ortak Ek Gider Genel Toplamı (Net İmalat: ${sym}${(netConstructionBudget * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })})`
+                      : 'Kârsız İnşaat İmalat Cetveli Genel Toplamı'}
+                  </td>
+                  <td className="py-3.5 px-3 text-right font-bold font-mono tabular-nums text-amber-400">
+                    {sym}
+                    {(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+                  </td>
+                  <td className="py-3.5 px-3 rounded-r-xl text-right font-mono tabular-nums text-indigo-200">%100.0</td>
+                </tr>
+              )}
             </tfoot>
           </table>
         </div>
 
         {/* OTOPARK HARCI BİLGİ VE MEVZUAT BEYANI */}
         {params.parkingFeeMode !== 'none' && (
-          <div className={`mt-4 p-4 rounded-xl border ${params.parkingFeeMode === 'included' ? 'bg-emerald-50/50 border-emerald-200' : 'bg-amber-50/50 border-amber-200'} space-y-2 animate-fade-in`}>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-black/5 pb-2">
-              <span className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${params.parkingFeeMode === 'included' ? 'text-emerald-800' : 'text-amber-800'}`}>
+          <div className={`mt-4 p-4 rounded-xl border space-y-2 animate-fade-in ${
+            params.parkingFeeMode === 'included'
+              ? isDark
+                ? 'bg-emerald-950/35 border-emerald-800/70'
+                : 'bg-emerald-50/50 border-emerald-200'
+              : isDark
+              ? 'bg-amber-950/35 border-amber-800/70'
+              : 'bg-amber-50/50 border-amber-200'
+          }`}>
+            <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-2 ${
+              isDark ? 'border-slate-800' : 'border-black/5'
+            }`}>
+              <span className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${
+                params.parkingFeeMode === 'included'
+                  ? isDark ? 'text-emerald-300' : 'text-emerald-800'
+                  : isDark ? 'text-amber-300' : 'text-amber-800'
+              }`}>
                 <Car className="w-4 h-4" />
-                Otopark Harcı Mevzuat Beyanı & Analizi
+                Otopark Harcı Mevzuat Beyanı &amp; Analizi
               </span>
-              <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${params.parkingFeeMode === 'included' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+              <span className={`text-[10px] font-black px-2 py-0.5 rounded-md ${
+                params.parkingFeeMode === 'included'
+                  ? isDark ? 'bg-emerald-900/70 text-emerald-200' : 'bg-emerald-100 text-emerald-800'
+                  : isDark ? 'bg-amber-900/70 text-amber-200' : 'bg-amber-100 text-amber-800'
+              }`}>
                 {params.parkingFeeMode === 'included' ? 'TEKLİFE DAHİL (Müteahhit Öder)' : 'TEKLİFE HARİÇ (İşveren Öder)'}
               </span>
             </div>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              İlgili belediyenin yasal otopark mevzuatına göre imal edilecek yapının zorunlu otopark adedi <strong>{results.parkingRequiredSpaces?.toLocaleString('tr-TR')} araç</strong> olarak hesaplanmıştır. 
-              Yapılan/sağlanan otopark sayısı <strong>{params.providedParkingSpaces || 0} adet</strong> olup, <strong>{results.parkingDeficientSpaces?.toLocaleString('tr-TR')} araçlık eksik otopark harcı</strong> ödemesi çıkmaktadır.
-              {results.parkingFeeIsKentselDiscount && " Kentsel dönüşüm (6306 sayılı kanun) kapsamında %75 yasal muafiyet/indirim uygulanmıştır."}
+            <p className={`text-xs leading-relaxed ${bodyText}`}>
+              İlgili belediyenin yasal otopark mevzuatına göre imal edilecek yapının zorunlu otopark adedi <strong className={headingText}>{results.parkingRequiredSpaces?.toLocaleString('tr-TR')} araç</strong> olarak hesaplanmıştır. 
+              Yapılan/sağlanan otopark sayısı <strong className={headingText}>{params.providedParkingSpaces || 0} adet</strong> olup, <strong className={headingText}>{results.parkingDeficientSpaces?.toLocaleString('tr-TR')} araçlık eksik otopark harcı</strong> ödemesi çıkmaktadır.
+              {results.parkingFeeIsKentselDiscount && ' Kentsel dönüşüm (6306 sayılı kanun) kapsamında %75 yasal muafiyet/indirim uygulanmıştır.'}
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2">
-              <div className="p-2.5 rounded-lg bg-white/80 border border-slate-200 space-y-0.5">
-                <span className="text-[9px] font-bold text-slate-500 uppercase">1 Araç Birim Bedeli</span>
-                <div className="text-xs font-black text-slate-800 font-mono">
+              <div className={`p-2.5 rounded-lg border space-y-0.5 ${
+                isDark ? 'bg-slate-900/80 border-slate-700' : 'bg-white/80 border-slate-200'
+              }`}>
+                <span className={`text-[9px] font-bold uppercase ${mutedText}`}>1 Araç Birim Bedeli</span>
+                <div className={`text-xs font-black font-mono tabular-nums ${headingText}`}>
                   {sym}{(results.parkingBirimBedeli !== undefined ? results.parkingBirimBedeli * rate : 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                 </div>
-                <span className="text-[8px] text-slate-400 block leading-none">Tek araç harcı</span>
+                <span className={`text-[8px] block leading-none ${mutedText}`}>Tek araç harcı</span>
               </div>
-              <div className="p-2.5 rounded-lg bg-blue-50/80 border border-blue-200 space-y-0.5">
-                <span className="text-[9px] font-bold text-blue-700 uppercase">Ödenecek Araç Sayısı</span>
-                <div className="text-xs font-black text-blue-950 font-mono">
+              <div className={`p-2.5 rounded-lg border space-y-0.5 ${
+                isDark ? 'bg-blue-950/50 border-blue-800/70' : 'bg-blue-50/80 border-blue-200'
+              }`}>
+                <span className={`text-[9px] font-bold uppercase ${isDark ? 'text-blue-300' : 'text-blue-700'}`}>Ödenecek Araç Sayısı</span>
+                <div className={`text-xs font-black font-mono tabular-nums ${isDark ? 'text-white' : 'text-blue-950'}`}>
                   {results.parkingDeficientSpaces?.toLocaleString('tr-TR')} Araç
                 </div>
-                <span className="text-[8px] text-blue-600 block leading-none">Eksik otopark</span>
+                <span className={`text-[8px] block leading-none ${isDark ? 'text-blue-300/80' : 'text-blue-600'}`}>Eksik otopark</span>
               </div>
-              <div className="p-2.5 rounded-lg bg-indigo-50/80 border border-indigo-200 space-y-0.5">
-                <span className="text-[9px] font-bold text-indigo-700 uppercase">Toplam Ödenecek Harç</span>
-                <div className="text-xs font-black text-indigo-950 font-mono">
+              <div className={`p-2.5 rounded-lg border space-y-0.5 ${
+                isDark ? 'bg-indigo-950/50 border-indigo-800/70' : 'bg-indigo-50/80 border-indigo-200'
+              }`}>
+                <span className={`text-[9px] font-bold uppercase ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>Toplam Ödenecek Harç</span>
+                <div className={`text-xs font-black font-mono tabular-nums ${isDark ? 'text-white' : 'text-indigo-950'}`}>
                   {sym}{(results.parkingFeeActual !== undefined ? results.parkingFeeActual * rate : 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                 </div>
-                <span className="text-[8px] text-indigo-600 block leading-none">{results.parkingDeficientSpaces} araç için</span>
+                <span className={`text-[8px] block leading-none ${isDark ? 'text-indigo-300/80' : 'text-indigo-600'}`}>{results.parkingDeficientSpaces} araç için</span>
               </div>
-              <div className="p-2.5 rounded-lg bg-purple-50/80 border border-purple-200 space-y-0.5">
-                <span className="text-[9px] font-bold text-purple-700 uppercase">Daire Başı Harç Payı</span>
-                <div className="text-xs font-black text-purple-950 font-mono">
+              <div className={`p-2.5 rounded-lg border space-y-0.5 ${
+                isDark ? 'bg-purple-950/50 border-purple-800/70' : 'bg-purple-50/80 border-purple-200'
+              }`}>
+                <span className={`text-[9px] font-bold uppercase ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>Daire Başı Harç Payı</span>
+                <div className={`text-xs font-black font-mono tabular-nums ${isDark ? 'text-white' : 'text-purple-950'}`}>
                   {sym}{(results.parkingFeePerFlat !== undefined ? results.parkingFeePerFlat * rate : 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                 </div>
-                <span className="text-[8px] text-purple-600 block leading-none">Daire başına düşen</span>
+                <span className={`text-[8px] block leading-none ${isDark ? 'text-purple-300/80' : 'text-purple-600'}`}>Daire başına düşen</span>
               </div>
             </div>
             {params.parkingFeeMode === 'excluded' && (
-              <p className="text-[10px] text-amber-700 font-medium mt-1 bg-amber-50 p-2 rounded-lg border border-amber-100">
-                ⚠️ Bu tutar teklif genel toplamına <strong>dahil edilmemiştir</strong>. İşveren (arsa sahipleri/ruhsat sahibi) ruhsat aşamasında bu bedeli ilgili belediye hesabına <strong>doğrudan kendisi ödeyecektir</strong>.
+              <p className={`text-[10px] font-medium mt-1 p-2 rounded-lg border ${
+                isDark
+                  ? 'text-amber-200 bg-amber-950/60 border-amber-800/60'
+                  : 'text-amber-700 bg-amber-50 border-amber-100'
+              }`}>
+                Bu tutar teklif genel toplamına <strong>dahil edilmemiştir</strong>. İşveren (arsa sahipleri/ruhsat sahibi) ruhsat aşamasında bu bedeli ilgili belediye hesabına <strong>doğrudan kendisi ödeyecektir</strong>.
               </p>
             )}
             {params.parkingFeeMode === 'included' && (
-              <p className="text-[10px] text-emerald-700 font-medium mt-1 bg-emerald-50 p-2 rounded-lg border border-emerald-100">
-                ✅ Bu tutar resmi idari harçlar kapsamında <strong>müteahhit teklif bütçesine dahil edilmiştir</strong>. Ruhsat aşamasında bu harç müteahhit tarafından ödenecektir.
+              <p className={`text-[10px] font-medium mt-1 p-2 rounded-lg border ${
+                isDark
+                  ? 'text-emerald-200 bg-emerald-950/60 border-emerald-800/60'
+                  : 'text-emerald-700 bg-emerald-50 border-emerald-100'
+              }`}>
+                Bu tutar resmi idari harçlar kapsamında <strong>müteahhit teklif bütçesine dahil edilmiştir</strong>. Ruhsat aşamasında bu harç müteahhit tarafından ödenecektir.
               </p>
             )}
           </div>
@@ -3116,13 +3471,25 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
 
       {/* Otopark Harcı Maliyet Beyanı (cost modunda metraj tablosu kapalıyken de görünür kalır) */}
       {isCostOnly && !showTakeoffInCostView && params.parkingFeeMode !== 'none' && (
-        <div className={`p-4 rounded-xl border ${params.parkingFeeMode === 'included' ? 'bg-emerald-50/50 border-emerald-200' : 'bg-amber-50/50 border-amber-200'} space-y-2`}>
+        <div className={`p-4 rounded-xl border space-y-2 ${
+          params.parkingFeeMode === 'included'
+            ? isDark
+              ? 'bg-emerald-950/35 border-emerald-800/70'
+              : 'bg-emerald-50/50 border-emerald-200'
+            : isDark
+            ? 'bg-amber-950/35 border-amber-800/70'
+            : 'bg-amber-50/50 border-amber-200'
+        }`}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <span className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${params.parkingFeeMode === 'included' ? 'text-emerald-800' : 'text-amber-800'}`}>
+            <span className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${
+              params.parkingFeeMode === 'included'
+                ? isDark ? 'text-emerald-300' : 'text-emerald-800'
+                : isDark ? 'text-amber-300' : 'text-amber-800'
+            }`}>
               <Car className="w-4 h-4" />
               Otopark Harcı Maliyet Özeti
             </span>
-            <span className="text-xs font-mono font-black text-indigo-950">
+            <span className={`text-xs font-mono tabular-nums font-black ${headingText}`}>
               {sym}{(results.parkingFeeActual !== undefined ? results.parkingFeeActual * rate : 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ({results.parkingDeficientSpaces?.toLocaleString('tr-TR') || 0} eksik araç)
             </span>
           </div>

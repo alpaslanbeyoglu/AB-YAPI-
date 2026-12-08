@@ -506,6 +506,18 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     porcelainCountertop: false,
   };
 
+  const extractLivePreviewDocument = (markup: string): string => {
+    const match = markup.match(/srcdoc="([^"]*)"/i);
+    expect(match, 'Canlı önizleme iframe srcDoc içermelidir').toBeTruthy();
+    return match![1]
+      .replace(/&quot;/g, '"')
+      .replace(/&#x27;/g, "'")
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&');
+  };
+
   it('Tekli Paket: 0 / 1 / 3 / 10 donanım seçim senaryoları payload, PDF/yazdırma HTML ve canlı önizleme DOM üzerinde birebir aynıdır', () => {
     const { params } = createTurnkeyFixture();
 
@@ -514,8 +526,10 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     const r0 = calculateProject(p0);
     const payload0 = buildCustomerOfferPayload(p0, r0, MOCK_COMPANY_PROFILE);
     const html0 = generateOfferHtmlFromPayload(payload0);
-    const preview0 = renderToStaticMarkup(
-      React.createElement(OfferTab, { params: p0, results: r0, initialView: 'preview' })
+    const preview0 = extractLivePreviewDocument(
+      renderToStaticMarkup(
+        React.createElement(OfferTab, { params: p0, results: r0, initialView: 'preview' })
+      )
     );
     expect(payload0.innovativeOptions).toHaveLength(0);
     expect(html0).not.toContain('Teklif Kapsamındaki Yapısal Kalite ve Yaşam Konforu Donanımları');
@@ -528,8 +542,10 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     const r1 = calculateProject(p1);
     const payload1 = buildCustomerOfferPayload(p1, r1, MOCK_COMPANY_PROFILE);
     const html1 = generateOfferHtmlFromPayload(payload1);
-    const preview1 = renderToStaticMarkup(
-      React.createElement(OfferTab, { params: p1, results: r1, initialView: 'preview' })
+    const preview1 = extractLivePreviewDocument(
+      renderToStaticMarkup(
+        React.createElement(OfferTab, { params: p1, results: r1, initialView: 'preview' })
+      )
     );
     expect(payload1.innovativeOptions.map((o) => o.id)).toEqual(['thermostaticShowerMixer']);
     expect(html1).toContain('Termostatik Duş Bataryası');
@@ -539,8 +555,8 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     expect(html1).not.toContain('Opsiyonel');
     expect(preview1).toContain('data-testid="single-offer-comfort-section"');
     expect(preview1).toContain('Termostatik Duş Bataryası');
-    expect(preview1).not.toContain('Yerden Isıtma Sistemi (Sulu)');
-    expect(preview1).not.toContain('Bina Girişi Merkezi Su Arıtma');
+    expect(preview1).not.toContain('Yerden Isıtma (Sulu)');
+    expect(preview1).not.toContain('Merkezi Su Arıtma');
     expect(preview1).not.toContain('Opsiyonel Upgrade');
 
     // 3) 3 / 10 seçili -> Yalnızca seçilen 3 donanım
@@ -554,8 +570,10 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     const r3 = calculateProject(p3);
     const payload3 = buildCustomerOfferPayload(p3, r3, MOCK_COMPANY_PROFILE);
     const html3 = generateOfferHtmlFromPayload(payload3);
-    const preview3 = renderToStaticMarkup(
-      React.createElement(OfferTab, { params: p3, results: r3, initialView: 'preview' })
+    const preview3 = extractLivePreviewDocument(
+      renderToStaticMarkup(
+        React.createElement(OfferTab, { params: p3, results: r3, initialView: 'preview' })
+      )
     );
     expect(payload3.innovativeOptions.map((o) => o.id)).toEqual([
       'underfloorHeating',
@@ -569,12 +587,12 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     expect(html3).not.toContain('Nem Sensörlü Banyo Fanı');
     expect(html3).not.toContain('Otomatik Transfer Panolu (ATS) Jeneratör');
     expect(html3).not.toContain('Opsiyonel');
-    expect(preview3).toContain('Yerden Isıtma Sistemi (Sulu)');
-    expect(preview3).toContain('Motorlu &amp; Biyometrik Akıllı Daire Kapısı Kilit Sistemi');
-    expect(preview3).toContain('12-15mm Lüks Porselen Mutfak Tezgahı ve Alınlığı');
-    expect(preview3).not.toContain('Bina Girişi Merkezi Su Arıtma');
-    expect(preview3).not.toContain('Nem Sensörlü Sessiz Banyo Fanı');
-    expect(preview3).not.toContain('Otomatik Transfer Panolu (ATS) Kabinli Jeneratör Sistemi');
+    expect(preview3).toContain('Yerden Isıtma (Sulu)');
+    expect(preview3).toContain('Motorlu &amp; Biyometrik Akıllı Kapı Kilidi');
+    expect(preview3).toContain('12-15mm Lüks Porselen Mutfak Tezgahı');
+    expect(preview3).not.toContain('Merkezi Su Arıtma');
+    expect(preview3).not.toContain('Nem Sensörlü Banyo Fanı');
+    expect(preview3).not.toContain('Otomatik Transfer Panolu (ATS) Jeneratör');
     expect(preview3).not.toContain('Opsiyonel Upgrade');
 
     // 4) 10 / 10 seçili -> 10 donanımın tamamı
@@ -596,15 +614,19 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     const r10 = calculateProject(p10);
     const payload10 = buildCustomerOfferPayload(p10, r10, MOCK_COMPANY_PROFILE);
     const html10 = generateOfferHtmlFromPayload(payload10);
-    const preview10 = renderToStaticMarkup(
-      React.createElement(OfferTab, { params: p10, results: r10, initialView: 'preview' })
+    const preview10 = extractLivePreviewDocument(
+      renderToStaticMarkup(
+        React.createElement(OfferTab, { params: p10, results: r10, initialView: 'preview' })
+      )
     );
     expect(payload10.innovativeOptions).toHaveLength(10);
     expect(payload10.innovativeOptions.every((o) => o.included && o.statusLabel === 'Teklife Dahil')).toBe(true);
     expect(html10).toContain('Yerden Isıtma (Sulu)');
     expect(html10).toContain('12-15mm Lüks Porselen Mutfak Tezgahı');
     expect(html10).not.toContain('Opsiyonel');
-    expect(preview10).toContain('Teklif Kapsamına Dahil Donanımlar (10)');
+    expect(preview10).toContain('data-testid="single-offer-comfort-section"');
+    expect(preview10).toContain('Yerden Isıtma (Sulu)');
+    expect(preview10).toContain('12-15mm Lüks Porselen Mutfak Tezgahı');
     expect(preview10).not.toContain('Opsiyonel Upgrade');
   });
 
@@ -622,8 +644,10 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     const dr0 = calculateProject(d0);
     const dp0 = buildCustomerOfferPayload(d0, dr0, MOCK_COMPANY_PROFILE);
     const dh0 = generateOfferHtmlFromPayload(dp0);
-    const dprev0 = renderToStaticMarkup(
-      React.createElement(OfferTab, { params: d0, results: dr0, initialView: 'preview' })
+    const dprev0 = extractLivePreviewDocument(
+      renderToStaticMarkup(
+        React.createElement(OfferTab, { params: d0, results: dr0, initialView: 'preview' })
+      )
     );
     expect(resolveSelectedDualFeatureIds(d0.plusOfferFeatures).size).toBe(0);
     expect(dp0.dualOffer?.features).toEqual([]);
@@ -647,8 +671,10 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     const dr1 = calculateProject(d1);
     const dp1 = buildCustomerOfferPayload(d1, dr1, MOCK_COMPANY_PROFILE);
     const dh1 = generateOfferHtmlFromPayload(dp1);
-    const dprev1 = renderToStaticMarkup(
-      React.createElement(OfferTab, { params: d1, results: dr1, initialView: 'preview' })
+    const dprev1 = extractLivePreviewDocument(
+      renderToStaticMarkup(
+        React.createElement(OfferTab, { params: d1, results: dr1, initialView: 'preview' })
+      )
     );
     expect(dp1.dualOffer?.features.map((f) => f.id)).toEqual(['heating']);
     expect(dh1).toContain('Isıtma Sistemi');
@@ -675,8 +701,10 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     const dr3 = calculateProject(d3);
     const dp3 = buildCustomerOfferPayload(d3, dr3, MOCK_COMPANY_PROFILE);
     const dh3 = generateOfferHtmlFromPayload(dp3);
-    const dprev3 = renderToStaticMarkup(
-      React.createElement(OfferTab, { params: d3, results: dr3, initialView: 'preview' })
+    const dprev3 = extractLivePreviewDocument(
+      renderToStaticMarkup(
+        React.createElement(OfferTab, { params: d3, results: dr3, initialView: 'preview' })
+      )
     );
     expect(dp3.dualOffer?.features.map((f) => f.id)).toEqual([
       'water',
@@ -716,8 +744,10 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     const dr11 = calculateProject(d11);
     const dp11 = buildCustomerOfferPayload(d11, dr11, MOCK_COMPANY_PROFILE);
     const dh11 = generateOfferHtmlFromPayload(dp11);
-    const dprev11 = renderToStaticMarkup(
-      React.createElement(OfferTab, { params: d11, results: dr11, initialView: 'preview' })
+    const dprev11 = extractLivePreviewDocument(
+      renderToStaticMarkup(
+        React.createElement(OfferTab, { params: d11, results: dr11, initialView: 'preview' })
+      )
     );
     expect(dp11.dualOffer?.features).toHaveLength(11);
     expect(dh11).toContain('Isıtma Sistemi');

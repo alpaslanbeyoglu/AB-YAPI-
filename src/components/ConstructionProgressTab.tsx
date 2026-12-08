@@ -87,7 +87,10 @@ import {
   appendOfferStatusHistory,
   buildInitializedOfferMeta,
 } from '../utils/customerOfferBoundary';
-import { exportElementToPdf, printHtmlContent } from '../utils/pdfExport';
+import { exportHtmlToPdf, printHtmlContent } from '../utils/pdfExport';
+import { cloneElementToStandaloneHtml } from '../utils/printDocumentSections';
+import { escapeHtml } from '../utils/cfoAndReportHelpers';
+import { PrintAndPdfButtons } from './PrintAndPdfButtons';
 import { Logo } from './Logo';
 import { ConfirmModal } from './ConfirmModal';
 
@@ -1867,9 +1870,162 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
     }
   };
 
-  // Export PDF
-  const handlePrintPdf = () => {
-    window.print();
+  // Canonical A4 HTML for Preview, Print, and PDF (identical across all 3 outputs)
+  const generateProgressReportHtml = () => {
+    const docTitle = 'Resmî Şantiye Durum Raporu';
+    if (printDocRef.current) {
+      return cloneElementToStandaloneHtml(printDocRef.current, docTitle);
+    }
+
+    const safeComp = escapeHtml(profile.companyName || 'AB YAPI');
+    const safeSlogan = escapeHtml(profile.slogan || 'Güvene Yükselen Yapılar');
+    const safeCompAddr = escapeHtml(profile.address || 'Kocamustafapaşa Mah. Fatih / İSTANBUL');
+    const safePhone = escapeHtml(profile.phone || '+90 (212) 585 10 20');
+    const safeProjAddr = escapeHtml(params.projectAddress || 'İstanbul Kentsel Dönüşüm Projesi');
+    const safeProposalNo = escapeHtml(proposalNumber);
+    const safeDate = escapeHtml(
+      new Date().toLocaleDateString('tr-TR', { day: '2-digit', month: 'long', year: 'numeric' })
+    );
+    const logoSrc = profile.logoBase64 ? escapeHtml(profile.logoBase64) : '';
+    const stampSrc = profile.stampBase64 || profile.stampUrl ? escapeHtml(profile.stampBase64 || profile.stampUrl || '') : '';
+
+    const stageRowsHtml = stages
+      .map((stage) => {
+        const statusText =
+          stage.status === 'completed'
+            ? 'Tamamlandı'
+            : stage.status === 'in_progress'
+            ? 'Devam Ediyor'
+            : 'Planlandı';
+        const statusStyle =
+          stage.status === 'completed'
+            ? 'background:#dcfce7;color:#166534;'
+            : stage.status === 'in_progress'
+            ? 'background:#fef3c7;color:#92400e;'
+            : 'background:#f1f5f9;color:#475569;';
+        return `<tr>
+          <td style="padding:7px;border-bottom:1px solid #e2e8f0;font-weight:600;color:#0f172a;">${escapeHtml(stage.name)}</td>
+          <td style="padding:7px;border-bottom:1px solid #e2e8f0;color:#475569;">${escapeHtml(stage.responsible)}</td>
+          <td style="padding:7px;border-bottom:1px solid #e2e8f0;text-align:center;font-family:monospace;font-weight:700;">%${stage.weightPercent}</td>
+          <td style="padding:7px;border-bottom:1px solid #e2e8f0;text-align:center;"><span style="padding:2px 6px;border-radius:4px;font-size:10px;font-weight:700;${statusStyle}">${statusText}</span></td>
+          <td style="padding:7px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:800;font-variant-numeric:tabular-nums;">%${stage.progressPercent}</td>
+        </tr>`;
+      })
+      .join('');
+
+    const latestLogHtml = logs[0]
+      ? `<section data-print-section="latest_log" data-print-label="Son Şantiye Günlüğü Özeti" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;margin-top:16px;">
+          <div style="font-size:10px;font-weight:800;text-transform:uppercase;color:#4338ca;margin-bottom:6px;">
+            Son Şantiye Raporu Özeti (${escapeHtml(logs[0].periodLabel)} • ${escapeHtml(logs[0].date)})
+          </div>
+          <p style="margin:0 0 6px;color:#334155;font-size:11.5px;">${escapeHtml(logs[0].completedWork)}</p>
+          <p style="margin:0;color:#64748b;font-size:11px;border-top:1px solid #e2e8f0;padding-top:6px;"><strong>Sıradaki Adım:</strong> ${escapeHtml(logs[0].plannedNextWork)}</p>
+        </section>`
+      : '';
+
+    return `<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <title>${safeComp} - ${docTitle}</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; font-size: 12px; line-height: 1.5; margin: 0; padding: 16px; background: #ffffff; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    th { text-align: left; font-size: 10px; text-transform: uppercase; color: #64748b; border-bottom: 2px solid #cbd5e1; padding: 7px; }
+  </style>
+</head>
+<body>
+  <section data-print-section="header" data-print-label="Firma Anteti ve Rapor Künyesi" data-print-required="true" style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:14px;margin-bottom:18px;">
+    <div>
+      ${logoSrc ? `<img src="${logoSrc}" alt="${safeComp}" style="max-height:46px;max-width:140px;object-fit:contain;margin-bottom:4px;" />` : `<div style="font-size:16px;font-weight:900;color:#0f172a;">${safeComp}</div>`}
+      <div style="font-size:10px;font-weight:700;letter-spacing:1px;color:#4f46e5;text-transform:uppercase;">${safeSlogan}</div>
+      <div style="font-size:10px;color:#64748b;margin-top:2px;">${safeCompAddr} • ${safePhone}</div>
+    </div>
+    <div style="text-align:right;">
+      <div style="display:inline-block;background:#0f172a;color:#ffffff;font-size:10px;font-weight:800;padding:4px 10px;border-radius:6px;text-transform:uppercase;">Resmî Şantiye Durum Raporu</div>
+      <div style="font-size:11px;font-weight:700;margin-top:6px;">Rapor Tarihi: ${safeDate}</div>
+      <div style="font-size:10px;color:#64748b;font-family:monospace;">Ref: RAPOR-${new Date().getFullYear()}-${params.flatCount || 10}</div>
+    </div>
+  </section>
+
+  <section data-print-section="project_summary" data-print-label="Proje Özeti ve Fiziki İlerleme" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:18px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <div>
+        <div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Proje Adresi &amp; İmar</div>
+        <div style="font-size:15px;font-weight:800;color:#0f172a;">${safeProjAddr}</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Toplam Fiziki Gerçekleşme</div>
+        <div style="font-size:22px;font-weight:900;color:#4f46e5;font-variant-numeric:tabular-nums;">%${overallProgress}</div>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;border-top:1px solid #e2e8f0;padding-top:10px;font-size:11px;">
+      <div><span style="color:#64748b;font-size:10px;display:block;">Kat Adedi</span><strong>${params.floorCount} Kat</strong></div>
+      <div><span style="color:#64748b;font-size:10px;display:block;">Bağımsız Bölüm</span><strong>${params.flatCount} Daire</strong></div>
+      <div><span style="color:#64748b;font-size:10px;display:block;">Sözleşme Tarihi</span><strong>${escapeHtml(contractDate)}</strong></div>
+      <div><span style="color:#64748b;font-size:10px;display:block;">Hedef Teslim</span><strong>${escapeHtml(plannedCompletionDate)}</strong></div>
+    </div>
+    <div style="border-top:1px solid #e2e8f0;margin-top:10px;padding-top:8px;font-size:11px;">
+      <span style="color:#64748b;font-size:10px;font-weight:700;text-transform:uppercase;">Teklif Numarası:</span>
+      <strong style="font-family:monospace;color:#4338ca;margin-left:4px;">${safeProposalNo}</strong>
+      ${params.customContractNotes?.trim() ? `<div style="margin-top:4px;color:#334155;"><strong>Sözleşme Özel Notları:</strong> ${escapeHtml(params.customContractNotes.trim())}</div>` : ''}
+    </div>
+  </section>
+
+  <section data-print-section="stages_table" data-print-label="İnşaat Aşamaları ve Gerçekleşme Tablosu">
+    <h3 style="font-size:11.5px;font-weight:800;text-transform:uppercase;border-bottom:1px solid #cbd5e1;padding-bottom:4px;margin:0 0 8px;">İnşaat Aşamaları ve Gerçekleşme Oranları</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>No &amp; İmalat Aşaması</th>
+          <th>Sorumlu</th>
+          <th style="text-align:center;">Ağırlık</th>
+          <th style="text-align:center;">Durum</th>
+          <th style="text-align:right;">Tamamlanma</th>
+        </tr>
+      </thead>
+      <tbody>${stageRowsHtml}</tbody>
+    </table>
+  </section>
+
+  ${latestLogHtml}
+
+  <section data-print-section="signatures" data-print-label="Yetkili Onay ve İmza Bloğu" style="margin-top:24px;padding-top:16px;border-top:2px solid #cbd5e1;display:grid;grid-template-columns:1fr 1fr;gap:24px;font-size:11px;">
+    <div>
+      <div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Yapı Denetim &amp; İSG Sorumlusu</div>
+      <div style="font-weight:700;margin-top:2px;">Teknik Kontrolör</div>
+      <div style="font-size:10px;color:#64748b;">İnşaat Ruhsatı &amp; Şantiye Denetimi</div>
+      <div style="height:40px;border-bottom:1px dashed #cbd5e1;margin:8px 0 4px;"></div>
+      <div style="font-size:9.5px;color:#64748b;">İmza / Tarih</div>
+    </div>
+    <div style="text-align:right;">
+      <div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Yüklenici Firma Yetkilisi</div>
+      <div style="font-weight:700;margin-top:2px;">${escapeHtml(profile.authorizedPerson || 'Müh. Alpaslan Beyoğlu')}</div>
+      <div style="font-size:10px;color:#64748b;">${escapeHtml(profile.authorizedTitle || 'Genel Müdür / İnşaat Mühendisi')}</div>
+      <div style="height:40px;border-bottom:1px dashed #cbd5e1;margin:8px 0 4px;display:flex;justify-content:flex-end;align-items:center;">
+        ${stampSrc ? `<img src="${stampSrc}" alt="Firma kaşesi" style="height:34px;object-fit:contain;" />` : ''}
+      </div>
+      <div style="font-size:9.5px;color:#64748b;">Kaşe / Islak İmza</div>
+    </div>
+  </section>
+</body>
+</html>`;
+  };
+
+  const handlePrintProgressReport = (filteredHtml?: string) => {
+    const html = filteredHtml ?? generateProgressReportHtml();
+    const safeComp = (profile.companyName || 'AB_YAPI').replace(/[^a-zA-Z0-9çÇğĞıİöÖşŞüÜ]/g, '_');
+    printHtmlContent(html, `${safeComp}_Santiye_Durum_Raporu_${params.projectAddress || 'Proje'}`);
+  };
+
+  const handleExportProgressPdf = async (filteredHtml?: string) => {
+    const html = filteredHtml ?? generateProgressReportHtml();
+    const safeComp = (profile.companyName || 'AB_YAPI').replace(/[^a-zA-Z0-9çÇğĞıİöÖşŞüÜ]/g, '_');
+    const safeAddr = (params.projectAddress || 'Proje').replace(/[^a-zA-Z0-9çÇğĞıİöÖşŞüÜ]/g, '_').slice(0, 25);
+    const fileName = `${safeComp}_Santiye_Durum_Raporu_${safeAddr}_${new Date().toISOString().slice(0, 10)}.pdf`;
+    await exportHtmlToPdf(html, fileName);
   };
 
   return (
@@ -1994,14 +2150,13 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
             <span>Müşterilere Mesaj Gönder</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handlePrintPdf}
-            className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-600/20 transition-all cursor-pointer"
-          >
-            <Printer className="w-4 h-4" />
-            <span>PDF Çıktısı Al</span>
-          </button>
+          <PrintAndPdfButtons
+            onExportPdf={handleExportProgressPdf}
+            onPrint={handlePrintProgressReport}
+            getHtmlContent={generateProgressReportHtml}
+            documentTitle="Resmî Şantiye Durum Raporu"
+            theme={theme}
+          />
         </div>
       </div>
 
@@ -3946,14 +4101,13 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handlePrintPdf}
-              className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Yazdır / PDF Olarak Kaydet</span>
-            </button>
+            <PrintAndPdfButtons
+              onExportPdf={handleExportProgressPdf}
+              onPrint={handlePrintProgressReport}
+              getHtmlContent={generateProgressReportHtml}
+              documentTitle="Resmî Şantiye Durum Raporu"
+              theme={theme}
+            />
           </div>
 
           {/* Printable Container */}
@@ -3962,7 +4116,12 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
             className="bg-white border border-slate-200 rounded-3xl p-8 sm:p-12 shadow-sm space-y-8 max-w-4xl mx-auto print:p-0 print:border-none print:shadow-none print:m-0 print:max-w-none text-slate-900"
           >
             {/* Header / Logo */}
-            <div className="flex items-start justify-between border-b-2 border-slate-900 pb-6">
+            <div
+              data-print-section="header"
+              data-print-label="Firma Anteti ve Rapor Künyesi"
+              data-print-required="true"
+              className="flex items-start justify-between border-b-2 border-slate-900 pb-6"
+            >
               <div className="space-y-1">
                 <Logo />
                 <p className="text-xs font-mono font-bold tracking-widest text-indigo-600 uppercase mt-1">
@@ -3987,7 +4146,11 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
             </div>
 
             {/* Project Summary Banner */}
-            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-3">
+            <div
+              data-print-section="project_summary"
+              data-print-label="Proje Özeti ve Fiziki İlerleme"
+              className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-3"
+            >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Proje Adresi & İmar</span>
@@ -4037,7 +4200,11 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
             </div>
 
             {/* Stages Table */}
-            <div className="space-y-3">
+            <div
+              data-print-section="stages_table"
+              data-print-label="İnşaat Aşamaları ve Gerçekleşme Tablosu"
+              className="space-y-3"
+            >
               <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 border-b pb-1">
                 İnşaat Aşamaları ve Gerçekleşme Oranları
               </h4>
@@ -4086,7 +4253,11 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
 
             {/* Latest Update & Notes */}
             {logs[0] && (
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2 text-xs">
+              <div
+                data-print-section="latest_log"
+                data-print-label="Son Şantiye Günlüğü Özeti"
+                className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2 text-xs"
+              >
                 <span className="text-[10px] font-black uppercase text-indigo-700 block">
                   Son Şantiye Raporu Özeti ({logs[0].periodLabel} &bull; {logs[0].date})
                 </span>
@@ -4100,7 +4271,11 @@ export const ConstructionProgressTab: React.FC<ConstructionProgressTabProps> = (
             )}
 
             {/* Signatures & Certification */}
-            <div className="pt-8 border-t-2 border-slate-300 grid grid-cols-2 gap-8 text-xs">
+            <div
+              data-print-section="signatures"
+              data-print-label="Yetkili Onay ve İmza Bloğu"
+              className="pt-8 border-t-2 border-slate-300 grid grid-cols-2 gap-8 text-xs"
+            >
               <div className="space-y-1">
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">Yapı Denetim & İSG Sorumlusu</span>
                 <p className="font-bold text-slate-900">Teknik Kontrolör</p>

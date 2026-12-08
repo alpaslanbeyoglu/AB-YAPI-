@@ -1,19 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
-  Printer,
   FileText,
   X,
   CheckCircle2,
-  Building2,
-  UserCheck,
-  Calendar,
-  ShieldCheck,
-  Scale,
-  Download,
   Share2,
 } from 'lucide-react';
-import { ProjectParams, CalculationResult, FlatItem, FlatCalcResult } from '../types';
+import { ProjectParams, CalculationResult } from '../types';
 import { formatIndependentUnitTitle } from '../utils/workflowConsistencyUtils';
+import { exportHtmlToPdf, printHtmlContent } from '../utils/pdfExport';
+import { cloneElementToStandaloneHtml } from '../utils/printDocumentSections';
+import { PrintAndPdfButtons } from './PrintAndPdfButtons';
 
 interface OfficialOwnerReportModalProps {
   isOpen: boolean;
@@ -33,6 +29,7 @@ export const OfficialOwnerReportModal: React.FC<OfficialOwnerReportModalProps> =
   const [reportType, setReportType] = useState<'individual' | 'collective'>('individual');
   const [selectedFlatId, setSelectedFlatId] = useState<number>(initialFlatId || (params.flats[0]?.id || 1));
   const [copied, setCopied] = useState<boolean>(false);
+  const reportDocRef = useRef<HTMLDivElement>(null);
 
   if (!isOpen) return null;
 
@@ -46,8 +43,32 @@ export const OfficialOwnerReportModal: React.FC<OfficialOwnerReportModalProps> =
   const totalStateSupport = ownerFlats.reduce((sum, f) => sum + (f.usedGrant || 0) + (f.usedCredit || 0), 0);
   const totalRemainingDebt = ownerFlats.reduce((sum, f) => sum + (f.netRemainingDebt || 0), 0);
 
-  const handlePrint = () => {
-    window.print();
+  const activeDocumentTitle =
+    reportType === 'individual'
+      ? `Kat Maliki Taahhütnamesi — ${selectedFlat ? formatIndependentUnitTitle(selectedFlat) : 'Bölüm'}`
+      : 'Genel Kurul Hakediş ve Pay Dağılım Cetveli';
+
+  const generateOwnerReportHtml = () => {
+    const source = reportDocRef.current;
+    if (!source) return '';
+    return cloneElementToStandaloneHtml(source, activeDocumentTitle);
+  };
+
+  const handlePrint = (filteredHtml?: string) => {
+    const html = filteredHtml ?? generateOwnerReportHtml();
+    if (!html) return;
+    printHtmlContent(html, activeDocumentTitle);
+  };
+
+  const handleExportPdf = async (filteredHtml?: string) => {
+    const html = filteredHtml ?? generateOwnerReportHtml();
+    if (!html) return;
+    const safeName = (params.projectName || params.projectAddress || 'Proje')
+      .replace(/[^a-zA-Z0-9çÇğĞıİöÖşŞüÜ]/g, '_')
+      .slice(0, 25);
+    const suffix = reportType === 'individual' ? `Malik_Bolum_${selectedFlat?.id || 1}` : 'Genel_Kurul_Cetveli';
+    const fileName = `${safeName}_${suffix}_${new Date().toISOString().slice(0, 10)}.pdf`;
+    await exportHtmlToPdf(html, fileName);
   };
 
   const handleCopySummary = () => {
@@ -136,15 +157,14 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
               {copied ? <CheckCircle2 className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4" />}
             </button>
 
-            {/* Yazdır / PDF */}
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-md transition-all active:scale-95 cursor-pointer"
-            >
-              <Printer className="w-4 h-4" />
-              <span>A4 Yazdır / PDF</span>
-            </button>
+            {/* Önizle / Yazdır / PDF (Bölüm Seçimli) */}
+            <PrintAndPdfButtons
+              onExportPdf={handleExportPdf}
+              onPrint={handlePrint}
+              getHtmlContent={generateOwnerReportHtml}
+              documentTitle={activeDocumentTitle}
+              theme="dark"
+            />
 
             {/* Kapat */}
             <button
@@ -163,9 +183,17 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
             /* ========================================================= */
             /* 1. BİREYSEL KAT MALİKİ BİLGİLENDİRME VE ÖDEME TAAHHÜTNAMESİ */
             /* ========================================================= */
-            <div className="w-full max-w-[210mm] bg-white border border-slate-300 print:border-none shadow-md print:shadow-none p-8 sm:p-12 text-slate-900 font-sans space-y-6">
+            <div
+              ref={reportDocRef}
+              className="w-full max-w-[210mm] bg-white border border-slate-300 print:border-none shadow-md print:shadow-none p-8 sm:p-12 text-slate-900 font-sans space-y-6"
+            >
               {/* Resmi Antet */}
-              <div className="border-b-2 border-slate-900 pb-4 flex items-center justify-between">
+              <div
+                data-print-section="header"
+                data-print-label="Resmi Antet ve Belge Referansı"
+                data-print-required="true"
+                className="border-b-2 border-slate-900 pb-4 flex items-center justify-between"
+              >
                 <div>
                   <div className="text-[10px] font-bold text-slate-500 tracking-widest uppercase">
                     T.C. KENTSEL DÖNÜŞÜM & İNŞAAT PROJE YÖNETİMİ
@@ -186,7 +214,11 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
               </div>
 
               {/* 1. Taraf ve Bağımsız Bölüm Bilgileri */}
-              <div className="space-y-2">
+              <div
+                data-print-section="owner_identity"
+                data-print-label="1. Kat Maliki ve Bağımsız Bölüm Bilgileri"
+                className="space-y-2"
+              >
                 <div className="text-xs font-bold uppercase tracking-wider text-slate-700 bg-slate-100 px-3 py-1.5 rounded">
                   1. KAT MALİKİ VE BAĞIMSIZ BÖLÜM KİMLİK BİLGİLERİ
                 </div>
@@ -240,7 +272,11 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
                 );
                 if (!ownerSummary || ownerSummary.assignedFlatIds.length <= 1) return null;
                 return (
-                  <div className="space-y-1.5 border border-indigo-200 bg-indigo-50/40 rounded-lg p-3 text-xs">
+                  <div
+                    data-print-section="consolidated_6306"
+                    data-print-label="1.A Çoklu Bölüm ve 6306 Tek Hibe Özeti"
+                    className="space-y-1.5 border border-indigo-200 bg-indigo-50/40 rounded-lg p-3 text-xs"
+                  >
                     <div className="flex items-center justify-between font-bold text-indigo-950">
                       <span>
                         1.A MALİKİN TÜM BAĞIMSIZ BÖLÜMLERİ ({ownerSummary.assignedFlatIds.length} BÖLÜM) & 6306 TEK HİBE ÖZETİ
@@ -281,7 +317,11 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
 
               {/* Bağımsız Bölüm Metraj ve İmalat Dağılım Detayları */}
               {selectedCalc && (
-                <div className="space-y-2">
+                <div
+                  data-print-section="unit_area_breakdown"
+                  data-print-label="1.1 Bağımsız Bölüm Metraj ve Alan Dağılımı"
+                  className="space-y-2"
+                >
                   <div className="text-xs font-bold uppercase tracking-wider text-slate-700 bg-slate-100 px-3 py-1.5 rounded">
                     1.1 BAĞIMSIZ BÖLÜM METRAJ VE İMALAT DAĞILIM DETAYLARI
                   </div>
@@ -326,7 +366,11 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
               )}
 
               {/* 2. Finansal Maliyet ve Mahsup Tablosu */}
-              <div className="space-y-2">
+              <div
+                data-print-section="financial_table"
+                data-print-label="2. İnşaat Maliyeti, Hibe ve Net Borç Tablosu"
+                className="space-y-2"
+              >
                 <div className="text-xs font-bold uppercase tracking-wider text-slate-700 bg-slate-100 px-3 py-1.5 rounded">
                   2. İNŞAAT MALİYETİ, HİBE VE NET BORÇ DAĞILIMI
                 </div>
@@ -382,7 +426,11 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
               </div>
 
               {/* 3. Ödeme Takvimi ve Aşamalar */}
-              <div className="space-y-2">
+              <div
+                data-print-section="payment_schedule"
+                data-print-label="3. Resmi Ödeme Planı ve Vade Takvimi"
+                className="space-y-2"
+              >
                 <div className="text-xs font-bold uppercase tracking-wider text-slate-700 bg-slate-100 px-3 py-1.5 rounded">
                   3. RESMİ ÖDEME PLANI VE VADE TAKVİMİ
                 </div>
@@ -479,7 +527,11 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
               </div>
 
               {/* 4. Yasal Taahhüt Şartları */}
-              <div className="space-y-1.5 text-[10px] text-slate-600 leading-relaxed border-t border-slate-200 pt-3">
+              <div
+                data-print-section="legal_terms"
+                data-print-label="4. Yasal Taahhüt Şartları"
+                className="space-y-1.5 text-[10px] text-slate-600 leading-relaxed border-t border-slate-200 pt-3"
+              >
                 <p>
                   <strong>1. Ödeme Sorumluluğu:</strong> Kat maliki, yukarıda dökümü yapılan net borç tutarını belirlenen takvim ve hakediş vadelerinde yüklenici ortak inşaat hesabına eksiksiz yatırmayı taahhüt eder.
                 </p>
@@ -492,7 +544,11 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
               </div>
 
               {/* 5. İmza Alanı */}
-              <div className="grid grid-cols-3 gap-6 pt-6 border-t-2 border-slate-800 text-center text-xs">
+              <div
+                data-print-section="signatures"
+                data-print-label="5. Taraf İmzaları ve Onay Bloğu"
+                className="grid grid-cols-3 gap-6 pt-6 border-t-2 border-slate-800 text-center text-xs"
+              >
                 <div className="space-y-12">
                   <div className="font-bold text-slate-800">KAT MALİKİ / HAK SAHİBİ</div>
                   <div className="text-[11px] text-slate-500 border-t border-slate-300 pt-1">
@@ -517,9 +573,17 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
             /* ========================================================= */
             /* 2. TOPLU GENEL KURUL HAKEDİŞ VE PAY DAĞILIM CETVELİ (A4) */
             /* ========================================================= */
-            <div className="w-full max-w-[210mm] bg-white border border-slate-300 print:border-none shadow-md print:shadow-none p-8 sm:p-10 text-slate-900 font-sans space-y-6">
+            <div
+              ref={reportDocRef}
+              className="w-full max-w-[210mm] bg-white border border-slate-300 print:border-none shadow-md print:shadow-none p-8 sm:p-10 text-slate-900 font-sans space-y-6"
+            >
               {/* Üst Bilgi */}
-              <div className="border-b-2 border-slate-900 pb-3 flex items-center justify-between">
+              <div
+                data-print-section="header"
+                data-print-label="Genel Kurul Başlığı ve Proje Künyesi"
+                data-print-required="true"
+                className="border-b-2 border-slate-900 pb-3 flex items-center justify-between"
+              >
                 <div>
                   <div className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">
                     KAT MALİKLERİ KURULU RESMİ DAĞITIM LİSTESİ
@@ -538,7 +602,11 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
               </div>
 
               {/* Genel Özet Kutuları */}
-              <div className="grid grid-cols-4 gap-2 text-center text-xs">
+              <div
+                data-print-section="collective_summary"
+                data-print-label="Genel Finansal Özet Kartları"
+                className="grid grid-cols-4 gap-2 text-center text-xs"
+              >
                 <div className="p-2 bg-slate-100 rounded border border-slate-200">
                   <span className="text-[10px] text-slate-500 uppercase block font-bold">Toplam Malik Payı</span>
                   <strong className="font-mono text-slate-900">{totalOwnerDebt.toLocaleString('tr-TR')} TL</strong>
@@ -558,7 +626,11 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
               </div>
 
               {/* Tam Tablo */}
-              <div className="overflow-x-auto">
+              <div
+                data-print-section="collective_table"
+                data-print-label="Bağımsız Bölüm Hakediş ve Pay Tablosu"
+                className="overflow-x-auto"
+              >
                 <table className="w-full text-[11px] border-collapse border border-slate-300">
                   <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[10px]">
                     <tr>
@@ -625,7 +697,11 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
               </div>
 
               {/* Alt İmza */}
-              <div className="pt-8 border-t border-slate-300 flex justify-between text-xs">
+              <div
+                data-print-section="signatures"
+                data-print-label="Divan ve Yüklenici Onay İmzaları"
+                className="pt-8 border-t border-slate-300 flex justify-between text-xs"
+              >
                 <div>
                   <span className="font-bold block">Divan Başkanı / Temsilci</span>
                   <span className="text-[11px] text-slate-400">İmza</span>

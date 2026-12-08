@@ -5,7 +5,6 @@ import {
   Plus,
   MapPin,
   Trash2,
-  Printer,
   CheckCircle2,
   X,
   RotateCcw,
@@ -18,6 +17,9 @@ import { AppTheme } from '../types';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
 import { Logo } from './Logo';
 import { ConfirmModal } from './ConfirmModal';
+import { PrintAndPdfButtons } from './PrintAndPdfButtons';
+import { exportHtmlToPdf, printHtmlContent } from '../utils/pdfExport';
+import { escapeHtml } from '../utils/cfoAndReportHelpers';
 import {
   ProjectItem,
   loadCompletedProjects,
@@ -188,6 +190,92 @@ export const CompletedProjectsTab: React.FC<CompletedProjectsTabProps> = ({
   const brandName = profile.companyName?.trim() || 'AB YAPI';
   const legalHeading = profile.legalName?.trim() || brandName;
 
+  const generateReferencesHtml = () => {
+    const safeLegal = escapeHtml(legalHeading);
+    const safeBrand = escapeHtml(brandName);
+    const safeSlogan = escapeHtml(profile.slogan || '');
+    const safeHeading = escapeHtml(printHeadingLabel);
+    const logoSrc = profile.logoBase64 ? escapeHtml(profile.logoBase64) : '';
+    const completedRefs = filteredProjects.filter((p) => !p.isOffice && (p.status || 'completed') === 'completed');
+    const ongoingRefs = filteredProjects.filter((p) => !p.isOffice && p.status === 'ongoing');
+    const officeRefs = filteredProjects.filter((p) => Boolean(p.isOffice));
+
+    const cardsHtml = filteredProjects
+      .map((p) => {
+        const badge = p.isOffice
+          ? 'Merkez Ofis'
+          : p.status === 'ongoing'
+          ? 'Yapılmakta Olan'
+          : 'Tamamlandı';
+        const badgeStyle = p.isOffice
+          ? 'background:#e0e7ff;color:#3730a3;'
+          : p.status === 'ongoing'
+          ? 'background:#fef3c7;color:#92400e;'
+          : 'background:#dcfce7;color:#166534;';
+        return `<div class="card">
+          <div class="card-top">
+            <span class="badge" style="${badgeStyle}">${badge}</span>
+            <span class="district">${escapeHtml(p.district || '')}</span>
+          </div>
+          <div class="card-title">${escapeHtml(p.title)}</div>
+          <div class="card-addr">${escapeHtml(p.address)}</div>
+        </div>`;
+      })
+      .join('');
+
+    return `<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <title>${safeBrand} - Referans Projeler Kataloğu</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; font-size: 12px; line-height: 1.5; margin: 0; padding: 14px; background: #ffffff; }
+    .header { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 14px; margin-bottom: 16px; }
+    .header h1 { font-size: 18px; margin: 4px 0 2px; }
+    .slogan { font-size: 10px; font-weight: 700; letter-spacing: 1px; color: #4338ca; text-transform: uppercase; }
+    .subtitle { font-size: 11px; color: #475569; margin-top: 4px; }
+    .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+    .stat { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; background: #f8fafc; text-align: center; }
+    .stat-label { font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700; }
+    .stat-val { font-size: 16px; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .card { border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; background: #ffffff; page-break-inside: avoid; }
+    .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 10px; }
+    .badge { padding: 2px 6px; border-radius: 4px; font-weight: 700; }
+    .district { color: #64748b; }
+    .card-title { font-size: 12px; font-weight: 700; color: #0f172a; margin-bottom: 4px; }
+    .card-addr { font-size: 10.5px; color: #475569; border-top: 1px solid #e2e8f0; padding-top: 4px; }
+    .footer { margin-top: 18px; padding-top: 10px; border-top: 1px solid #cbd5e1; font-size: 10px; color: #64748b; display: flex; justify-content: space-between; }
+  </style>
+</head>
+<body>
+  <section data-print-section="header" data-print-label="Firma Anteti ve Katalog Başlığı" data-print-required="true" class="header">
+    ${logoSrc ? `<img src="${logoSrc}" alt="${safeBrand}" style="max-height:48px;max-width:150px;object-fit:contain;margin-bottom:6px;" />` : ''}
+    <h1>${safeLegal}</h1>
+    ${safeSlogan ? `<div class="slogan">${safeSlogan}</div>` : ''}
+    <div class="subtitle">${safeHeading} · ${escapeHtml(new Date().toLocaleDateString('tr-TR'))}</div>
+  </section>
+
+  <section data-print-section="summary_counts" data-print-label="Referans Portföy Özeti" class="summary">
+    <div class="stat"><div class="stat-label">Tamamlanan Referans</div><div class="stat-val">${completedRefs.length}</div></div>
+    <div class="stat"><div class="stat-label">Yapılmakta Olan</div><div class="stat-val">${ongoingRefs.length}</div></div>
+    <div class="stat"><div class="stat-label">Toplam Kayıt</div><div class="stat-val">${filteredProjects.length}${officeRefs.length > 0 ? ` (${officeRefs.length} Ofis)` : ''}</div></div>
+  </section>
+
+  <section data-print-section="projects_grid" data-print-label="Referans Projeler Listesi">
+    <div class="grid">${cardsHtml}</div>
+  </section>
+
+  <section data-print-section="contact_footer" data-print-label="Kurumsal İletişim Bilgileri" class="footer">
+    <span>${safeLegal}${profile.address ? ` · ${escapeHtml(profile.address)}` : ''}</span>
+    <span>${[profile.phone, profile.website].filter(Boolean).map((v) => escapeHtml(v || '')).join(' · ')}</span>
+  </section>
+</body>
+</html>`;
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 pb-16">
       {/* HEADER SECTION FOR PRINTING AND CONTROL */}
@@ -249,14 +337,20 @@ export const CompletedProjectsTab: React.FC<CompletedProjectsTabProps> = ({
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className={`min-h-10 inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer ${focusRing}`}
-          >
-            <Printer className="w-4 h-4" aria-hidden="true" />
-            <span>Yazdır / PDF Al</span>
-          </button>
+          <PrintAndPdfButtons
+            onExportPdf={async (filteredHtml) => {
+              const html = filteredHtml ?? generateReferencesHtml();
+              const safeName = (profile.companyName || 'AB_YAPI').replace(/[^a-zA-Z0-9çÇğĞıİöÖşŞüÜ]/g, '_');
+              await exportHtmlToPdf(html, `${safeName}_Referans_Projeler_${new Date().toISOString().slice(0, 10)}.pdf`);
+            }}
+            onPrint={(filteredHtml) => {
+              const html = filteredHtml ?? generateReferencesHtml();
+              printHtmlContent(html, `${profile.companyName || 'AB_YAPI'}_Referans_Projeler`);
+            }}
+            getHtmlContent={generateReferencesHtml}
+            documentTitle="Referans Projeler Kataloğu"
+            theme={theme}
+          />
         </div>
       </div>
 

@@ -1249,9 +1249,9 @@ export function calculateProject(params: ProjectParams): CalculationResult {
   const costFormworkLab = totalArea * safePriceFormworkLab;
   const costExcavationLab = excavationM3 * safePriceExcavation * 0.6; // Ekskavatör operatör & kamyon şoför işçiliği
 
-  // Zemin iyileştirme maliyetinin %50'si malzeme %50'si işçilik olarak dağıtılır
+  // Zemin iyileştirme maliyetinin %50'si malzeme %50'si işçilik olarak dağıtılır (costMultiplier zaten totalSoilExtraCost'a uygulanmıştır)
   const kabaMaterialCost =
-    Math.round((costConcreteMat + costSteelMat + costBrickMat + costExcavationMat + totalSoilExtraCost * 0.5) * kabaTypeMult * costMultiplier * 100) / 100;
+    Math.round(((costConcreteMat + costSteelMat + costBrickMat + costExcavationMat) * kabaTypeMult * costMultiplier + totalSoilExtraCost * 0.5) * 100) / 100;
   
   let kabaLaborCost = 0;
   if (params.useTotalLaborPrice) {
