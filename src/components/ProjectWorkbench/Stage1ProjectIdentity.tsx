@@ -853,6 +853,28 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
                 </select>
               </div>
 
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="stage1IncludeProfitOwnerSelect"
+                  className={`text-xs font-semibold ${textBody}`}
+                >
+                  Malik Maliyet Hesabı Esası:
+                </label>
+                <select
+                  id="stage1IncludeProfitOwnerSelect"
+                  value={params.includeProfitOwner || 'yes'}
+                  onChange={(e) =>
+                    onChangeParams({
+                      includeProfitOwner: e.target.value as ProjectParams['includeProfitOwner'],
+                    })
+                  }
+                  className={selectClass}
+                >
+                  <option value="yes">Genel Proje Bedeli Üzerinden</option>
+                  <option value="no">Yalnızca Net İnşaat Maliyeti Üzerinden</option>
+                </select>
+              </div>
+
               {activeProjectType === 'kat_karsiligi' && (
                 <div className="flex items-center gap-2">
                   <label
@@ -898,6 +920,30 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
                     }
                     className={smallNumInputClass}
                   />
+                </div>
+              )}
+
+              {(activeProjectType === 'kentsel_imar' || !!params.hasZoningIncrease) && (
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="stage1ZoningExtraFlatsSelect"
+                    className={`text-xs font-semibold ${textBody}`}
+                  >
+                    Ekstra Bölüm Kullanımı:
+                  </label>
+                  <select
+                    id="stage1ZoningExtraFlatsSelect"
+                    value={params.zoningExtraFlatsAction || 'sellForOwners'}
+                    onChange={(e) =>
+                      onChangeParams({
+                        zoningExtraFlatsAction: e.target.value as ProjectParams['zoningExtraFlatsAction'],
+                      })
+                    }
+                    className={selectClass}
+                  >
+                    <option value="sellForOwners">Satılıp Malik Borcundan Düşülsün</option>
+                    <option value="contractor">Müteahhit Payına Aktarılsın</option>
+                  </select>
                 </div>
               )}
 

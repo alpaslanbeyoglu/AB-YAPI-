@@ -54,6 +54,7 @@ interface PreOfferModularWorkbenchProps {
   onExportPdf: () => void;
   onPrint: () => void;
   onOpenUnitConfig: () => void;
+  onNavigateToStage1Pricing?: () => void;
 }
 
 export const PreOfferModularWorkbench: React.FC<PreOfferModularWorkbenchProps> = ({
@@ -69,6 +70,7 @@ export const PreOfferModularWorkbench: React.FC<PreOfferModularWorkbenchProps> =
   onExportPdf,
   onPrint,
   onOpenUnitConfig,
+  onNavigateToStage1Pricing,
 }) => {
   // Module collapse state for 8 workbench modules
   const [openModules, setOpenModules] = useState<{ [key: string]: boolean }>({
@@ -550,63 +552,52 @@ export const PreOfferModularWorkbench: React.FC<PreOfferModularWorkbenchProps> =
                 </div>
               </div>
 
-              <div className="space-y-2 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
-                <label className="block text-xs font-bold text-slate-800">
-                  Kâr Oranı Kat Malikleri Borçlanmasına Yansısın mı?
-                </label>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onUpdateParam && onUpdateParam('includeProfitOwner', 'yes')}
-                    className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      params.includeProfitOwner !== 'no'
-                        ? 'bg-emerald-600 text-white font-black shadow-xs'
-                        : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    ✓ Evet (Malik Borcuna Ekle)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onUpdateParam && onUpdateParam('includeProfitOwner', 'no')}
-                    className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      params.includeProfitOwner === 'no'
-                        ? 'bg-amber-600 text-white font-black shadow-xs'
-                        : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    ✕ Hayır (Maliyetine Yapım)
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-slate-700">Manuel Konut m² Fiyatı:</label>
-                  <input
-                    type="number"
-                    value={params.manualFlatUnitPrice ?? ''}
-                    onChange={(e) =>
-                      onUpdateParam &&
-                      onUpdateParam('manualFlatUnitPrice', e.target.value ? Number(e.target.value) : undefined)
-                    }
-                    placeholder={`Sistem: ${results.grossCostPerSqM?.toLocaleString('tr-TR')} ₺`}
-                    className="w-full text-xs font-bold px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-600"
-                  />
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-slate-800">
+                      Birim m² Fiyatları &amp; Maliyet Esası
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      1. Aşama (Proje Tanımlama) üzerinden yönetilir.
+                    </p>
+                  </div>
+                  {onNavigateToStage1Pricing && (
+                    <button
+                      type="button"
+                      onClick={onNavigateToStage1Pricing}
+                      className="px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      1. Aşamada Düzenle →
+                    </button>
+                  )}
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-slate-700">Manuel Dükkan m² Fiyatı:</label>
-                  <input
-                    type="number"
-                    value={params.manualShopUnitPrice ?? ''}
-                    onChange={(e) =>
-                      onUpdateParam &&
-                      onUpdateParam('manualShopUnitPrice', e.target.value ? Number(e.target.value) : undefined)
-                    }
-                    placeholder="Sistem Hesabı"
-                    className="w-full text-xs font-bold px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-600"
-                  />
+                <div className="pt-2 border-t border-slate-200/80 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-600">Konut m² Fiyatı</span>
+                    <span className="font-mono font-semibold tabular-nums text-slate-900">
+                      {params.manualFlatUnitPrice && params.manualFlatUnitPrice > 0
+                        ? `${params.manualFlatUnitPrice.toLocaleString('tr-TR')} ₺/m²`
+                        : `Otomatik (${Math.round(results.grossCostPerSqM || 0).toLocaleString('tr-TR')} ₺/m²)`}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-600">Dükkân m² Fiyatı</span>
+                    <span className="font-mono font-semibold tabular-nums text-slate-900">
+                      {params.manualShopUnitPrice && params.manualShopUnitPrice > 0
+                        ? `${params.manualShopUnitPrice.toLocaleString('tr-TR')} ₺/m²`
+                        : 'Konut fiyatıyla aynı'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-600">Malik Maliyet Esası</span>
+                    <span className="font-semibold text-slate-900 text-right">
+                      {params.includeProfitOwner === 'no'
+                        ? 'Yalnızca Net İnşaat Maliyeti'
+                        : 'Genel Proje Bedeli Üzerinden'}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>

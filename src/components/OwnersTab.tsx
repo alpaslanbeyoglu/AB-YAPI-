@@ -3,7 +3,6 @@ import { useCompanyProfile } from '../context/CompanyProfileContext';
 import { DEFAULT_URBAN_SUPPORT_REFERENCE } from '../utils/companyPrices';
 import {
   Users,
-  Percent,
   Coins,
   ShieldCheck,
   ShieldAlert,
@@ -121,7 +120,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   onNavigateToUnits,
   onNavigateToCost,
   onNavigateToOffer,
-  onNavigateToPricing,
   onNavigateToLandowners,
 }) => {
   const { profile } = useCompanyProfile();
@@ -296,7 +294,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   };
 
   // States to toggle sections on the unified single screen
-  const [isPolicyOpen, setIsPolicyOpen] = useState(false);
   const [isStagesOpen, setIsStagesOpen] = useState(false);
   const [isSerefiyeOpen, setIsSerefiyeOpen] = useState(false);
   const [isOwnersGridOpen, setIsOwnersGridOpen] = useState(true);
@@ -1937,153 +1934,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         )}
       </div>
 
-      {/* TEK EKRAN BİRLEŞİK DÜZEN: Önce Malikler & Paylaşım Tablosu, ardından Politika / Ödeme / Şerefiye Ayarları */}
+      {/* TEK EKRAN BİRLEŞİK DÜZEN: Önce Malikler & Paylaşım Tablosu, ardından Ödeme Planı / Şerefiye Ayarları */}
       <div className="flex flex-col gap-5">
-        {/* 4. PAY ORANLARI VE MALİK ÖDEME POLİTİKASI */}
-        <div className={`order-4 rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
-        <button
-          type="button"
-          onClick={() => setIsPolicyOpen(!isPolicyOpen)}
-          className={`w-full px-6 py-4 flex items-center justify-between text-left transition-colors border-b cursor-pointer ${accordionHeaderBg}`}
-        >
-          <div className="flex items-center gap-2.5">
-            <Percent className="w-4 h-4 text-indigo-500" />
-            <span className={`text-xs font-bold uppercase tracking-wider ${titleText}`}>
-              4. Malik Ödeme Politikası &amp; Müteahhit Pay Oranları
-            </span>
-          </div>
-          <span>{isPolicyOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}</span>
-        </button>
-
-        {isPolicyOpen && (
-          <div className="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {(params.projectModel === 'contractorService' || params.projectModel === 'cash') && (
-              <div>
-                <label className={`block text-xs ${labelColor} mb-1.5 font-bold`}>Müteahhitlik Hizmet Bedeli (%):</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="50"
-                  value={params.contractorFeeRate ?? 15}
-                  onChange={(e) => updateParam('contractorFeeRate', parseFloat(e.target.value) || 0)}
-                  className={`w-full text-xs px-3.5 py-2.5 rounded-xl border font-mono font-bold ${inputBg}`}
-                />
-              </div>
-            )}
-
-            {params.projectModel === 'contractorShare' && (
-              <div>
-                <label className={`block text-xs ${labelColor} mb-1.5 font-bold`}>Müteahhit Pay Oranı (%):</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  value={params.contractorShareRate ?? 50}
-                  onChange={(e) => updateParam('contractorShareRate', parseFloat(e.target.value) || 0)}
-                  className={`w-full text-xs px-3.5 py-2.5 rounded-xl border font-mono font-bold ${inputBg}`}
-                />
-              </div>
-            )}
-
-            {params.projectModel === 'urbanTransformation' && (
-              <div className="col-span-2 grid grid-cols-2 gap-3 p-2.5 bg-indigo-50/70 rounded-xl border border-indigo-200">
-                <div>
-                  <label className="text-xs font-bold text-indigo-950 flex items-center gap-1.5 mb-1 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={!!params.hasZoningIncrease}
-                      onChange={(e) => updateParam('hasZoningIncrease', e.target.checked)}
-                      className="w-4 h-4 rounded text-indigo-600"
-                    />
-                    <span>İmar / Kat Artışı Var</span>
-                  </label>
-                  {params.hasZoningIncrease && (
-                    <div className="flex items-center gap-1 mt-1">
-                      <span className="text-[10px] text-indigo-900 font-bold">Artış Oranı (%):</span>
-                      <input
-                        type="number"
-                        min="0"
-                        max="100"
-                        value={params.zoningIncreaseRate ?? 20}
-                        onChange={(e) => updateParam('zoningIncreaseRate', parseFloat(e.target.value) || 0)}
-                        className="w-16 text-xs px-2 py-1 rounded border border-indigo-300 font-mono font-bold bg-white"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {params.hasZoningIncrease && (
-                  <div>
-                    <label className="block text-[10px] font-bold text-indigo-950 mb-1">Ekstra Daire Kullanımı:</label>
-                    <select
-                      value={params.zoningExtraFlatsAction || 'sellForOwners'}
-                      onChange={(e) => updateParam('zoningExtraFlatsAction', e.target.value as any)}
-                      className="w-full text-xs px-2 py-1 rounded border border-indigo-300 font-bold bg-white text-indigo-950"
-                    >
-                      <option value="sellForOwners">Satılıp Malik Borcundan Düşülsün</option>
-                      <option value="contractor">Müteahhit Payına Aktarılsın</option>
-                    </select>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div>
-              <label className={`block text-xs ${labelColor} mb-1.5`}>Malik Maliyet Hesabı Esası:</label>
-              <select
-                value={params.includeProfitOwner}
-                onChange={(e) => updateParam('includeProfitOwner', e.target.value as any)}
-                className={`w-full text-xs px-3.5 py-2.5 rounded-xl border ${inputBg}`}
-              >
-                <option value="yes">Genel Proje Bedeli Üzerinden</option>
-                <option value="no">Yalnızca Net İnşaat Maliyeti Üzerinden</option>
-              </select>
-            </div>
-
-            <div className={`lg:col-span-2 rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs ${innerCardBg}`}>
-              <div className="space-y-1">
-                <span className={`block text-[11px] font-bold ${titleText}`}>
-                  Birim m² Fiyatları (1. Aşamadan Okunur)
-                </span>
-                <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] ${mutedText}`}>
-                  <span>
-                    Konut:{' '}
-                    <strong className={strongText}>
-                      {params.manualFlatUnitPrice && params.manualFlatUnitPrice > 0
-                        ? `${params.manualFlatUnitPrice.toLocaleString('tr-TR')} TL/m²`
-                        : `Otomatik (${Math.round(results.grossCostPerSqM || 0).toLocaleString('tr-TR')} TL/m²)`}
-                    </strong>
-                  </span>
-                  <span>
-                    Dükkân:{' '}
-                    <strong className={strongText}>
-                      {params.manualShopUnitPrice && params.manualShopUnitPrice > 0
-                        ? `${params.manualShopUnitPrice.toLocaleString('tr-TR')} TL/m²`
-                        : 'Konut fiyatıyla aynı'}
-                    </strong>
-                  </span>
-                </div>
-              </div>
-              {onNavigateToPricing && (
-                <button
-                  type="button"
-                  onClick={onNavigateToPricing}
-                  className={`px-3 py-1.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
-                    isDark
-                      ? 'bg-indigo-500/20 hover:bg-indigo-500/30 border-indigo-500/40 text-indigo-200'
-                      : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-700'
-                  }`}
-                >
-                  1. Aşamada Düzenle →
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* 5. ÖDEME PLANLARI VE HAKEDİŞ ORANLARI / TAKSİTLİ ÖDEME SEÇENEĞİ */}
-      <div className={`order-5 rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
+      {/* 4. ÖDEME PLANLARI VE HAKEDİŞ ORANLARI / TAKSİTLİ ÖDEME SEÇENEĞİ */}
+      <div className={`order-4 rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
         <button
           type="button"
           onClick={() => setIsStagesOpen(!isStagesOpen)}
@@ -2092,7 +1946,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           <div className="flex items-center gap-2.5">
             <Sliders className="w-4 h-4 text-emerald-500" />
             <span className={`text-xs font-bold uppercase tracking-wider ${titleText}`}>
-              5. Ödeme Planı Şablonu (Fiziki Hakediş / Aylık Taksitli / Hibrit)
+              4. Ödeme Planı Şablonu (Fiziki Hakediş / Aylık Taksitli / Hibrit)
             </span>
           </div>
           <span>{isStagesOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}</span>
@@ -2579,8 +2433,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         )}
       </div>
 
-      {/* 6. ŞEREFİYE & KAT/CEPHE DEĞERLEME VE ARSA PAYI (KMK) DENGESİ MODÜLÜ */}
-      <div className={`order-6 rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
+      {/* 5. ŞEREFİYE & KAT/CEPHE DEĞERLEME VE ARSA PAYI (KMK) DENGESİ MODÜLÜ */}
+      <div className={`order-5 rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
         <button
           type="button"
           onClick={() => setIsSerefiyeOpen(!isSerefiyeOpen)}
@@ -2593,7 +2447,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className={`text-xs font-bold uppercase tracking-wider ${titleText}`}>
-                  6. Şerefiye (Kat / Cephe / Manzara) &amp; Arsa Payı (KMK) Değerleme Modülü
+                  5. Şerefiye (Kat / Cephe / Manzara) &amp; Arsa Payı (KMK) Değerleme Modülü
                 </span>
                 <span className="text-slate-400" aria-hidden="true">·</span>
                 <span
