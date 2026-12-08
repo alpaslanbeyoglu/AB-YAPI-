@@ -807,23 +807,27 @@ export function renderContractDocumentHtml(model: ContractDocumentModel): string
     .map((sec) => {
       const articlesHtml = sec.articles
         .map((art) => {
+          const isLongArticle = art.paragraphs.length + (art.bullets?.length || 0) > 6;
           const paragraphsHtml = art.paragraphs
-            .map((p) => `<p style="margin:4px 0 6px 0;">${escapeHtml(p)}</p>`)
+            .map(
+              (p) =>
+                `<p class="pdf-atomic" style="margin:4px 0 6px 0;break-inside:avoid;page-break-inside:avoid;">${escapeHtml(p)}</p>`
+            )
             .join('');
           const bulletsHtml =
             art.bullets && art.bullets.length > 0
               ? `<ul style="margin:4px 0 8px 0;padding-left:18px;">${art.bullets
                   .map(
                     (b) =>
-                      `<li style="margin-bottom:3px;">${
+                      `<li class="pdf-atomic" style="margin-bottom:3px;break-inside:avoid;page-break-inside:avoid;">${
                         b.lead ? `<strong>${escapeHtml(b.lead)}</strong> ` : ''
                       }${escapeHtml(b.text)}</li>`
                   )
                   .join('')}</ul>`
               : '';
           return `
-            <div class="avoid-break" style="margin-bottom:8px;">
-              <h4 style="color:#0f172a;margin:8px 0 3px 0;font-size:11px;font-weight:700;">MADDE ${art.articleNumber}: ${escapeHtml(art.title)}</h4>
+            <div class="${isLongArticle ? '' : 'avoid-break'}" style="margin-bottom:8px;">
+              <h4 style="color:#0f172a;margin:8px 0 3px 0;font-size:10.5px;font-weight:700;break-after:avoid;page-break-after:avoid;">MADDE ${art.articleNumber}: ${escapeHtml(art.title)}</h4>
               ${paragraphsHtml}
               ${bulletsHtml}
             </div>`;
@@ -832,7 +836,7 @@ export function renderContractDocumentHtml(model: ContractDocumentModel): string
 
       return `
         <div data-print-section="${escapeHtml(sec.id)}" data-print-label="${escapeHtml(sec.printLabel)}" style="margin-bottom:12px;">
-          <h3 style="color:#0f172a;border-bottom:1.5px solid #0f172a;padding-bottom:3px;margin:14px 0 8px 0;font-size:11.5px;text-transform:uppercase;letter-spacing:0.02em;">${escapeHtml(sec.title)}</h3>
+          <h3 style="color:#0f172a;border-bottom:1.5px solid #0f172a;padding-bottom:3px;margin:14px 0 8px 0;font-size:11px;text-transform:uppercase;letter-spacing:0.02em;break-after:avoid;page-break-after:avoid;">${escapeHtml(sec.title)}</h3>
           ${articlesHtml}
         </div>`;
     })
@@ -843,35 +847,35 @@ export function renderContractDocumentHtml(model: ContractDocumentModel): string
       const debtCell = row.isContractorShare
         ? `<span style="color:#047857;font-weight:700;">Müteahhit Uhdesinde</span>`
         : row.isFreeDelivery
-        ? `<span style="color:#047857;font-weight:700;">0 TL</span><div style="font-size:8.5px;color:#059669;">(Bedelsiz Teslim)</div>`
-        : `<span style="font-weight:700;color:#0f172a;">${escapeHtml(fmtTL(row.netRemainingDebt))}</span>`;
+        ? `<span style="color:#047857;font-weight:700;">0 TL</span><div style="font-size:7.5px;color:#059669;">(Bedelsiz Teslim)</div>`
+        : `<span style="font-weight:700;color:#0f172a;white-space:nowrap;">${escapeHtml(fmtTL(row.netRemainingDebt))}</span>`;
 
       const deductionCell = `${
         row.totalDeductions > 0 ? `-${escapeHtml(fmtTL(row.totalDeductions))}` : '0 TL'
       }${
         row.grantBlockedByOwnerLimit
-          ? `<div style="font-size:8.5px;color:#b45309;">6306 Tek Hibe: No ${row.grantUsedOnFlatId}'de</div>`
+          ? `<div style="font-size:7.5px;color:#b45309;">6306 Tek Hibe: No ${row.grantUsedOnFlatId}'de</div>`
           : ''
       }`;
 
       return `
         <tr>
-          <td style="padding:5px 7px;border:1px solid #cbd5e1;font-weight:600;color:#0f172a;">
+          <td style="padding:4px 5px;border:1px solid #cbd5e1;font-weight:600;color:#0f172a;">
             ${escapeHtml(row.unitTitle)}
-            <div style="font-size:8.5px;color:#64748b;font-weight:400;">${escapeHtml(row.floorText)}</div>
+            <div style="font-size:7.5px;color:#64748b;font-weight:400;">${escapeHtml(row.floorText)}</div>
           </td>
-          <td style="padding:5px 7px;border:1px solid #cbd5e1;">${escapeHtml(row.ownerName)}</td>
-          <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;">${escapeHtml(row.ownerTc)}</td>
-          <td style="padding:5px 7px;border:1px solid #cbd5e1;font-size:9px;color:#334155;">
+          <td style="padding:4px 5px;border:1px solid #cbd5e1;">${escapeHtml(row.ownerName)}</td>
+          <td style="padding:4px 5px;border:1px solid #cbd5e1;font-family:monospace;font-size:8px;">${escapeHtml(row.ownerTc)}</td>
+          <td style="padding:4px 5px;border:1px solid #cbd5e1;font-size:8px;color:#334155;">
             ${escapeHtml(row.unitTypeLabel)}
-            ${row.multiFloorLabel ? `<div style="font-size:8.5px;color:#4338ca;font-weight:600;">${escapeHtml(row.multiFloorLabel)}</div>` : ''}
+            ${row.multiFloorLabel ? `<div style="font-size:7.5px;color:#4338ca;font-weight:600;">${escapeHtml(row.multiFloorLabel)}</div>` : ''}
           </td>
-          <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:center;">${escapeHtml(row.landShareStr)}</td>
-          <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;">${row.area} m²</td>
-          <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;">${escapeHtml(fmtTL(row.grossPay))}</td>
-          <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;color:#047857;">${deductionCell}</td>
-          <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;">${debtCell}</td>
-          <td style="padding:5px 7px;border:1px solid #cbd5e1;text-align:center;color:#94a3b8;font-size:9px;">................</td>
+          <td style="padding:4px 4px;border:1px solid #cbd5e1;font-family:monospace;text-align:center;font-size:8px;">${escapeHtml(row.landShareStr)}</td>
+          <td style="padding:4px 5px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;white-space:nowrap;">${row.area} m²</td>
+          <td style="padding:4px 5px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;white-space:nowrap;">${escapeHtml(fmtTL(row.grossPay))}</td>
+          <td style="padding:4px 5px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;color:#047857;">${deductionCell}</td>
+          <td style="padding:4px 5px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;">${debtCell}</td>
+          <td style="padding:4px 4px;border:1px solid #cbd5e1;text-align:center;color:#94a3b8;font-size:8px;">..........</td>
         </tr>`;
     })
     .join('');
@@ -879,8 +883,8 @@ export function renderContractDocumentHtml(model: ContractDocumentModel): string
   const consolidatedHtml =
     consolidatedOwners.length > 0
       ? `
-        <div data-print-section="konsolide_ozet" data-print-label="Ek-1B: Çoklu Bölüm Malik Konsolide Özeti" class="avoid-break" style="margin-top:12px;">
-          <h4 style="color:#0f172a;margin:0 0 6px 0;font-size:10.5px;font-weight:700;text-transform:uppercase;">Malik Bazlı Konsolide Özet (6306 Tek Hibe Kuralı)</h4>
+        <div data-print-section="konsolide_ozet" data-print-label="Ek-1B: Çoklu Bölüm Malik Konsolide Özeti" style="margin-top:12px;">
+          <h4 style="color:#0f172a;margin:0 0 6px 0;font-size:10px;font-weight:700;text-transform:uppercase;break-after:avoid;page-break-after:avoid;">Malik Bazlı Konsolide Özet (6306 Tek Hibe Kuralı)</h4>
           <table>
             <thead>
               <tr>
@@ -897,12 +901,12 @@ export function renderContractDocumentHtml(model: ContractDocumentModel): string
                 .map(
                   (co) => `
                   <tr>
-                    <td style="padding:5px 7px;border:1px solid #cbd5e1;font-weight:600;">${escapeHtml(co.ownerName)}</td>
-                    <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;">${escapeHtml(co.assignedFlatLabels)}</td>
-                    <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;">${co.totalArea} m²</td>
-                    <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;color:#047857;">${escapeHtml(fmtTL(co.totalGrant))}</td>
-                    <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;color:#0369a1;">${escapeHtml(fmtTL(co.totalCredit))}</td>
-                    <td style="padding:5px 7px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;font-weight:700;">${escapeHtml(fmtTL(co.totalNetDebt))}</td>
+                    <td style="padding:4px 6px;border:1px solid #cbd5e1;font-weight:600;">${escapeHtml(co.ownerName)}</td>
+                    <td style="padding:4px 6px;border:1px solid #cbd5e1;font-family:monospace;">${escapeHtml(co.assignedFlatLabels)}</td>
+                    <td style="padding:4px 6px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;white-space:nowrap;">${co.totalArea} m²</td>
+                    <td style="padding:4px 6px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;color:#047857;white-space:nowrap;">${escapeHtml(fmtTL(co.totalGrant))}</td>
+                    <td style="padding:4px 6px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;color:#0369a1;white-space:nowrap;">${escapeHtml(fmtTL(co.totalCredit))}</td>
+                    <td style="padding:4px 6px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;font-weight:700;white-space:nowrap;">${escapeHtml(fmtTL(co.totalNetDebt))}</td>
                   </tr>`
                 )
                 .join('')}
@@ -919,60 +923,105 @@ export function renderContractDocumentHtml(model: ContractDocumentModel): string
   <style>
     @page {
       size: A4 portrait;
-      margin: 12mm 10mm 15mm 10mm;
+      margin: 14mm 12mm 16mm 12mm;
       @bottom-right {
         content: "Sayfa " counter(page) " / " counter(pages);
-        font-size: 9px;
+        font-size: 8.5px;
         color: #64748b;
         font-weight: 600;
         font-family: sans-serif;
       }
       @bottom-left {
         content: "${footerBrand}";
-        font-size: 9px;
+        font-size: 8.5px;
         color: #64748b;
         font-family: sans-serif;
       }
     }
     * { box-sizing: border-box; }
+    html { background: #ffffff; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      padding: 0;
+      padding: 14mm 12mm 16mm 12mm;
       color: #0f172a;
       width: 100%;
+      max-width: 210mm;
       margin: 0 auto;
       line-height: 1.5;
-      font-size: 10.5px;
+      font-size: 10px;
       background: #ffffff;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
     }
-    table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 9.5px; }
-    th { background: #0f172a; color: #ffffff; padding: 6px 7px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600; }
-    tr { break-inside: avoid; page-break-inside: avoid; }
+    @media print {
+      body {
+        padding: 0 !important;
+        margin: 0 !important;
+        max-width: 100% !important;
+      }
+    }
+    h2, h3, h4 { break-after: avoid !important; page-break-after: avoid !important; }
+    table:not(.doc-page-layout) { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 8.5px; table-layout: fixed; }
+    table:not(.doc-page-layout) th, table:not(.doc-page-layout) td { overflow-wrap: anywhere; word-break: break-word; }
+    table:not(.doc-page-layout) th { background: #0f172a; color: #ffffff; padding: 5px 5px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600; font-size: 8px; }
+    tr:not(.doc-layout-row) { break-inside: avoid !important; page-break-inside: avoid !important; }
     thead { display: table-header-group; }
-    .avoid-break { page-break-inside: avoid; break-inside: avoid; }
+    tfoot { display: table-footer-group; }
+    table.doc-page-layout { width: 100%; border-collapse: collapse; margin: 0; padding: 0; border: 0; table-layout: auto; font-size: inherit; break-inside: auto !important; page-break-inside: auto !important; }
+    table.doc-page-layout > thead.doc-running-head { display: table-header-group !important; }
+    table.doc-page-layout > thead.doc-running-head > tr.doc-layout-row,
+    table.doc-page-layout > tbody > tr.doc-layout-row { break-inside: auto !important; page-break-inside: auto !important; }
+    table.doc-page-layout > thead.doc-running-head > tr.doc-layout-row > td.doc-running-head-cell,
+    table.doc-page-layout > tbody > tr.doc-layout-row > td.doc-body-cell { padding: 0; border: 0; vertical-align: top; }
+    .avoid-break, .pdf-atomic { page-break-inside: avoid !important; break-inside: avoid !important; }
     .no-print { display: none !important; }
   </style>
 </head>
 <body>
-  <div data-print-section="header" data-print-label="Firma Anteti ve Sözleşme Başlığı" data-print-required="true" class="avoid-break" style="display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:14px;">
-    <div style="display:flex;align-items:center;gap:12px;">
-      ${company.showLogo && company.logoSrc ? `<img src="${escapeHtml(company.logoSrc)}" alt="${escapeHtml(company.name)}" style="max-height:48px;max-width:130px;object-fit:contain;" />` : ''}
-      <div>
-        <h2 style="margin:0;color:#0f172a;text-align:left;font-size:13.5px;font-weight:700;letter-spacing:0.01em;">${escapeHtml(model.contractTitle)}</h2>
-        <p style="margin:3px 0 0 0;font-size:9.5px;color:#475569;font-family:monospace;">
-          Tarih: ${escapeHtml(model.issueDate)} · Teklif No: ${escapeHtml(model.proposalNumber)} · Belge No: ${escapeHtml(model.documentNumber)}
-        </p>
-      </div>
-    </div>
-  </div>
+  <table class="doc-page-layout">
+    <thead class="doc-running-head">
+      <tr class="doc-layout-row">
+        <td class="doc-running-head-cell">
+          <div data-print-section="header" data-print-label="Firma Anteti ve Sözleşme Başlığı" data-print-required="true" data-repeating-header="true" class="avoid-break" style="display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:2px solid #0f172a;padding-bottom:9px;margin-bottom:12px;">
+            <div style="display:flex;align-items:center;gap:11px;min-width:0;">
+              ${company.showLogo && company.logoSrc ? `<img src="${escapeHtml(company.logoSrc)}" alt="${escapeHtml(company.name)}" style="max-height:44px;max-width:120px;object-fit:contain;flex-shrink:0;" />` : ''}
+              <div style="min-width:0;">
+                <h2 style="margin:0;color:#0f172a;text-align:left;font-size:12px;font-weight:700;letter-spacing:0.01em;line-height:1.25;">${escapeHtml(model.contractTitle)}</h2>
+                <p style="margin:3px 0 0 0;font-size:8.5px;color:#475569;font-family:monospace;">
+                  Tarih: ${escapeHtml(model.issueDate)} · Teklif No: ${escapeHtml(model.proposalNumber)} · Belge No: ${escapeHtml(model.documentNumber)}
+                </p>
+              </div>
+            </div>
+            <div style="text-align:right;font-size:8px;color:#475569;line-height:1.35;flex-shrink:0;max-width:210px;">
+              <div style="font-weight:700;color:#0f172a;font-size:9px;">${escapeHtml(company.name)}</div>
+              ${company.showLegal ? `<div style="color:#334155;">${escapeHtml(company.legalName)}</div>` : ''}
+              ${company.showWebsite && company.website ? `<div style="color:#4338ca;">${escapeHtml(company.website)}</div>` : ''}
+            </div>
+          </div>
+        </td>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="doc-layout-row">
+        <td class="doc-body-cell">
 
   ${sectionsHtml}
 
   <div data-print-section="ek1_tablo" data-print-label="Ek-1: Hak Sahipleri ve Bağımsız Bölüm Dağılımı" style="margin-top:14px;">
-    <h3 style="color:#0f172a;border-bottom:1.5px solid #0f172a;padding-bottom:3px;margin:14px 0 8px 0;font-size:11.5px;text-transform:uppercase;">EK-1: HAK SAHİPLERİ VE BAĞIMSIZ BÖLÜM DAĞILIM LİSTESİ</h3>
+    <h3 style="color:#0f172a;border-bottom:1.5px solid #0f172a;padding-bottom:3px;margin:14px 0 8px 0;font-size:11px;text-transform:uppercase;break-after:avoid;page-break-after:avoid;">EK-1: HAK SAHİPLERİ VE BAĞIMSIZ BÖLÜM DAĞILIM LİSTESİ</h3>
     <table>
+      <colgroup>
+        <col style="width:12%;" />
+        <col style="width:13%;" />
+        <col style="width:9.5%;" />
+        <col style="width:10.5%;" />
+        <col style="width:7%;" />
+        <col style="width:7%;" />
+        <col style="width:11%;" />
+        <col style="width:11%;" />
+        <col style="width:12%;" />
+        <col style="width:7%;" />
+      </colgroup>
       <thead>
         <tr>
           <th>Bağımsız Bölüm &amp; Kat</th>
@@ -1025,6 +1074,10 @@ export function renderContractDocumentHtml(model: ContractDocumentModel): string
       </div>
     </div>
   </div>
+        </td>
+      </tr>
+    </tbody>
+  </table>
 </body>
 </html>`;
 }

@@ -66,7 +66,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
   if (presentation.showIntroPresentation) {
     introPageHtml = `
   <!-- SUNUM VE GİRİŞ SAYFASI -->
-  <div data-print-section="intro_page" data-print-label="Sunum ve Önsöz Sayfası" style="page-break-after: always; break-after: page; padding: 24px; border: 1px solid #e2e8f0; border-radius: 20px; margin-bottom: 30px; background: #faf5ff; display: flex; flex-direction: column; justify-content: space-between; min-height: 250mm; box-sizing: border-box;">
+  <div data-print-section="intro_page" data-print-label="Sunum ve Önsöz Sayfası" data-page-break-after="true" data-has-own-header="true" style="page-break-after: always; break-after: page; padding: 20px; border: 1px solid #e2e8f0; border-radius: 16px; margin-bottom: 0; background: #faf5ff; display: flex; flex-direction: column; justify-content: space-between; min-height: 244mm; box-sizing: border-box;">
     <div>
       <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #6b21a8; padding-bottom:15px; margin-bottom:25px;">
         <div style="display:flex; align-items:center; gap:12px;">
@@ -124,7 +124,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 
     historyPageHtml = `
   <!-- FİRMA GEÇMİŞİ VE KURUMSAL PROFİL SAYFASI -->
-  <div data-print-section="company_history" data-print-label="Kurumsal Profil ve Referanslar" style="page-break-after: always; break-after: page; padding: 22px; border: 1px solid #e2e8f0; border-radius: 18px; margin-bottom: 25px; background: #ffffff; display: flex; flex-direction: column; justify-content: space-between; min-height: 240mm; box-sizing: border-box;">
+  <div data-print-section="company_history" data-print-label="Kurumsal Profil ve Referanslar" data-page-break-after="true" data-has-own-header="true" style="page-break-after: always; break-after: page; padding: 18px; border: 1px solid #e2e8f0; border-radius: 16px; margin-bottom: 0; background: #ffffff; display: flex; flex-direction: column; justify-content: space-between; min-height: 244mm; box-sizing: border-box;">
     <div>
       <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #6b21a8; padding-bottom:12px; margin-bottom:16px;">
         <div style="display:flex; align-items:center; gap:12px;">
@@ -195,73 +195,103 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
   <style>
     @page {
       size: A4 portrait;
-      margin: 20mm 12mm 20mm 12mm;
+      margin: 14mm 12mm 16mm 12mm;
       @bottom-right {
         content: "Sayfa " counter(page) " / " counter(pages);
-        font-size: 9px;
+        font-size: 8.5px;
         color: #64748b;
-        font-weight: bold;
+        font-weight: 600;
         font-family: sans-serif;
       }
       @bottom-left {
         content: "${footerCssLeft}";
-        font-size: 9px;
+        font-size: 8.5px;
         color: #64748b;
         font-family: sans-serif;
       }
     }
     * { box-sizing: border-box; }
+    html { background: #ffffff; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      padding: 0;
+      padding: 14mm 12mm 16mm 12mm;
       color: #0f172a;
       width: 100%;
-      max-width: 100%;
+      max-width: 210mm;
       margin: 0 auto;
       line-height: 1.5;
-      font-size: 11px;
+      font-size: 10.5px;
       background: #ffffff;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
     }
-    .avoid-break { page-break-inside: avoid !important; break-inside: avoid !important; }
-    .card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; }
-    .card-muted { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; }
-    .card-dark { background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; padding: 16px; color: #f8fafc; }
-    .badge { display: inline-block; padding: 3px 8px; border-radius: 9999px; font-size: 10px; font-weight: 600; }
+    @media print {
+      body {
+        padding: 0 !important;
+        margin: 0 !important;
+        max-width: 100% !important;
+      }
+    }
+    .avoid-break, .pdf-atomic { page-break-inside: avoid !important; break-inside: avoid !important; }
+    h1, h2, h3, h4, .section-header { page-break-after: avoid !important; break-after: avoid !important; }
+    table { width: 100%; border-collapse: collapse; page-break-inside: auto; break-inside: auto; }
+    thead { display: table-header-group; }
+    tfoot { display: table-footer-group; }
+    tr:not(.doc-layout-row) { page-break-inside: avoid !important; break-inside: avoid !important; }
+    table.doc-page-layout { width: 100%; border-collapse: collapse; margin: 0; padding: 0; border: 0; table-layout: auto; break-inside: auto !important; page-break-inside: auto !important; }
+    table.doc-page-layout > thead.doc-running-head { display: table-header-group !important; }
+    table.doc-page-layout > thead.doc-running-head > tr.doc-layout-row,
+    table.doc-page-layout > tbody > tr.doc-layout-row { break-inside: auto !important; page-break-inside: auto !important; }
+    table.doc-page-layout > thead.doc-running-head > tr.doc-layout-row > td.doc-running-head-cell,
+    table.doc-page-layout > tbody > tr.doc-layout-row > td.doc-body-cell { padding: 0; border: 0; vertical-align: top; }
+    .card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 11px 13px; page-break-inside: avoid; break-inside: avoid; }
+    .card-muted { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 11px 13px; page-break-inside: avoid; break-inside: avoid; }
+    .card-dark { background: #0f172a; border: 1px solid #1e293b; border-radius: 10px; padding: 14px; color: #f8fafc; page-break-inside: avoid; break-inside: avoid; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 9999px; font-size: 9.5px; font-weight: 600; }
     .badge-indigo { background: #e0e7ff; color: #3730a3; border: 1px solid #c7d2fe; }
     .badge-emerald { background: #d1fae5; color: #065f46; border: 1px solid #a7f3d0; }
-    .section-header { font-size: 11px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #0f172a; padding-bottom: 4px; margin-top: 18px; margin-bottom: 10px; }
+    .section-header { font-size: 11px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.4px; border-bottom: 2px solid #0f172a; padding-bottom: 4px; margin-top: 16px; margin-bottom: 10px; }
     .text-muted { color: #64748b; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
-    .grid-4 { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 10px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+    .grid-4 { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 9px; }
   </style>
 </head>
 <body>
   ${introPageHtml}
   ${historyPageHtml}
 
-  <!-- HEADER & CORPORATE BRANDING -->
-  <div data-print-section="header" data-print-label="Firma Anteti ve İletişim Bilgileri" data-print-required="true" class="avoid-break" style="border-bottom:2px solid #0f172a;padding-bottom:12px;margin-bottom:14px;">
-    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;">
-      <div style="display:flex;align-items:center;gap:12px;">
-        ${vis.showLogo && compLogoEsc ? `<img src="${compLogoEsc}" alt="${compNameEsc}" style="max-height:54px;max-width:140px;object-fit:contain;" />` : ''}
-        <div>
-          <div style="font-size:16px;font-weight:bold;color:#0f172a;letter-spacing:-0.2px;">${compNameEsc}</div>
-          ${vis.showLegal ? `<div style="font-size:9.5px;font-weight:600;color:#334155;margin-top:1px;">${compLegalEsc}</div>` : ''}
-          ${vis.showSlogan ? `<div style="font-size:9px;color:#64748b;font-style:italic;margin-top:1px;">"${compSloganEsc}"</div>` : ''}
-          ${vis.showTagline ? `<div style="font-size:8.5px;color:#475569;margin-top:1px;">${compTaglineEsc}</div>` : ''}
-        </div>
-      </div>
-      <div style="text-align:right;font-size:9px;color:#475569;line-height:1.4;">
-        ${vis.showAddress && compAddrEsc ? `<div>${compAddrEsc}</div>` : ''}
-        <div>${vis.showPhone && compPhoneEsc ? `Tel: ${compPhoneEsc}` : ''} ${vis.showEmail && compEmailEsc ? `• E-posta: ${compEmailEsc}` : ''}</div>
-        <div>${vis.showWebsite && compWebEsc ? `Web: <a href="${compWebEsc}" target="_blank" rel="noopener noreferrer" style="color:#4338ca;text-decoration:none;font-weight:600;">${compWebEsc}</a>` : ''} ${vis.showTax && compTaxEsc ? `• ${compTaxEsc}` : ''}</div>
-        ${vis.showBank && compBankEsc && compIbanEsc ? `<div style="font-family:monospace;color:#334155;">${compBankEsc} - IBAN: ${compIbanEsc}</div>` : ''}
-      </div>
-    </div>
-  </div>
+  <!-- REPEATING LETTERHEAD & MAIN OFFER FLOW -->
+  <table class="doc-page-layout">
+    <thead class="doc-running-head">
+      <tr class="doc-layout-row">
+        <td class="doc-running-head-cell">
+          <div data-print-section="header" data-print-label="Firma Anteti ve İletişim Bilgileri" data-print-required="true" data-repeating-header="true" class="avoid-break" style="border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:12px;">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;">
+              <div style="display:flex;align-items:center;gap:12px;">
+                ${vis.showLogo && compLogoEsc ? `<img src="${compLogoEsc}" alt="${compNameEsc}" style="max-height:50px;max-width:136px;object-fit:contain;" />` : ''}
+                <div>
+                  <div style="font-size:15.5px;font-weight:bold;color:#0f172a;letter-spacing:-0.2px;">${compNameEsc}</div>
+                  ${vis.showLegal ? `<div style="font-size:9px;font-weight:600;color:#334155;margin-top:1px;">${compLegalEsc}</div>` : ''}
+                  ${vis.showSlogan ? `<div style="font-size:8.5px;color:#64748b;font-style:italic;margin-top:1px;">"${compSloganEsc}"</div>` : ''}
+                  ${vis.showTagline ? `<div style="font-size:8px;color:#475569;margin-top:1px;">${compTaglineEsc}</div>` : ''}
+                </div>
+              </div>
+              <div style="text-align:right;font-size:8.5px;color:#475569;line-height:1.4;">
+                <div style="font-size:8.5px;font-weight:700;color:#0f172a;font-family:monospace;margin-bottom:1px;">Teklif No: ${e(identity.proposalNumber)} (v${identity.version}) • ${e(identity.proposalDateFormatted)}</div>
+                ${vis.showAddress && compAddrEsc ? `<div>${compAddrEsc}</div>` : ''}
+                <div>${vis.showPhone && compPhoneEsc ? `Tel: ${compPhoneEsc}` : ''} ${vis.showEmail && compEmailEsc ? `• E-posta: ${compEmailEsc}` : ''}</div>
+                <div>${vis.showWebsite && compWebEsc ? `Web: <a href="${compWebEsc}" target="_blank" rel="noopener noreferrer" style="color:#4338ca;text-decoration:none;font-weight:600;">${compWebEsc}</a>` : ''} ${vis.showTax && compTaxEsc ? `• ${compTaxEsc}` : ''}</div>
+                ${vis.showBank && compBankEsc && compIbanEsc ? `<div style="font-family:monospace;color:#334155;">${compBankEsc} - IBAN: ${compIbanEsc}</div>` : ''}
+              </div>
+            </div>
+          </div>
+        </td>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="doc-layout-row">
+        <td class="doc-body-cell">
 
   <!-- PROPOSAL TITLE & METADATA BAR -->
   ${presentation.showProposalHeader ? `
@@ -312,10 +342,10 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
     </div>
   </div>` : ''}
 
-  <!-- I. PROJE KÜNYESİ, ARSA VE BİNA ÖZELLİKLERİ -->
+  <!-- 1. PROJE KÜNYESİ, ARSA VE BİNA ÖZELLİKLERİ -->
   ${presentation.showTechnicalSummary ? `
-  <div data-print-section="project_specs" data-print-label="I. Proje Künyesi, Arsa ve Bina Özellikleri" class="avoid-break" style="margin-bottom:14px;">
-    <div class="section-header">I. Proje Künyesi, Arsa ve Bina Özellikleri</div>
+  <div data-print-section="project_specs" data-print-label="1. Proje Künyesi, Arsa ve Bina Özellikleri" class="avoid-break" style="margin-bottom:14px;">
+    <div class="section-header">1. Proje Künyesi, Arsa ve Bina Özellikleri</div>
     <div class="grid-4" style="margin-bottom:8px;">
       <div class="card-muted">
         <div class="text-muted" style="font-size:9px;font-weight:bold;text-transform:uppercase;">Arsa & İmar Alanı</div>
@@ -356,10 +386,10 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
     </div>
   </div>` : ''}
 
-  <!-- BAĞIMSIZ BÖLÜM PAYLAŞIMI VE KAT DAĞILIMI -->
+  <!-- 2. BAĞIMSIZ BÖLÜM PAYLAŞIMI VE KAT DAĞILIMI -->
   ${sharing.totalUnitCount > 0 ? `
-  <div data-print-section="unit_sharing" data-print-label="Bağımsız Bölüm Paylaşımı ve Kat Dağılımı" style="margin-bottom:14px;">
-    <div class="section-header">Bağımsız Bölüm Paylaşımı ve Kat Dağılımı</div>
+  <div data-print-section="unit_sharing" data-print-label="2. Bağımsız Bölüm Paylaşımı ve Kat Dağılımı" style="margin-bottom:14px;">
+    <div class="section-header">2. Bağımsız Bölüm Paylaşımı ve Kat Dağılımı</div>
     <div class="grid-3 avoid-break" style="margin-bottom:8px;">
       <div class="card-muted">
         <div class="text-muted" style="font-size:8.5px;font-weight:bold;text-transform:uppercase;">Toplam Bağımsız Bölüm</div>
@@ -454,36 +484,38 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
   </div>
   ` : ''}
 
-  <!-- III. YAPISAL KALİTE VE TEKNİK STANDARTLAR -->
+  <!-- 3. YAPISAL KALİTE VE TEKNİK STANDARTLAR -->
   ${presentation.showQualityStandards ? `
-  <div data-print-section="quality_standards" data-print-label="III. Yapısal Kalite ve Teknik Standartlar" class="avoid-break" style="margin-bottom:14px;">
-    <div class="section-header">III. Yapısal Kalite ve Teknik Standartlar</div>
-    <div class="grid-2">
-      <div class="card-muted" style="border-left:3px solid #3b82f6;">
-        <div style="font-weight:bold;font-size:11px;color:#1e293b;margin-bottom:3px;">🏗️ Deprem Güvenliği ve Altyapı</div>
-        <p style="font-size:9.5px;color:#475569;margin:0;line-height:1.45;">
-          Yapı beton sınıfı, donatı çeliği ve taşıyıcı sistem; onaylı statik proje, zemin verileri ve yürürlükteki mevzuata uygun olarak uygulanacaktır.
-        </p>
-      </div>
-      <div class="card-muted" style="border-left:3px solid #10b981;">
-        <div style="font-weight:bold;font-size:11px;color:#1e293b;margin-bottom:3px;">🌿 Enerji Verimliliği ve Konfor</div>
-        <p style="font-size:9.5px;color:#475569;margin:0;line-height:1.45;">
-          Isı ve su yalıtımı, pencere/doğrama ve mekanik tesisat çözümleri teknik şartnameye ve proje performans gereksinimlerine uygun olarak seçilecektir.
-        </p>
+  <div data-print-section="quality_standards" data-print-label="3. Yapısal Kalite ve Teknik Standartlar" style="margin-bottom:14px;">
+    <div class="avoid-break">
+      <div class="section-header">3. Yapısal Kalite ve Teknik Standartlar</div>
+      <div class="grid-2">
+        <div class="card-muted" style="border-left:3px solid #3b82f6;">
+          <div style="font-weight:bold;font-size:11px;color:#1e293b;margin-bottom:3px;">🏗️ Deprem Güvenliği ve Altyapı</div>
+          <p style="font-size:9.5px;color:#475569;margin:0;line-height:1.45;">
+            Yapı beton sınıfı, donatı çeliği ve taşıyıcı sistem; onaylı statik proje, zemin verileri ve yürürlükteki mevzuata uygun olarak uygulanacaktır.
+          </p>
+        </div>
+        <div class="card-muted" style="border-left:3px solid #10b981;">
+          <div style="font-weight:bold;font-size:11px;color:#1e293b;margin-bottom:3px;">🌿 Enerji Verimliliği ve Konfor</div>
+          <p style="font-size:9.5px;color:#475569;margin:0;line-height:1.45;">
+            Isı ve su yalıtımı, pencere/doğrama ve mekanik tesisat çözümleri teknik şartnameye ve proje performans gereksinimlerine uygun olarak seçilecektir.
+          </p>
+        </div>
       </div>
     </div>
 
     <!-- TEKLİ PAKET KAPSAMINDAKİ TEKNİK KONFOR DONANIMLARI (YALNIZCA DAHİL ÖZELLİKLER) -->
     ${!isDualOffer && presentation.showInnovativeOptions && includedInnovativeOptions.length > 0 ? `
     <div data-testid="single-offer-comfort-section" style="margin-top:10px;background:linear-gradient(135deg, #fdf8ff 0%, #f4f5ff 100%);border:1px solid #e9d5ff;border-radius:12px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,0.02);">
-      <div style="font-weight:900;font-size:11px;color:#581c87;margin-bottom:8px;text-transform:uppercase;display:flex;align-items:center;gap:4px;">
+      <h4 style="font-weight:900;font-size:11px;color:#581c87;margin:0 0 8px 0;text-transform:uppercase;display:flex;align-items:center;gap:4px;">
         ✨ Teklif Kapsamındaki Yapısal Kalite ve Yaşam Konforu Donanımları
-      </div>
-      <div class="grid-3" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:10px;">
+      </h4>
+      <div class="grid-3" style="display:grid;grid-template-columns:repeat(3, 1fr);gap:8px;">
         ${includedInnovativeOptions
           .map(
             (opt) => `
-        <div class="card" style="background:#ffffff;border:1px solid #f3e8ff;padding:8px 10px;border-radius:8px;display:flex;flex-direction:column;justify-content:space-between;min-height:86px;">
+        <div class="card avoid-break" style="background:#ffffff;border:1px solid #f3e8ff;padding:8px 10px;border-radius:8px;display:flex;flex-direction:column;justify-content:space-between;min-height:82px;">
           <div>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:4px;">
               <span style="font-size:9.5px;font-weight:bold;color:#1e1b4b;">${e(opt.icon)} ${e(opt.title)}${opt.scopeBadge ? ` (${e(opt.scopeBadge)})` : ''}</span>
@@ -505,15 +537,16 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 
     <!-- ÇİFT TEKLİF & SEÇENEK KARŞILAŞTIRMA MATRİSİ (DUAL OFFER İÇİN) -->
     ${isDualOffer && dualOffer && presentation.showDualOfferMatrix ? `
-    <div data-testid="dual-offer-matrix-section" style="margin-top:14px;background:#ffffff;border:2px solid #818cf8;border-radius:12px;padding:12px;box-shadow:0 2px 6px rgba(99,102,241,0.08);">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;border-bottom:1.5px solid #e0e7ff;padding-bottom:6px;">
-        <div style="font-weight:900;font-size:11.5px;color:#312e81;text-transform:uppercase;display:flex;align-items:center;gap:6px;">
-          📑 İkili Teklif & Paket Karşılaştırma Matrisi (Seçenekli Sunum)
+    <div data-testid="dual-offer-matrix-section" style="margin-top:12px;background:#ffffff;border:2px solid #818cf8;border-radius:12px;padding:12px;box-shadow:0 2px 6px rgba(99,102,241,0.08);">
+      <div class="avoid-break">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;border-bottom:1.5px solid #e0e7ff;padding-bottom:6px;">
+          <h4 style="font-weight:900;font-size:11.5px;color:#312e81;margin:0;text-transform:uppercase;display:flex;align-items:center;gap:6px;">
+            📑 İkili Teklif & Paket Karşılaştırma Matrisi (Seçenekli Sunum)
+          </h4>
+          <span style="font-size:8.5px;font-weight:bold;background:#e0e7ff;color:#3730a3;padding:2px 8px;border-radius:12px;">2 Alternatifli Resmî Teklif</span>
         </div>
-        <span style="font-size:8.5px;font-weight:bold;background:#e0e7ff;color:#3730a3;padding:2px 8px;border-radius:12px;">2 Alternatifli Resmî Teklif</span>
-      </div>
 
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
         <div style="background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:10px;padding:10px;display:flex;flex-direction:column;justify-content:space-between;">
           <div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
@@ -570,6 +603,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
             Daire Başı Paket Farkı: +${dualOffer.customerFlatDelta.toLocaleString('tr-TR')} ₺
           </div>
         </div>
+        </div>
       </div>
 
       ${dualOffer.features.length > 0 ? `
@@ -607,10 +641,10 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
     ` : ''}
   </div>` : ''}
 
-  <!-- II. PROJE ÖZETİ VE FİNANSAL ÇERÇEVE -->
+  <!-- 4. PROJE ÖZETİ VE FİNANSAL ÇERÇEVE -->
   ${presentation.showFinancialSummary ? `
-  <div data-print-section="financial_summary" data-print-label="II. Proje Özeti ve Finansal Çerçeve" class="avoid-break" style="margin-bottom:14px;">
-    <div class="section-header">II. Proje Özeti ve Finansal Çerçeve</div>
+  <div data-print-section="financial_summary" data-print-label="4. Proje Özeti ve Finansal Çerçeve" class="avoid-break" style="margin-bottom:14px;">
+    <div class="section-header">4. Proje Özeti ve Finansal Çerçeve</div>
     <div class="grid-2" style="align-items:stretch;">
       <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;">
         <div>
@@ -687,10 +721,10 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
     </div>
   </div>` : ''}
 
-  <!-- IV. ÖDEME VE TESLİM TAKVİMİ -->
+  <!-- 5. ÖDEME VE TESLİM TAKVİMİ -->
   ${presentation.showPaymentTimeline ? `
-  <div data-print-section="payment_timeline" data-print-label="IV. Ödeme ve Teslim Takvimi" class="avoid-break" style="margin-bottom:14px;">
-    <div class="section-header">IV. Ödeme ve Teslim Takvimi</div>
+  <div data-print-section="payment_timeline" data-print-label="5. Ödeme ve Teslim Takvimi" class="avoid-break" style="margin-bottom:14px;">
+    <div class="section-header">5. Ödeme ve Teslim Takvimi</div>
     <div class="grid-2">
       <div class="card-muted">
         <div style="font-weight:bold;font-size:11px;color:#0f172a;margin-bottom:3px;">📅 Uygulama Süreci</div>
@@ -718,17 +752,17 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
     </div>` : ''}
   </div>` : ''}
 
-  <!-- 5. TEKLİF EKLERİ VE GÖRSELLERİ -->
+  <!-- 6. TEKLİF EKLERİ VE GÖRSELLERİ -->
   ${attachments.length > 0 ? `
-  <div data-print-section="attachments" data-print-label="5. Teklif Ekleri ve Görselleri" class="avoid-break" style="margin-bottom:14px;">
-    <div class="section-header">5. Teklif Ekleri ve Görselleri</div>
-    <div style="display:grid;grid-template-columns:${attachments.length === 1 ? '1fr' : '1fr 1fr'};gap:12px;">
+  <div data-print-section="attachments" data-print-label="6. Teklif Ekleri ve Görselleri" style="margin-bottom:14px;">
+    <div class="section-header">6. Teklif Ekleri ve Görselleri</div>
+    <div style="display:grid;grid-template-columns:${attachments.length === 1 ? '1fr' : '1fr 1fr'};gap:10px;">
       ${attachments
         .map(
           (img, idx) => `
-        <div class="card" style="text-align:center;">
-          <img src="${e(img.url)}" alt="${e(img.caption)}" style="max-height:240px;max-width:100%;object-fit:contain;border-radius:6px;margin-bottom:6px;" />
-          <div style="font-size:10px;font-weight:bold;color:#334155;">Ek ${idx + 1}: ${e(img.caption)}</div>
+        <div class="card avoid-break" style="text-align:center;">
+          <img src="${e(img.url)}" alt="${e(img.caption)}" style="max-height:220px;max-width:100%;object-fit:contain;border-radius:6px;margin-bottom:6px;" />
+          <div style="font-size:9.5px;font-weight:bold;color:#334155;">Ek ${idx + 1}: ${e(img.caption)}</div>
         </div>`
         )
         .join('')}
@@ -736,10 +770,10 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
   </div>
   ` : ''}
 
-  <!-- 6. KURUMSAL TAAHHÜTLER VE HUKUKİ KORUMA PROTOKOLÜ -->
+  <!-- 7. KURUMSAL TAAHHÜTLER VE HUKUKİ KORUMA PROTOKOLÜ -->
   ${presentation.showLegalTaahhut ? `
-  <div data-print-section="legal_commitments" data-print-label="6. Kurumsal Taahhütler ve Hukuki Koruma" class="avoid-break" style="margin-bottom:14px;">
-    <div class="section-header">6. Kurumsal Taahhütler ve Hukuki Koruma Protokolü</div>
+  <div data-print-section="legal_commitments" data-print-label="7. Kurumsal Taahhütler ve Hukuki Koruma" style="margin-bottom:14px;">
+    <div class="section-header">7. Kurumsal Taahhütler ve Hukuki Koruma Protokolü</div>
     <div class="grid-3">
       <div class="card-muted" style="border-left:3px solid #4f46e5; margin-bottom:8px;">
         <div style="font-weight:bold;font-size:10px;color:#1e1b4b;margin-bottom:2px;">🏛️ Yasal Garanti (TBK m. 478)</div>
@@ -784,34 +818,34 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
         </p>
       </div>
     </div>
-    <div style="margin-top:4px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;font-size:8.5px;color:#64748b;line-height:1.4;">
+    <div class="avoid-break" style="margin-top:4px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;font-size:8.5px;color:#64748b;line-height:1.4;">
       <strong>📌 Mücbir Sebep & Resmî Süreç Bilgilendirmesi:</strong> Belirtilen teslim süresi, belediye yapı ruhsatının kesinleştiği tarihten itibaren başlar. Doğal afetler, resmî kurum (Belediye, Bakanlık vb.) imar onay veya askı süreçleri ve altyapı sağlayıcı kurumların (İSKİ, İGDAŞ, BEDAŞ vb.) resmî onay süreçlerindeki gecikmeler yasal olarak süreye ilave edilir.
     </div>
   </div>` : ''}
 
   <!-- TEKLİF EK MADDELERİ VE ÖZEL AÇIKLAMALAR -->
   ${publicNotes.length > 0 ? `
-  <div data-print-section="public_notes" data-print-label="Proje Açıklamaları ve Özel Notlar" class="avoid-break" style="margin-bottom:14px;">
+  <div data-print-section="public_notes" data-print-label="Proje Açıklamaları ve Özel Notlar" style="margin-bottom:14px;">
     <div class="section-header">Proje Açıklamaları ve Özel Notlar</div>
-    <div class="card-muted" style="font-size:9.5px;color:#334155;line-height:1.5;white-space:pre-wrap;">${e(publicNotes)}</div>
+    <div class="card-muted" style="font-size:9.5px;color:#334155;line-height:1.5;white-space:pre-wrap;break-inside:auto;page-break-inside:auto;">${e(publicNotes)}</div>
   </div>
   ` : ''}
   ${additionalClauses.length > 0 ? `
-  <div data-print-section="additional_clauses" data-print-label="Teklif Ek Maddeleri ve Özel Hükümler" class="avoid-break" style="margin-bottom:14px;">
+  <div data-print-section="additional_clauses" data-print-label="Teklif Ek Maddeleri ve Özel Hükümler" style="margin-bottom:14px;">
     <div class="section-header">Teklif Ek Maddeleri ve Özel Hükümler</div>
-    <div class="card-muted">
+    <div class="card-muted" style="break-inside:auto;page-break-inside:auto;">
       <ol style="margin:0;padding-left:16px;font-size:9.5px;color:#334155;line-height:1.45;">
-        ${additionalClauses.map((clause) => `<li style="margin-bottom:3px;">${e(clause)}</li>`).join('')}
+        ${additionalClauses.map((clause) => `<li class="pdf-atomic" style="margin-bottom:4px;break-inside:avoid;page-break-inside:avoid;">${e(clause)}</li>`).join('')}
       </ol>
     </div>
   </div>
   ` : ''}
 
-  <!-- 7. MARKA KATALOĞU VE KALİTE ÇÖZÜM ORTAKLARI (VEYA MUADİLLERİ) -->
-  <div data-print-section="brand_catalog" data-print-label="7. Marka Kataloğu ve Çözüm Ortakları" class="avoid-break" style="margin-bottom:16px;">
-    <div class="section-header">7. Marka Kataloğu ve Çözüm Ortakları (Veya Muadilleri)</div>
+  <!-- 8. MARKA KATALOĞU VE KALİTE ÇÖZÜM ORTAKLARI (VEYA MUADİLLERİ) -->
+  <div data-print-section="brand_catalog" data-print-label="8. Marka Kataloğu ve Çözüm Ortakları" style="margin-bottom:16px;">
+    <div class="section-header">8. Marka Kataloğu ve Çözüm Ortakları (Veya Muadilleri)</div>
     <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:12px; margin-bottom:8px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:1px solid #e2e8f0; padding-bottom:6px;">
+      <div class="avoid-break" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:1px solid #e2e8f0; padding-bottom:6px;">
         <span style="font-size:10.5px; font-weight:800; color:#0f172a; text-transform:uppercase; font-family:sans-serif;">
           🏆 Projede Kullanılacak A-Kalite Marka Grupları
         </span>
@@ -821,7 +855,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
       </div>
 
       <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px;">
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 100 30" style="background:#1e3a8a; border-radius:4px;">
               <text x="50" y="21" font-family="sans-serif" font-weight="900" font-size="16" fill="#ffffff" text-anchor="middle">E.C.A.</text>
@@ -832,7 +866,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">Armatür, Batarya & Isıtma</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 110 30" style="background:#0d9488; border-radius:4px;">
               <text x="55" y="21" font-family="sans-serif" font-weight="900" font-size="15" fill="#ffffff" text-anchor="middle">ARTEMA</text>
@@ -842,7 +876,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">Banyo & Mutfak Armatürleri</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 100 30" style="background:#0f172a; border-radius:4px;">
               <text x="50" y="21" font-family="sans-serif" font-weight="900" font-size="16" fill="#ffffff" text-anchor="middle">VitrA</text>
@@ -853,7 +887,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">Vitrifiye, Seramik & Banyo</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 100 30" style="background:#dc2626; border-radius:4px;">
               <text x="50" y="21" font-family="sans-serif" font-weight="900" font-size="16" fill="#ffffff" text-anchor="middle">KALE</text>
@@ -863,7 +897,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">Seramik, Çelik Kapı & Kilit</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 100 30" style="background:#e11d48; border-radius:4px;">
               <text x="50" y="21" font-family="sans-serif" font-weight="900" font-size="15" fill="#ffffff" text-anchor="middle">REHAU</text>
@@ -873,7 +907,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">A Sınıfı Alman PVC Profil</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 100 30" style="background:#0284c7; border-radius:4px;">
               <text x="50" y="21" font-family="sans-serif" font-weight="900" font-size="15" fill="#ffffff" text-anchor="middle">WINSA</text>
@@ -883,7 +917,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">PVC Pencere & Kapı Sistemleri</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 110 30" style="background:#2563eb; border-radius:4px;">
               <text x="55" y="20" font-family="sans-serif" font-weight="900" font-size="13" fill="#ffffff" text-anchor="middle">ŞİŞECAM</text>
@@ -893,7 +927,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">Isıcam Konfor Çift Cam</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 100 30" style="background:#0369a1; border-radius:4px;">
               <text x="50" y="20" font-family="sans-serif" font-weight="900" font-size="14" fill="#ffffff" text-anchor="middle">GEBERIT</text>
@@ -903,7 +937,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">Gömme Rezervuar & Tesisat</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 120 30" style="background:#4f46e5; border-radius:4px;">
               <text x="60" y="20" font-family="sans-serif" font-weight="900" font-size="11" fill="#ffffff" text-anchor="middle">KÜTAHYA SERAMİK</text>
@@ -913,7 +947,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">Porselen & Granit Kaplama</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 125 30" style="background:#059669; border-radius:4px;">
               <text x="62" y="20" font-family="sans-serif" font-weight="900" font-size="10" fill="#ffffff" text-anchor="middle">ÇANAKKALE SERAMİK</text>
@@ -923,7 +957,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">Zemin & Duvar Kaplamaları</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 100 30" style="background:#0284c7; border-radius:4px;">
               <text x="50" y="21" font-family="sans-serif" font-weight="900" font-size="15" fill="#ffffff" text-anchor="middle">DAIKIN</text>
@@ -933,7 +967,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">Inverter Klima & Soğutma</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 120 30" style="background:#dc2626; border-radius:4px;">
               <text x="60" y="20" font-family="sans-serif" font-weight="900" font-size="11" fill="#ffffff" text-anchor="middle">MITSUBISHI</text>
@@ -943,7 +977,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">İklimlendirme & Isı Pompası</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 120 30" style="background:#ea580c; border-radius:4px;">
               <text x="60" y="20" font-family="sans-serif" font-weight="900" font-size="11" fill="#ffffff" text-anchor="middle">VIESSMANN</text>
@@ -953,7 +987,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">Yoğuşmalı Kombi & Isıtma</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 100 30" style="background:#15803d; border-radius:4px;">
               <text x="50" y="21" font-family="sans-serif" font-weight="900" font-size="16" fill="#ffffff" text-anchor="middle">DESİ</text>
@@ -963,7 +997,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">Motorlu Akıllı Kilit Sistemleri</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 100 30" style="background:#b45309; border-radius:4px;">
               <text x="50" y="20" font-family="sans-serif" font-weight="900" font-size="14" fill="#ffffff" text-anchor="middle">SOMFY</text>
@@ -973,7 +1007,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">Akıllı Ev & İnterkom Sistemleri</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 100 30" style="background:#4338ca; border-radius:4px;">
               <text x="50" y="21" font-family="sans-serif" font-weight="900" font-size="16" fill="#ffffff" text-anchor="middle">KONE</text>
@@ -983,7 +1017,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">Sessiz Otomatik Asansör</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 110 30" style="background:#0f766e; border-radius:4px;">
               <text x="55" y="21" font-family="sans-serif" font-weight="900" font-size="15" fill="#ffffff" text-anchor="middle">AKSA</text>
@@ -1004,15 +1038,15 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
         </div>
       </div>
 
-      <div style="margin-top:10px; padding:8px 10px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; font-size:8.5px; color:#1e40af; line-height:1.45; font-family:sans-serif;">
+      <div class="avoid-break" style="margin-top:10px; padding:8px 10px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; font-size:8.5px; color:#1e40af; line-height:1.45; font-family:sans-serif;">
         <strong>📌 Noter Onaylı Şartname Beyanı:</strong> Teklif dosyasında ve şartnamede ismi geçen tüm markalar veya dengi teknik standartlara sahip 1. sınıf TSE / CE / ISO belgeli muadilleri imalat sürecinde yüklenici firma tarafından kullanılacaktır. Marka seçimlerinde stok durumu, tedarik imkanları ve mimari uyum esas alınır.
       </div>
     </div>
   </div>
 
-  <!-- 8. YETKİLİ İMZA VE KAŞE PROTOKOLÜ -->
+  <!-- 9. YETKİLİ İMZA VE KAŞE PROTOKOLÜ -->
   ${presentation.showContractorSignature ? `
-  <div data-print-section="signatures" data-print-label="8. Yetkili İmza ve Kaşe Protokolü" class="avoid-break" style="margin-top:16px;border-top:2px solid #0f172a;padding-top:14px;">
+  <div data-print-section="signatures" data-print-label="9. Yetkili İmza ve Kaşe Protokolü" class="avoid-break" style="margin-top:16px;border-top:2px solid #0f172a;padding-top:14px;">
     <div class="grid-2">
       <div style="text-align:center;border-right:1px dashed #cbd5e1;padding-right:16px;">
         <div style="font-weight:bold;font-size:11px;color:#0f172a;">ARSA SAHİPLERİ / BİNA YÖNETİMİ</div>
@@ -1066,6 +1100,10 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
       </div>
     </div>
   </div>` : ''}
+        </td>
+      </tr>
+    </tbody>
+  </table>
 </body>
 </html>`;
 }

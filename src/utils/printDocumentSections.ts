@@ -156,7 +156,7 @@ export function cloneElementToStandaloneHtml(
 
   const style = output.createElement('style');
   style.textContent = `
-    @page { size: A4 portrait; margin: 12mm 10mm; }
+    @page { size: A4 portrait; margin: 14mm 12mm 16mm 12mm; }
     * { box-sizing: border-box; }
     html, body {
       background: #ffffff !important;
@@ -166,13 +166,14 @@ export function cloneElementToStandaloneHtml(
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
     }
-    body { padding: 14px; }
+    body { padding: 14mm 12mm 16mm 12mm; max-width: 210mm; margin: 0 auto; }
+    @media print { body { padding: 0 !important; max-width: 100% !important; } }
     .no-print, .print\\:hidden { display: none !important; }
     .overflow-x-auto { overflow: visible !important; }
     table { break-inside: auto !important; page-break-inside: auto !important; }
     thead { display: table-header-group; }
     tr { break-inside: avoid !important; page-break-inside: avoid !important; }
-    h2, h3, h4 { break-after: avoid; }
+    h1, h2, h3, h4 { break-after: avoid !important; page-break-after: avoid !important; }
     ${extraCss}
   `;
   output.head.append(style);

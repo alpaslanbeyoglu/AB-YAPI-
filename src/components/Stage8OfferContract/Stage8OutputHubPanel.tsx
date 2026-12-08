@@ -20,6 +20,13 @@ import {
   PrintDocumentSection,
 } from '../../utils/printDocumentSections';
 import { PrintPreviewModal } from '../PrintPreviewModal';
+import {
+  A4_MM,
+  A4_PX,
+  collectDocumentLayoutMetrics,
+  computeSmartPageSlices,
+} from '../../utils/a4Pagination';
+import { printIframeElement } from '../../utils/pdfExport';
 
 export type OutputDocumentKind = 'offer' | 'contract';
 
@@ -48,8 +55,8 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
   onPrintDocument,
   onExportPdfDocument,
 }) => {
-  const pageWidth = (210 * 96) / 25.4;
-  const pageHeight = (297 * 96) / 25.4;
+  const pageWidth = A4_PX.width;
+  const pageHeight = A4_PX.height;
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -61,6 +68,9 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
   const [manualZoom, setManualZoom] = useState<number | null>(null);
   const [availableWidth, setAvailableWidth] = useState(0);
   const [contentHeight, setContentHeight] = useState<number>(pageHeight);
+  const [pageBreakMarkers, setPageBreakMarkers] = useState<
+    Array<{ top: number; usesRepeatingHeader: boolean }>
+  >([]);
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState(false);
   const [isFullModalOpen, setIsFullModalOpen] = useState(false);
@@ -120,15 +130,37 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
     if (!iframe) return;
     try {
       const doc = iframe.contentDocument || iframe.contentWindow?.document;
-      if (!doc) return;
+      if (!doc || !doc.body) return;
       const measured = Math.max(
-        doc.body?.scrollHeight || 0,
+        doc.body.scrollHeight || 0,
         doc.documentElement?.scrollHeight || 0,
         pageHeight
       );
-      setContentHeight(measured + 24);
+      setContentHeight(measured + 16);
+
+      const metrics = collectDocumentLayoutMetrics(doc, doc.body);
+      const domPageContentHeight = Math.floor(
+        (metrics.contentWidth * A4_MM.contentHeight) / A4_MM.contentWidth
+      );
+      const repeatingHeaderReservePx =
+        metrics.repeatingHeaderHeight > 0 ? metrics.repeatingHeaderHeight + 14 : 0;
+      const slices = computeSmartPageSlices({
+        totalHeight: metrics.contentHeight,
+        pageContentHeight: domPageContentHeight,
+        atomicBlocks: metrics.atomicBlocks,
+        forcedBreaksAfter: metrics.forcedBreaksAfter,
+        repeatingHeaderReservePx,
+        headerAlreadyInFirstFlowPage: true,
+        ownHeaderRanges: metrics.ownHeaderRanges,
+      });
+      const markers = slices.slice(0, -1).map((s, idx) => ({
+        top: metrics.contentTopOffset + s.endY,
+        usesRepeatingHeader: Boolean(slices[idx + 1]?.usesRepeatingHeader),
+      }));
+      setPageBreakMarkers(markers);
     } catch {
       setContentHeight(pageHeight);
+      setPageBreakMarkers([]);
     }
   };
 
@@ -145,7 +177,7 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
     availableWidth > 0 ? Math.min(100, Math.max(32, Math.floor((availableWidth / pageWidth) * 100))) : 80;
   const zoom = manualZoom ?? fitZoom;
   const scale = zoom / 100;
-  const estimatedPages = Math.max(1, Math.ceil((contentHeight - 24) / pageHeight));
+  const estimatedPages = Math.max(1, pageBreakMarkers.length + 1);
 
   const setHiddenForCurrent = (nextIds: string[]) => {
     setHiddenByDoc((prev) => ({ ...prev, [activeDocument]: nextIds }));
@@ -254,7 +286,7 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
             </div>
 
             <span className={`text-xs font-mono tabular-nums ${mutedCls}`}>
-              A4 Dikey · ~{estimatedPages} Sayfa · {includedCount}/{sections.length} bölüm
+              A4 Dikey (14/12/16mm) · {estimatedPages} Sayfa · {includedCount}/{sections.length} bölüm
             </span>
           </div>
 
@@ -312,7 +344,13 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
 
             <button
               type="button"
-              onClick={() => onPrintDocument(activeDocument, filteredHtml)}
+              onClick={() => {
+                if (iframeRef.current?.contentWindow) {
+                  printIframeElement(iframeRef.current, filteredHtml, currentTitle);
+                } else {
+                  onPrintDocument(activeDocument, filteredHtml);
+                }
+              }}
               className={`min-h-9 inline-flex items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                 isDark
                   ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
@@ -440,19 +478,18 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
                   transform: `scale(${scale})`,
                 }}
               />
-              {estimatedPages > 1 &&
-                Array.from({ length: estimatedPages - 1 }).map((_, idx) => (
-                  <div
-                    key={idx}
-                    aria-hidden="true"
-                    className="pointer-events-none absolute left-0 right-0 border-t border-dashed border-indigo-400/60 flex justify-end"
-                    style={{ top: (idx + 1) * pageHeight * scale }}
-                  >
-                    <span className="bg-indigo-600 text-white text-[9px] font-mono tabular-nums font-semibold px-1.5 py-0.5 rounded-bl">
-                      Sayfa {idx + 2}
-                    </span>
-                  </div>
-                ))}
+              {pageBreakMarkers.map((marker, idx) => (
+                <div
+                  key={idx}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-0 right-0 border-t border-dashed border-indigo-500/70 flex justify-end"
+                  style={{ top: marker.top * scale }}
+                >
+                  <span className="bg-indigo-600 text-white text-[9px] font-mono tabular-nums font-semibold px-1.5 py-0.5 rounded-bl">
+                    Sayfa {idx + 2}{marker.usesRepeatingHeader ? ' · Antet' : ''}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         </div>

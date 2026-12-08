@@ -16,6 +16,13 @@ import {
   extractPrintSections,
   PrintDocumentSection,
 } from '../utils/printDocumentSections';
+import {
+  A4_MM,
+  A4_PX,
+  collectDocumentLayoutMetrics,
+  computeSmartPageSlices,
+} from '../utils/a4Pagination';
+import { printIframeElement } from '../utils/pdfExport';
 
 interface PrintPreviewModalProps {
   isOpen: boolean;
@@ -40,8 +47,8 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   hiddenSectionIds: controlledHiddenIds,
   onChangeHiddenSectionIds,
 }) => {
-  const pageWidth = (210 * 96) / 25.4; // ~793.7px
-  const pageHeight = (297 * 96) / 25.4; // ~1122.5px
+  const pageWidth = A4_PX.width; // ~793.7px
+  const pageHeight = A4_PX.height; // ~1122.5px
   const viewportRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -49,6 +56,9 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   const [manualZoom, setManualZoom] = useState<number | null>(null);
   const [availableWidth, setAvailableWidth] = useState(0);
   const [contentHeight, setContentHeight] = useState<number>(pageHeight);
+  const [pageBreakMarkers, setPageBreakMarkers] = useState<
+    Array<{ top: number; usesRepeatingHeader: boolean }>
+  >([]);
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState(false);
   const [showMobileSections, setShowMobileSections] = useState(false);
@@ -108,13 +118,36 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
     if (!iframe) return;
     try {
       const doc = iframe.contentDocument || iframe.contentWindow?.document;
-      if (!doc) return;
-      const bodyHeight = doc.body?.scrollHeight || 0;
+      if (!doc || !doc.body) return;
+      const bodyHeight = doc.body.scrollHeight || 0;
       const docElHeight = doc.documentElement?.scrollHeight || 0;
       const measured = Math.max(bodyHeight, docElHeight, pageHeight);
-      setContentHeight(measured + 24);
+      setContentHeight(measured + 16);
+
+      const metrics = collectDocumentLayoutMetrics(doc, doc.body);
+      const domPageContentHeight = Math.floor(
+        (metrics.contentWidth * A4_MM.contentHeight) / A4_MM.contentWidth
+      );
+      const repeatingHeaderReservePx =
+        metrics.repeatingHeaderHeight > 0 ? metrics.repeatingHeaderHeight + 14 : 0;
+      const slices = computeSmartPageSlices({
+        totalHeight: metrics.contentHeight,
+        pageContentHeight: domPageContentHeight,
+        atomicBlocks: metrics.atomicBlocks,
+        forcedBreaksAfter: metrics.forcedBreaksAfter,
+        repeatingHeaderReservePx,
+        headerAlreadyInFirstFlowPage: true,
+        ownHeaderRanges: metrics.ownHeaderRanges,
+      });
+      setPageBreakMarkers(
+        slices.slice(0, -1).map((s, idx) => ({
+          top: metrics.contentTopOffset + s.endY,
+          usesRepeatingHeader: Boolean(slices[idx + 1]?.usesRepeatingHeader),
+        }))
+      );
     } catch {
       setContentHeight(pageHeight);
+      setPageBreakMarkers([]);
     }
   };
 
@@ -134,7 +167,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
     availableWidth > 0 ? Math.min(100, Math.max(30, Math.floor((availableWidth / pageWidth) * 100))) : 90;
   const zoom = manualZoom ?? fitZoom;
   const scale = zoom / 100;
-  const estimatedPageCount = Math.max(1, Math.ceil((contentHeight - 24) / pageHeight));
+  const estimatedPageCount = Math.max(1, pageBreakMarkers.length + 1);
 
   const toggleSection = (section: PrintDocumentSection) => {
     if (section.required) return;
@@ -178,6 +211,11 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   };
 
   const handlePrintClick = () => {
+    const iframe = iframeRef.current;
+    if (iframe?.contentWindow && iframe.contentDocument?.body?.innerHTML.trim()) {
+      printIframeElement(iframe, filteredHtml, documentTitle);
+      return;
+    }
     onPrint(filteredHtml);
   };
 
@@ -225,9 +263,9 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               {documentTitle}
             </h2>
             <div className={`mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono tabular-nums ${mutedCls}`}>
-              <span>A4 Dikey</span>
+              <span>A4 Dikey (14/12/16mm)</span>
               <span aria-hidden="true">·</span>
-              <span>~{estimatedPageCount} Sayfa</span>
+              <span>{estimatedPageCount} Sayfa</span>
               {hasSections && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -427,23 +465,19 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                 }}
               />
 
-              {/* Subtle visual A4 page-break reference lines for multi-page documents */}
-              {estimatedPageCount > 1 &&
-                Array.from({ length: estimatedPageCount - 1 }).map((_, idx) => {
-                  const topPx = (idx + 1) * pageHeight * scale;
-                  return (
-                    <div
-                      key={idx}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute left-0 right-0 border-t border-dashed border-indigo-400/60 flex justify-end"
-                      style={{ top: topPx }}
-                    >
-                      <span className="bg-indigo-600 text-white text-[9px] font-mono tabular-nums font-semibold px-1.5 py-0.5 rounded-bl">
-                        Sayfa {idx + 2}
-                      </span>
-                    </div>
-                  );
-                })}
+              {/* Real non-cutting A4 page-break reference lines matching PDF/Print */}
+              {pageBreakMarkers.map((marker, idx) => (
+                <div
+                  key={idx}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-0 right-0 border-t border-dashed border-indigo-500/70 flex justify-end"
+                  style={{ top: marker.top * scale }}
+                >
+                  <span className="bg-indigo-600 text-white text-[9px] font-mono tabular-nums font-semibold px-1.5 py-0.5 rounded-bl">
+                    Sayfa {idx + 2}{marker.usesRepeatingHeader ? ' · Antet' : ''}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         </div>
