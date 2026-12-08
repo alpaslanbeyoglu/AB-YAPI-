@@ -769,6 +769,9 @@ export function syncLandownersAndDistributeFlats(
     };
   });
 
+  const ownerByIdMap = new Map<string, LandownerItem>();
+  nextLandowners.forEach((o) => ownerByIdMap.set(o.id, o));
+
   if (shouldDistribute && ownerFlats.length > 0 && nextLandowners.length > 0) {
     // Konutları öncelikli olarak Malik 1..N'e birebir ata, kalan (dükkan veya ilave daire) bölümleri ata
     const residentialOwnerFlats = ownerFlats.filter(
@@ -797,6 +800,8 @@ export function syncLandownersAndDistributeFlats(
     nextFlats = nextFlats.map((flat) => {
       const assignedOwner = assignmentMap.get(flat.id);
       if (!assignedOwner) return flat;
+      const displayName = formatLandownerDisplayName(assignedOwner);
+      const ownerTc = (assignedOwner.tcOrTaxNo || '').trim();
       const shouldUpdateName =
         Boolean(options?.forceAutoDistribute) ||
         isPlaceholderOwnerName(flat.name) ||
@@ -808,15 +813,28 @@ export function syncLandownersAndDistributeFlats(
         ...flat,
         isContractorShare: false,
         ownerId: assignedOwner.id,
-        name: shouldUpdateName ? assignedOwner.name : flat.name,
-        tc:
-          assignedOwner.tcOrTaxNo && assignedOwner.tcOrTaxNo.trim()
-            ? assignedOwner.tcOrTaxNo
-            : flat.tc,
+        name: shouldUpdateName ? displayName : flat.name,
+        tc: ownerTc,
       };
     });
 
     nextDistributionMode = ownerFlats.length > targetOwnerCount ? 'manual' : 'auto';
+  } else if (nextLandowners.length > 0) {
+    // Dağıtım yeniden çalışmasa bile bağlı bölümlerin ad/TC alanlarını merkezi malik kaydıyla tazele
+    nextFlats = nextFlats.map((flat) => {
+      if (flat.isContractorShare || contractorSet.has(flat.id)) {
+        return isPlaceholderOwnerTc(flat.tc) ? { ...flat, tc: '' } : flat;
+      }
+      if (flat.ownerId && ownerByIdMap.has(flat.ownerId)) {
+        const matched = ownerByIdMap.get(flat.ownerId)!;
+        return {
+          ...flat,
+          name: formatLandownerDisplayName(matched),
+          tc: (matched.tcOrTaxNo || '').trim(),
+        };
+      }
+      return isPlaceholderOwnerTc(flat.tc) ? { ...flat, tc: '' } : flat;
+    });
   }
 
   nextFlats = enforceSingleGrantPerOwnerOnFlats(
@@ -1299,23 +1317,28 @@ export function applyCalculatorParamsUpdate(
   const landownerCountExplicitlyUpdated =
     Object.prototype.hasOwnProperty.call(newParamsOrUpdates, 'landownerCount') &&
     newParams.landownerCount !== prevParams.landownerCount;
+  const landownersExplicitlyUpdated = Object.prototype.hasOwnProperty.call(
+    newParamsOrUpdates,
+    'landowners'
+  );
 
   let syncedLandowners = newParams.landowners;
-  let syncedLandownerCount = newParams.landownerCount;
+  let syncedLandownerCount =
+    landownersExplicitlyUpdated && !landownerCountExplicitlyUpdated
+      ? Array.isArray(newParams.landowners)
+        ? newParams.landowners.length
+        : newParams.landownerCount
+      : newParams.landownerCount;
   let syncedDistributionMode = newParams.ownerDistributionMode;
 
-  if (
-    landownerCountExplicitlyUpdated ||
-    ((newParams.landownerCount !== undefined && newParams.landownerCount > 0) &&
-      (!flatsExplicitlyUpdated || contractorIdsExplicitlyUpdated))
-  ) {
+  if (landownerCountExplicitlyUpdated && !landownersExplicitlyUpdated) {
     const distResult = syncLandownersAndDistributeFlats(
       {
         ...newParams,
         flats: synchronizedFlats,
         contractorFlatIds: sanitizedContractorIds,
       },
-      { forceAutoDistribute: landownerCountExplicitlyUpdated }
+      { forceAutoDistribute: true }
     );
     synchronizedFlats = distResult.flats;
     syncedLandowners = distResult.landowners;
@@ -2897,7 +2920,7 @@ function isPlaceholderOwnerName(name?: string | null): boolean {
   );
 }
 
-function isPlaceholderOwnerTc(tc?: string | null): boolean {
+export function isPlaceholderOwnerTc(tc?: string | null): boolean {
   if (!tc) return true;
   const trimmed = tc.trim();
   if (!trimmed || trimmed === '-') return true;
@@ -3223,15 +3246,16 @@ export function ensureUnifiedOwnersAndFlatsSync(
       };
     }
 
-    // 1. Geçerli ownerId varsa eşleştir
+    // 1. Geçerli ownerId varsa eşleştir — ad ve TC her zaman merkezi malik kaydından alınır
     if (flat.ownerId && ownerById.has(flat.ownerId)) {
       const matched = ownerById.get(flat.ownerId)!;
+      const matchedTc = (matched.tcOrTaxNo || '').trim();
       return {
         ...flat,
         isContractorShare: false,
         ownerId: matched.id,
-        name: matched.name,
-        tc: matched.tcOrTaxNo && matched.tcOrTaxNo.trim() ? matched.tcOrTaxNo : flat.tc,
+        name: formatLandownerDisplayName(matched),
+        tc: matchedTc || (isPlaceholderOwnerTc(flat.tc) ? '' : (flat.tc || '').trim()),
       };
     }
 
@@ -3249,12 +3273,13 @@ export function ensureUnifiedOwnersAndFlatsSync(
     const nameKey = normalizedName.toLocaleLowerCase('tr-TR');
     if (ownerByNameLower.has(nameKey)) {
       const matched = ownerByNameLower.get(nameKey)!;
+      const matchedTc = (matched.tcOrTaxNo || '').trim();
       return {
         ...flat,
         isContractorShare: false,
         ownerId: matched.id,
-        name: matched.name,
-        tc: matched.tcOrTaxNo && matched.tcOrTaxNo.trim() ? matched.tcOrTaxNo : flat.tc,
+        name: formatLandownerDisplayName(matched),
+        tc: matchedTc || (isPlaceholderOwnerTc(flat.tc) ? '' : (flat.tc || '').trim()),
       };
     }
 
@@ -3641,6 +3666,470 @@ export function updateUnifiedOwnerFieldOnFlat(
     flats: nextFlats,
     landowners: nextLandowners,
   };
+}
+
+/**
+ * Kayıtlı arsa maliğinin tüm ekranlarda (tablo, kart, şema, sözleşme, teklif)
+ * kullanılacak standart görünen adını üretir.
+ */
+export function formatLandownerDisplayName(
+  owner: Pick<LandownerItem, 'name' | 'companyName'>
+): string {
+  const baseName = (owner.name || '').trim();
+  const company = (owner.companyName || '').trim();
+  if (!baseName) return company || 'İsimsiz Malik';
+  return company ? `${baseName} (${company})` : baseName;
+}
+
+/**
+ * Bir arsa maliğinin geçerli tapu hisse yüzdesini (%) tek kuraldan okur.
+ * `sharePercent` pozitifse doğrudan onu, yoksa `landShareNumerator / landShareDenominator`
+ * oranından türetilmiş yüzdeyi döndürür.
+ */
+export function resolveLandownerSharePercent(
+  owner: Pick<LandownerItem, 'sharePercent' | 'landShareNumerator' | 'landShareDenominator'>,
+  fallbackDenominator: number = 1000
+): number {
+  if (owner.sharePercent !== undefined && Number.isFinite(owner.sharePercent) && owner.sharePercent > 0) {
+    return Math.round(owner.sharePercent * 100) / 100;
+  }
+  const den = Math.max(1, Number(owner.landShareDenominator) || fallbackDenominator || 1000);
+  if (
+    owner.sharePercent === undefined &&
+    owner.landShareNumerator !== undefined &&
+    Number.isFinite(owner.landShareNumerator) &&
+    owner.landShareNumerator > 0
+  ) {
+    return Math.round(((owner.landShareNumerator / den) * 100) * 100) / 100;
+  }
+  if (
+    owner.sharePercent === 0 &&
+    owner.landShareNumerator !== undefined &&
+    Number.isFinite(owner.landShareNumerator) &&
+    owner.landShareNumerator > 0
+  ) {
+    return Math.round(((owner.landShareNumerator / den) * 100) * 100) / 100;
+  }
+  return 0;
+}
+
+/**
+ * Her kayıtlı malik için tapu arsa payına karşılık gelen parsel alanını (m²) hesaplar.
+ * Toplam hisse %100 ise yuvarlama farkını (0,01 m²) son pozitif hisseli malike dengeleyerek
+ * satır toplamının parsel alanıyla birebir tutmasını sağlar.
+ */
+export function computeBalancedLandownerLandAreas(
+  landowners: readonly LandownerItem[],
+  landArea: number,
+  fallbackDenominator: number = 1000
+): Map<string, number> {
+  const result = new Map<string, number>();
+  const safeLandArea = Number.isFinite(landArea) && landArea > 0 ? landArea : 0;
+  if (landowners.length === 0 || safeLandArea <= 0) {
+    landowners.forEach((o) => result.set(o.id, 0));
+    return result;
+  }
+
+  const pcts = landowners.map((o) => resolveLandownerSharePercent(o, fallbackDenominator));
+  const totalPct = pcts.reduce((sum, p) => sum + p, 0);
+  const isExact100 = Math.abs(totalPct - 100) <= 0.05;
+
+  let lastPositiveIdx = -1;
+  pcts.forEach((p, idx) => {
+    if (p > 0) lastPositiveIdx = idx;
+  });
+
+  let runningSqm = 0;
+  landowners.forEach((owner, idx) => {
+    const pct = pcts[idx];
+    if (pct <= 0) {
+      result.set(owner.id, 0);
+      return;
+    }
+    if (isExact100 && idx === lastPositiveIdx) {
+      const residual = Math.max(0, Math.round((safeLandArea - runningSqm) * 100) / 100);
+      result.set(owner.id, residual);
+    } else {
+      const sqm = Math.round(((safeLandArea * pct) / 100) * 100) / 100;
+      runningSqm = Math.round((runningSqm + sqm) * 100) / 100;
+      result.set(owner.id, sqm);
+    }
+  });
+
+  return result;
+}
+
+/**
+ * Kayıtlı maliklerin hisse yüzdelerini (`sharePercent`) 4. aşamadaki bağlı bağımsız bölümlerin
+ * `landShareNumerator / landShareDenominator` değerlerine m² ağırlıklı ve kayıpsız yansıtır.
+ */
+export function syncFlatLandSharesFromLandowners(
+  params: Pick<ProjectParams, 'flats' | 'contractorFlatIds' | 'totalLandShareDenominator'>,
+  landowners: readonly LandownerItem[]
+): {
+  flats: FlatItem[];
+  landowners: LandownerItem[];
+} {
+  const denom = Math.max(1, Number(params.totalLandShareDenominator) || 1000);
+  const contractorSet = new Set<number>(params.contractorFlatIds || []);
+  const sourceFlats = Array.isArray(params.flats) ? [...params.flats] : [];
+
+  const contractorPoolNum = sourceFlats
+    .filter((f) => Boolean(f.isContractorShare) || contractorSet.has(f.id))
+    .reduce((sum, f) => sum + Math.max(0, f.landShareNumerator || 0), 0);
+  const ownerPoolNum = Math.max(1, denom - Math.min(contractorPoolNum, denom - 1));
+
+  const flatTargetMap = new Map<number, number>();
+  const ownerTargetNumMap = new Map<string, number>();
+
+  landowners.forEach((owner) => {
+    const pct = resolveLandownerSharePercent(owner, denom);
+    const targetOwnerNum = Math.round((pct / 100) * ownerPoolNum);
+    ownerTargetNumMap.set(owner.id, targetOwnerNum);
+
+    const units = sourceFlats.filter(
+      (f) => !f.isContractorShare && !contractorSet.has(f.id) && f.ownerId === owner.id
+    );
+    if (units.length === 0) return;
+
+    const totalUnitArea = units.reduce((s, u) => s + Math.max(1, u.area || 0), 0);
+    let acc = 0;
+    units.forEach((u, idx) => {
+      const isLast = idx === units.length - 1;
+      const share = isLast
+        ? Math.max(0, targetOwnerNum - acc)
+        : Math.round((Math.max(1, u.area || 0) / Math.max(1, totalUnitArea)) * targetOwnerNum);
+      acc += share;
+      flatTargetMap.set(u.id, share);
+    });
+  });
+
+  const nextFlats = sourceFlats.map((flat) => {
+    if (!flatTargetMap.has(flat.id)) return flat;
+    return {
+      ...flat,
+      landShareNumerator: flatTargetMap.get(flat.id)!,
+      landShareDenominator: denom,
+    };
+  });
+
+  const nextLandowners = landowners.map((owner) => {
+    const pct = resolveLandownerSharePercent(owner, denom);
+    const targetNum = ownerTargetNumMap.get(owner.id) ?? Math.round((pct / 100) * denom);
+    return {
+      ...owner,
+      sharePercent: pct,
+      landShareNumerator: targetNum,
+      landShareDenominator: denom,
+    };
+  });
+
+  return {
+    flats: nextFlats,
+    landowners: nextLandowners,
+  };
+}
+
+/**
+ * Proje başlangıcındaki (1. Aşama) merkezi Arsa Malikleri Kayıt Defteri üzerinde yapılan
+ * ekleme, güncelleme veya silme işlemlerini tüm bağımsız bölümlere (flats) tek yönlü olarak yansıtır.
+ * - Bağlı bağımsız bölümlerin ad ve TC/VKN alanları her zaman merkezi malik kaydından alınır.
+ * - Silinen bir maliğe ait bağımsız bölümler temiz biçimde "Atanmamış" durumuna geçirilir.
+ * - Eski veya sahte placeholder TC'ler hiçbir zaman başka malike sızdırılmaz.
+ * - `options.syncFlatLandShares` true ise malik hisseleri bağlı daire arsa paylarına da yansıtılır.
+ */
+export function syncFlatsWithLandownerRegistry(
+  params: Pick<
+    ProjectParams,
+    'flats' | 'contractorFlatIds' | 'totalLandShareDenominator'
+  >,
+  nextLandowners: readonly LandownerItem[],
+  options?: { syncFlatLandShares?: boolean }
+): {
+  landowners: LandownerItem[];
+  flats: FlatItem[];
+  landownerCount: number;
+} {
+  const denom = Math.max(1, Number(params.totalLandShareDenominator) || 1000);
+  const contractorSet = new Set<number>(params.contractorFlatIds || []);
+
+  const normalizedOwners: LandownerItem[] = nextLandowners.map((owner, idx) => {
+    const shareDenom = Math.max(1, Number(owner.landShareDenominator) || denom);
+    const pct = resolveLandownerSharePercent(owner, shareDenom);
+    const num =
+      owner.sharePercent !== undefined && Number.isFinite(owner.sharePercent)
+        ? Math.round((pct / 100) * shareDenom)
+        : owner.landShareNumerator !== undefined && owner.landShareNumerator >= 0
+        ? Math.round(owner.landShareNumerator)
+        : Math.round((pct / 100) * shareDenom);
+
+    return {
+      ...owner,
+      name: (owner.name || '').trim() || `Malik ${idx + 1}`,
+      companyName: owner.companyName?.trim() || undefined,
+      phone: owner.phone?.trim() || undefined,
+      email: owner.email?.trim() || undefined,
+      tcOrTaxNo: owner.tcOrTaxNo?.trim() || '',
+      existingUnitInfo: owner.existingUnitInfo?.trim() || undefined,
+      specialAgreement: owner.specialAgreement?.trim() || undefined,
+      sharePercent: pct,
+      landShareNumerator: num,
+      landShareDenominator: shareDenom,
+    };
+  });
+
+  const ownerById = new Map<string, LandownerItem>();
+  normalizedOwners.forEach((o) => ownerById.set(o.id, o));
+
+  const syncedFlats: FlatItem[] = (params.flats || []).map((flat) => {
+    const isContractor = Boolean(flat.isContractorShare) || contractorSet.has(flat.id);
+    if (isContractor) {
+      return {
+        ...flat,
+        isContractorShare: true,
+        ownerId: undefined,
+        name: 'Müteahhit',
+        tc: '',
+      };
+    }
+
+    if (flat.ownerId && ownerById.has(flat.ownerId)) {
+      const matched = ownerById.get(flat.ownerId)!;
+      return {
+        ...flat,
+        isContractorShare: false,
+        ownerId: matched.id,
+        name: formatLandownerDisplayName(matched),
+        tc: matched.tcOrTaxNo || '',
+      };
+    }
+
+    // Silinmiş malik veya henüz atanmamış bölüm -> temiz Atanmamış durumu
+    return {
+      ...flat,
+      isContractorShare: false,
+      ownerId: undefined,
+      name: 'Atanmamış',
+      tc: '',
+    };
+  });
+
+  const enforcedFlats = enforceSingleGrantPerOwnerOnFlats(
+    syncedFlats,
+    normalizedOwners,
+    params.contractorFlatIds
+  );
+
+  if (options?.syncFlatLandShares && normalizedOwners.length > 0) {
+    const shareSynced = syncFlatLandSharesFromLandowners(
+      {
+        flats: enforcedFlats,
+        contractorFlatIds: params.contractorFlatIds,
+        totalLandShareDenominator: denom,
+      },
+      normalizedOwners
+    );
+    return {
+      landowners: shareSynced.landowners,
+      flats: shareSynced.flats,
+      landownerCount: shareSynced.landowners.length,
+    };
+  }
+
+  return {
+    landowners: normalizedOwners,
+    flats: enforcedFlats,
+    landownerCount: normalizedOwners.length,
+  };
+}
+
+/**
+ * 1. Aşamadaki "Toplam Malik Sayısı" değiştirildiğinde mevcut maliklerin elle girilen
+ * ad, TC/VKN, telefon, özel hisse yüzdelerini ve mevcut bölüm tahsislerini EZMEDEN
+ * yalnızca eksik malikleri ekler veya sondan çıkarır.
+ */
+export function resizeLandownerRegistryPreservingShares(
+  params: Pick<
+    ProjectParams,
+    'flats' | 'landowners' | 'contractorFlatIds' | 'totalLandShareDenominator' | 'ownerDistributionMode'
+  >,
+  targetCountRaw: number
+): {
+  landowners: LandownerItem[];
+  flats: FlatItem[];
+  landownerCount: number;
+  ownerDistributionMode: 'auto' | 'manual';
+} {
+  const denom = Math.max(1, Number(params.totalLandShareDenominator) || 1000);
+  const targetCount = Math.max(0, Math.min(200, Math.round(Number(targetCountRaw) || 0)));
+  const currentOwners = Array.isArray(params.landowners) ? [...params.landowners] : [];
+  const contractorSet = new Set<number>(params.contractorFlatIds || []);
+
+  let nextOwners: LandownerItem[];
+  if (targetCount === 0) {
+    nextOwners = [];
+  } else if (targetCount < currentOwners.length) {
+    nextOwners = currentOwners.slice(0, targetCount);
+  } else if (targetCount > currentOwners.length) {
+    const existingShareSum = currentOwners.reduce(
+      (sum, o) => sum + resolveLandownerSharePercent(o, denom),
+      0
+    );
+    const addedCount = targetCount - currentOwners.length;
+    const remainingPct = Math.max(0, parseFloat((100 - existingShareSum).toFixed(2)));
+    const perNewPct =
+      addedCount > 0 && remainingPct > 0
+        ? parseFloat((remainingPct / addedCount).toFixed(2))
+        : 0;
+
+    let addedPctAcc = 0;
+    const appended: LandownerItem[] = Array.from({ length: addedCount }, (_, idx) => {
+      const globalIdx = currentOwners.length + idx + 1;
+      const isLastAdded = idx === addedCount - 1;
+      const sharePct =
+        remainingPct <= 0
+          ? 0
+          : isLastAdded
+          ? parseFloat(Math.max(0, remainingPct - addedPctAcc).toFixed(2))
+          : perNewPct;
+      addedPctAcc += sharePct;
+
+      return {
+        id: `owner_auto_${globalIdx}_${Date.now()}_${idx}`,
+        name: `Malik ${globalIdx}`,
+        tcOrTaxNo: '',
+        phone: '',
+        email: '',
+        companyName: '',
+        landShareNumerator: Math.round((sharePct / 100) * denom),
+        landShareDenominator: denom,
+        sharePercent: sharePct,
+        existingUnitInfo: '',
+        specialAgreement: '',
+      };
+    });
+
+    nextOwners = [...currentOwners, ...appended];
+  } else {
+    nextOwners = currentOwners;
+  }
+
+  // Mevcut atamaları koru; yeni eklenen malikler varsa yalnızca henüz atanmamış bölümlere sırayla yerleştir
+  let workingFlats = Array.isArray(params.flats) ? [...params.flats] : [];
+  if (targetCount > currentOwners.length) {
+    const newOwners = nextOwners.slice(currentOwners.length);
+    let newOwnerCursor = 0;
+    workingFlats = workingFlats.map((flat) => {
+      if (flat.isContractorShare || contractorSet.has(flat.id)) return flat;
+      if (flat.ownerId && currentOwners.some((o) => o.id === flat.ownerId)) return flat;
+      if (newOwnerCursor < newOwners.length) {
+        const assigned = newOwners[newOwnerCursor++];
+        return {
+          ...flat,
+          isContractorShare: false,
+          ownerId: assigned.id,
+          name: formatLandownerDisplayName(assigned),
+          tc: (assigned.tcOrTaxNo || '').trim(),
+        };
+      }
+      return flat;
+    });
+  }
+
+  const synced = syncFlatsWithLandownerRegistry(
+    {
+      flats: workingFlats,
+      contractorFlatIds: params.contractorFlatIds,
+      totalLandShareDenominator: denom,
+    },
+    nextOwners,
+    { syncFlatLandShares: false }
+  );
+
+  const ownerFlatsCount = synced.flats.filter(
+    (f) => !f.isContractorShare && !contractorSet.has(f.id)
+  ).length;
+
+  return {
+    landowners: synced.landowners,
+    flats: synced.flats,
+    landownerCount: synced.landowners.length,
+    ownerDistributionMode:
+      ownerFlatsCount > Math.max(1, synced.landowners.length)
+        ? 'manual'
+        : params.ownerDistributionMode || 'auto',
+  };
+}
+
+/**
+ * Kayıtlı maliklerin hisse yüzdelerini ve arsa payı paylarını toplam %100 ve hedef payda olacak şekilde dengeler.
+ */
+export function normalizeLandownerSharesTo100(
+  landowners: readonly LandownerItem[],
+  denominator: number = 1000,
+  mode: 'proportional' | 'equal' = 'proportional'
+): LandownerItem[] {
+  const denom = Math.max(1, Math.round(denominator || 1000));
+  if (landowners.length === 0) return [];
+
+  const resolvedPcts = landowners.map((o) => resolveLandownerSharePercent(o, denom));
+  const totalCurrent = resolvedPcts.reduce((sum, p) => sum + p, 0);
+  const useEqual = mode === 'equal' || totalCurrent <= 0;
+
+  let pctAcc = 0;
+  let numAcc = 0;
+
+  return landowners.map((owner, idx) => {
+    const isLast = idx === landowners.length - 1;
+    let nextPct: number;
+    let nextNum: number;
+
+    if (isLast) {
+      nextPct = parseFloat(Math.max(0, 100 - pctAcc).toFixed(2));
+      nextNum = Math.max(0, denom - numAcc);
+    } else if (useEqual) {
+      nextPct = parseFloat((100 / landowners.length).toFixed(2));
+      nextNum = Math.round(denom / landowners.length);
+      pctAcc += nextPct;
+      numAcc += nextNum;
+    } else {
+      const ratio = resolvedPcts[idx] / totalCurrent;
+      nextPct = parseFloat((ratio * 100).toFixed(2));
+      nextNum = Math.round(ratio * denom);
+      pctAcc += nextPct;
+      numAcc += nextNum;
+    }
+
+    return {
+      ...owner,
+      sharePercent: nextPct,
+      landShareNumerator: nextNum,
+      landShareDenominator: denom,
+    };
+  });
+}
+
+/**
+ * Bağımsız bölümün tipine (`flatType`) göre tutarlı başlığını üretir.
+ * Dükkan, bodrum işyeri, mansart, dubleks gibi birimleri yanlışlıkla "Daire" olarak etiketlemez.
+ */
+export function formatIndependentUnitTitle(
+  flat: Pick<FlatItem, 'id' | 'flatType' | 'hasBasementAnnex'>
+): string {
+  switch (flat.flatType) {
+    case 'basement_shop':
+      return `Bodrum İşyeri ${flat.id}`;
+    case 'shop':
+      return `Dükkan ${flat.id}`;
+    case 'basement_flat':
+      return `Bodrum Daire ${flat.id}`;
+    case 'mansard':
+      return `Mansart ${flat.id}`;
+    case 'duplex':
+      return `Dubleks ${flat.id}`;
+    default:
+      return `Daire ${flat.id}`;
+  }
 }
 
 

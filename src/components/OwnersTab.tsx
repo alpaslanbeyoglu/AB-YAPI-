@@ -62,7 +62,6 @@ import { ProjectParams, CalculationResult, FlatItem, AppTheme, FlatCalcResult, L
 import { OfficialOwnerReportModal } from './OfficialOwnerReportModal';
 import { ReconciliationDiagnosticModal } from './ReconciliationDiagnosticModal';
 import { IstanbulRealEstateValuationModal } from './IstanbulRealEstateValuationModal';
-import { ConfirmModal } from './ConfirmModal';
 import { calculateFootprint } from '../utils/footprintUtils';
 import { calculateCantileverDetails, calculateFlatCount } from '../utils/calculatorEngine';
 import {
@@ -77,10 +76,14 @@ import {
   updateCentralFlatLandShare,
   updateCentralOwnerSharePercent,
   updateUnifiedOwnerFieldOnFlat,
+  formatLandownerDisplayName,
+  syncFlatsWithLandownerRegistry,
+  isPlaceholderOwnerTc,
   FLAT_TYPE_SELECT_OPTIONS,
   FlatTypeSelectValue,
   resolveFlatTypeSelectValue,
   buildFlatTypeTransitionUpdate,
+  formatIndependentUnitTitle,
 } from '../utils/workflowConsistencyUtils';
 import { sanitizeContractorIdsAgainstFlats } from '../utils/workbenchHelpers';
 
@@ -100,9 +103,12 @@ interface OwnersTabProps {
   onNavigateToCost?: () => void;
   onNavigateToOffer?: () => void;
   onNavigateToPricing?: () => void;
+  onNavigateToLandowners?: () => void;
 }
 
 type FilterType = 'all' | 'owners' | 'contractor' | 'unassigned' | 'withDebt' | 'paid' | 'withCredit' | 'shops';
+type FinancialStatusFilter = 'all' | 'withDebt' | 'paid' | 'withCredit';
+type TableColumnPreset = 'distribution' | 'finance' | 'all';
 type SortType = 'id_asc' | 'id_desc' | 'name_asc' | 'area_desc' | 'area_asc' | 'debt_desc' | 'debt_asc';
 type ViewMode = 'grid' | 'table' | 'schematic';
 
@@ -116,6 +122,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   onNavigateToCost,
   onNavigateToOffer,
   onNavigateToPricing,
+  onNavigateToLandowners,
 }) => {
   const { profile } = useCompanyProfile();
   const companySupport = profile.urbanTransformationSupport ?? DEFAULT_URBAN_SUPPORT_REFERENCE;
@@ -197,23 +204,45 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     if (ownerFlatsList.length === 0) return;
 
     const currentOwners = params.landowners || [];
-    const ownerIds = new Set(currentOwners.map((o) => o.id));
-    const needsOwnerSync =
-      currentOwners.length === 0 ||
-      ownerFlatsList.some(
-        (f) =>
-          !isExplicitlyUnassignedFlat(f, params.contractorFlatIds) &&
-          (!f.ownerId || !ownerIds.has(f.ownerId))
+
+    // Eski kayıtlı projede henüz malik defteri yoksa tek seferlik oluştur
+    if (currentOwners.length === 0) {
+      const hasLegacyNamedOwner = ownerFlatsList.some(
+        (f) => !isExplicitlyUnassignedFlat(f, params.contractorFlatIds)
       );
+      if (!hasLegacyNamedOwner) return;
+      const synced = ensureUnifiedOwnersAndFlatsSync(params);
+      onChangeParams({
+        ...params,
+        flats: synced.flats,
+        landowners: synced.landowners,
+        landownerCount: synced.landownerCount,
+      });
+      return;
+    }
 
-    if (!needsOwnerSync) return;
+    // 1. Aşamada tanımlı malik listesi varsa hayalet malik üretme; yalnızca ad/TC veya silinmiş ownerId sapmalarını düzelt
+    const ownerById = new Map<string, LandownerItem>();
+    currentOwners.forEach((o) => ownerById.set(o.id, o));
+    const hasDrift = ownerFlatsList.some((f) => {
+      if (f.ownerId) {
+        const matched = ownerById.get(f.ownerId);
+        if (!matched) return true;
+        const expectedName = formatLandownerDisplayName(matched);
+        const expectedTc = (matched.tcOrTaxNo || '').trim();
+        return (f.name || '') !== expectedName || (f.tc || '') !== expectedTc;
+      }
+      return Boolean(f.tc && isPlaceholderOwnerTc(f.tc));
+    });
 
-    const synced = ensureUnifiedOwnersAndFlatsSync(params);
+    if (!hasDrift) return;
+
+    const syncedFromRegistry = syncFlatsWithLandownerRegistry(params, currentOwners);
     onChangeParams({
       ...params,
-      flats: synced.flats,
-      landowners: synced.landowners,
-      landownerCount: synced.landownerCount,
+      flats: syncedFromRegistry.flats,
+      landowners: syncedFromRegistry.landowners,
+      landownerCount: syncedFromRegistry.landownerCount,
     });
   }, [params.flats, params.landowners, params.contractorFlatIds]);
 
@@ -226,9 +255,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
 
   // Istanbul Real Estate Valuation Modal State
   const [isValuationModalOpen, setIsValuationModalOpen] = useState<boolean>(false);
-
-  // Pending landowner deletion confirmation state
-  const [pendingDeleteOwner, setPendingDeleteOwner] = useState<{ id: string; name: string } | null>(null);
 
   useEffect(() => {
     if (selectedFlatId === null) return;
@@ -249,12 +275,25 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   // Search, Filter, Sort and View Mode States
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
+  const [financialFilter, setFinancialFilter] = useState<FinancialStatusFilter>('all');
   const [selectedFloorFilter, setSelectedFloorFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortType>('id_asc');
   const [viewMode, setViewMode] = useState<ViewMode>('table');
+  const [tableColumnPreset, setTableColumnPreset] = useState<TableColumnPreset>('distribution');
+  const [collapsedFloors, setCollapsedFloors] = useState<Set<string>>(new Set());
+  const [editingUnitPriceFlatId, setEditingUnitPriceFlatId] = useState<number | null>(null);
   const [schematicDetailMode, setSchematicDetailMode] = useState<'financial' | 'architectural'>('architectural');
   const [pendingFloorAction, setPendingFloorAction] = useState<'equalize' | 'auto' | 'owners' | null>(null);
   const schematicRef = useRef<HTMLDivElement>(null);
+
+  const toggleFloorCollapse = (floorKey: string) => {
+    setCollapsedFloors((prev) => {
+      const next = new Set(prev);
+      if (next.has(floorKey)) next.delete(floorKey);
+      else next.add(floorKey);
+      return next;
+    });
+  };
 
   // States to toggle sections on the unified single screen
   const [isPolicyOpen, setIsPolicyOpen] = useState(false);
@@ -264,25 +303,9 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   const [isBulkControlOpen, setIsBulkControlOpen] = useState(false);
   const [financialStabilityNotice, setFinancialStabilityNotice] = useState(true);
 
-  // Stage 4: Landowner Registry & Scenario Panel States
+  // Stage 4: Landowner Registry Overview & Scenario Panel States
   const [isLandownerPanelOpen, setIsLandownerPanelOpen] = useState(true);
   const [isScenarioPanelOpen, setIsScenarioPanelOpen] = useState(false);
-  const [editingLandownerId, setEditingLandownerId] = useState<string | null>(null);
-  const [isLandownerFormOpen, setIsLandownerFormOpen] = useState(false);
-  const [landownerDraft, setLandownerDraft] = useState<LandownerItem>({
-    id: '',
-    name: '',
-    companyName: '',
-    phone: '',
-    email: '',
-    tcOrTaxNo: '',
-    landShareNumerator: undefined,
-    landShareDenominator: params.totalLandShareDenominator || 1000,
-    sharePercent: 0,
-    existingUnitInfo: '',
-    specialAgreement: '',
-  });
-  const [draftSelectedFlatIds, setDraftSelectedFlatIds] = useState<number[]>([]);
   const [allocationNotice, setAllocationNotice] = useState<string | null>(null);
 
   const updateParam = <K extends keyof ProjectParams>(key: K, value: ProjectParams[K]) => {
@@ -1072,7 +1095,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     });
   }, [params.contractorShareRate, shareAudit, results.totalArea, results.grandTotal, results.subTotalCost]);
 
-  // Unique Unit Allocation Handler (Enforces: 1 unit -> max 1 landowner OR contractor OR unassigned)
+  // Unique Unit Allocation Handler (Enforces: 1 unit -> max 1 Stage-1 registered landowner OR contractor OR unassigned)
   const handleAssignFlatTarget = (flatId: number, targetValue: string) => {
     const linkedIds = new Set(getConnectedShopUnitIds(flatId));
     const currentIds = params.contractorFlatIds ? [...params.contractorFlatIds] : [];
@@ -1086,6 +1109,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
               ...f,
               isContractorShare: true,
               ownerId: undefined,
+              name: 'Müteahhit',
+              tc: '',
             }
           : f
       );
@@ -1109,6 +1134,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
               isContractorShare: false,
               ownerId: undefined,
               name: 'Atanmamış',
+              tc: '',
             }
           : f
       );
@@ -1127,49 +1153,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       return;
     }
 
-    if (targetValue === '__NEW_OWNER__') {
-      const nextIndex = landowners.length + 1;
-      const newOwnerId = `owner_${Date.now()}`;
-      const newOwner: LandownerItem = {
-        id: newOwnerId,
-        name: `Malik ${nextIndex}`,
-        tcOrTaxNo: '',
-        phone: '',
-        landShareDenominator: defaultShareDenominator,
-        sharePercent: 0,
-        existingUnitInfo: `${nextIndex}. Hak Sahibi`,
-        specialAgreement: '',
-      };
-      const nextLandowners = [...landowners, newOwner];
-      const rawNextFlats = params.flats.map((f) =>
-        linkedIds.has(f.id)
-          ? {
-              ...f,
-              isContractorShare: false,
-              ownerId: newOwner.id,
-              name: newOwner.name,
-            }
-          : f
-      );
-      const enforced = enforceSingleGrantPerOwnerOnFlats(rawNextFlats, nextLandowners, nextContractorIds);
-      const syncedShares = recalculateCentralLandSharesFromFlats({
-        ...params,
-        contractorFlatIds: nextContractorIds,
-        flats: enforced,
-        landowners: nextLandowners,
-      });
-      onChangeParams({
-        ...params,
-        landownerCount: syncedShares.landowners.length,
-        ownerDistributionMode: 'manual',
-        contractorFlatIds: nextContractorIds,
-        flats: syncedShares.flats,
-        landowners: syncedShares.landowners,
-      });
-      if (onCalculate) onCalculate();
-      return;
-    }
-
     const targetOwner = landowners.find((o) => o.id === targetValue);
     if (!targetOwner) return;
 
@@ -1179,8 +1162,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             ...f,
             isContractorShare: false,
             ownerId: targetOwner.id,
-            name: targetOwner.companyName ? `${targetOwner.name} (${targetOwner.companyName})` : targetOwner.name,
-            tc: targetOwner.tcOrTaxNo || f.tc || '',
+            name: formatLandownerDisplayName(targetOwner),
+            tc: (targetOwner.tcOrTaxNo || '').trim(),
           }
         : f
     );
@@ -1199,174 +1182,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       flats: syncedShares.flats,
       landowners: syncedShares.landowners,
     });
-    if (onCalculate) onCalculate();
-  };
-
-  // Landowner Form Actions
-  const handleOpenNewLandowner = () => {
-    setEditingLandownerId(null);
-    setLandownerDraft({
-      id: `owner_${Date.now()}`,
-      name: '',
-      companyName: '',
-      phone: '',
-      email: '',
-      tcOrTaxNo: '',
-      landShareNumerator: undefined,
-      landShareDenominator: defaultShareDenominator,
-      sharePercent: 0,
-      existingUnitInfo: '',
-      specialAgreement: '',
-    });
-    setDraftSelectedFlatIds([]);
-    setIsLandownerFormOpen(true);
-  };
-
-  const handleOpenEditLandowner = (owner: LandownerItem) => {
-    setEditingLandownerId(owner.id);
-    setLandownerDraft({
-      ...owner,
-      landShareDenominator: owner.landShareDenominator || defaultShareDenominator,
-      sharePercent: getOwnerSharePercent(owner),
-    });
-    const currentlyOwnedIds = params.flats
-      .filter((f) => f.ownerId === owner.id && !(params.contractorFlatIds?.includes(f.id) || f.isContractorShare))
-      .map((f) => f.id);
-    setDraftSelectedFlatIds(currentlyOwnedIds);
-    setIsLandownerFormOpen(true);
-  };
-
-  const handleSaveLandowner = () => {
-    const trimmedName = (landownerDraft.name || '').trim();
-    if (!trimmedName) {
-      setAllocationNotice('Lütfen malik adı soyadı veya şirket unvanını girin.');
-      return;
-    }
-
-    const ownerId = editingLandownerId || landownerDraft.id || `owner_${Date.now()}`;
-    const den = landownerDraft.landShareDenominator || defaultShareDenominator;
-    let pct = Number(landownerDraft.sharePercent) || 0;
-    let num = landownerDraft.landShareNumerator;
-    if (pct <= 0 && num && den > 0) {
-      pct = Math.round(((num / den) * 100) * 100) / 100;
-    } else if (pct > 0 && (!num || num <= 0)) {
-      num = Math.round((pct / 100) * den);
-    }
-
-    const savedOwner: LandownerItem = {
-      ...landownerDraft,
-      id: ownerId,
-      name: trimmedName,
-      companyName: landownerDraft.companyName?.trim() || undefined,
-      phone: landownerDraft.phone?.trim() || undefined,
-      email: landownerDraft.email?.trim() || undefined,
-      tcOrTaxNo: landownerDraft.tcOrTaxNo?.trim() || undefined,
-      landShareNumerator: num,
-      landShareDenominator: den,
-      sharePercent: Math.max(0, Math.min(100, pct)),
-      existingUnitInfo: landownerDraft.existingUnitInfo?.trim() || undefined,
-      specialAgreement: landownerDraft.specialAgreement?.trim() || undefined,
-    };
-
-    const nextLandowners = editingLandownerId
-      ? landowners.map((o) => (o.id === editingLandownerId ? savedOwner : o))
-      : [...landowners, savedOwner];
-
-    // Enforce tekil tahsis: only allow selecting units not held by contractor or another landowner
-    const allowedSelectedSet = new Set(
-      draftSelectedFlatIds.filter((fId) => {
-        const flatObj = params.flats.find((fl) => fl.id === fId);
-        if (!flatObj) return false;
-        const isCont = !!(params.contractorFlatIds?.includes(flatObj.id) || flatObj.isContractorShare);
-        if (isCont) return false;
-        if (flatObj.ownerId && flatObj.ownerId !== ownerId) return false;
-        return true;
-      })
-    );
-
-    const displayName = savedOwner.companyName ? `${savedOwner.name} (${savedOwner.companyName})` : savedOwner.name;
-    const rawNextFlats = params.flats.map((f) => {
-      if (allowedSelectedSet.has(f.id)) {
-        return {
-          ...f,
-          isContractorShare: false,
-          ownerId: savedOwner.id,
-          name: displayName,
-          tc: savedOwner.tcOrTaxNo || f.tc || '',
-        };
-      }
-      // If previously assigned to this owner and unchecked in the form, release it cleanly with standardized Malik X name
-      if (f.ownerId === ownerId) {
-        return {
-          ...f,
-          ownerId: undefined,
-          name: `Malik ${f.id}`,
-        };
-      }
-      return f;
-    });
-    const enforcedFlats = enforceSingleGrantPerOwnerOnFlats(rawNextFlats, nextLandowners, params.contractorFlatIds);
-    const syncedShares = recalculateCentralLandSharesFromFlats({
-      ...params,
-      flats: enforcedFlats,
-      landowners: nextLandowners,
-    });
-
-    onChangeParams({
-      ...params,
-      landownerCount: syncedShares.landowners.length,
-      ownerDistributionMode: 'manual',
-      landowners: syncedShares.landowners,
-      flats: syncedShares.flats,
-    });
-    if (onCalculate) onCalculate();
-    setIsLandownerFormOpen(false);
-    setEditingLandownerId(null);
-    setAllocationNotice(null);
-  };
-
-  const handleRequestDeleteLandowner = (ownerId: string, ownerName: string) => {
-    setPendingDeleteOwner({ id: ownerId, name: ownerName });
-  };
-
-  const handleConfirmDeleteLandowner = () => {
-    if (!pendingDeleteOwner) return;
-    const ownerId = pendingDeleteOwner.id;
-    const nextLandowners = landowners.filter((o) => o.id !== ownerId);
-    const rawNextFlats = params.flats.map((f) =>
-      f.ownerId === ownerId
-        ? {
-            ...f,
-            ownerId: undefined,
-            name: `Malik ${f.id}`,
-          }
-        : f
-    );
-    const syncedShares = recalculateCentralLandSharesFromFlats({
-      ...params,
-      flats: rawNextFlats,
-      landowners: nextLandowners,
-    });
-    onChangeParams({
-      ...params,
-      landownerCount: Math.max(1, syncedShares.landowners.length),
-      landowners: syncedShares.landowners,
-      flats: syncedShares.flats,
-    });
-    if (onCalculate) onCalculate();
-    setPendingDeleteOwner(null);
-  };
-
-  // Sync existing named flats into Landowner registry without duplicates
-  const handleSyncLandownersFromFlats = () => {
-    const synced = ensureUnifiedOwnersAndFlatsSync(params);
-    onChangeParams({
-      ...params,
-      landowners: synced.landowners,
-      flats: synced.flats,
-      landownerCount: synced.landownerCount,
-    });
-    setAllocationNotice(`${synced.landowners.length} malik ve bağımsız bölüm arsa payları tek merkezden senkronize edildi.`);
     if (onCalculate) onCalculate();
   };
 
@@ -1647,6 +1462,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       list = list.filter((item) => {
+        const unitTitle = formatIndependentUnitTitle(item.flat).toLowerCase();
         const flatNo = `daire ${item.flat.id}`.toLowerCase();
         const shopNo = `dükkan ${item.flat.id}`.toLowerCase();
         const idStr = `${item.flat.id}`;
@@ -1654,7 +1470,16 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         const tc = (item.flat.tc || '').toLowerCase();
         const desc = (item.flat.description || '').toLowerCase();
         const ownerName = (item.linkedOwner?.name || '').toLowerCase();
-        return flatNo.includes(q) || shopNo.includes(q) || idStr.includes(q) || name.includes(q) || tc.includes(q) || desc.includes(q) || ownerName.includes(q);
+        return (
+          unitTitle.includes(q) ||
+          flatNo.includes(q) ||
+          shopNo.includes(q) ||
+          idStr.includes(q) ||
+          name.includes(q) ||
+          tc.includes(q) ||
+          desc.includes(q) ||
+          ownerName.includes(q)
+        );
       });
     }
 
@@ -1672,6 +1497,19 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     } else if (activeFilter === 'paid') {
       list = list.filter((item) => !item.isContractor && (item.calc?.netRemainingDebt || 0) <= 0);
     } else if (activeFilter === 'withCredit') {
+      list = list.filter(
+        (item) =>
+          !item.isContractor &&
+          ((item.calc?.usedCredit || 0) > 0 || (item.calc?.usedGrant || 0) > 0)
+      );
+    }
+
+    // 2b. Financial status filter (composable with category filter)
+    if (financialFilter === 'withDebt') {
+      list = list.filter((item) => !item.isContractor && (item.calc?.netRemainingDebt || 0) > 0);
+    } else if (financialFilter === 'paid') {
+      list = list.filter((item) => !item.isContractor && (item.calc?.netRemainingDebt || 0) <= 0);
+    } else if (financialFilter === 'withCredit') {
       list = list.filter(
         (item) =>
           !item.isContractor &&
@@ -1702,7 +1540,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     });
 
     return list;
-  }, [mergedFlats, effectiveFloorFilter, searchQuery, activeFilter, sortBy]);
+  }, [mergedFlats, effectiveFloorFilter, searchQuery, activeFilter, financialFilter, sortBy]);
 
   const visibleSchematicFloors = useMemo(() => {
     const filteredIds = new Set(filteredFlats.map((item) => item.flat.id));
@@ -1712,39 +1550,101 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       .filter(([, items]) => items.length > 0);
   }, [groupedFloorsAll, effectiveFloorFilter, filteredFlats]);
 
-  // Dynamic metrics for filtered items
+  // Per-floor live summary for table floor headers & schematic axis
+  const floorSummariesMap = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        count: number;
+        area: number;
+        ownerCount: number;
+        contractorCount: number;
+        shopCount: number;
+        landShareSum: number;
+      }
+    >();
+    filteredFlats.forEach((item) => {
+      const key = String(item.flat.floorNumber ?? 0);
+      const prev = map.get(key) || {
+        count: 0,
+        area: 0,
+        ownerCount: 0,
+        contractorCount: 0,
+        shopCount: 0,
+        landShareSum: 0,
+      };
+      prev.count += 1;
+      prev.area = Math.round((prev.area + (item.flat.area || 0)) * 100) / 100;
+      if (item.isContractor) prev.contractorCount += 1;
+      else prev.ownerCount += 1;
+      if (item.flat.flatType === 'shop' || item.flat.flatType === 'basement_shop') prev.shopCount += 1;
+      prev.landShareSum += item.flat.landShareNumerator || 0;
+      map.set(key, prev);
+    });
+    return map;
+  }, [filteredFlats]);
+
+  // Dynamic metrics for filtered items + project-wide land share check
   const filteredMetrics = useMemo(() => {
     const count = filteredFlats.length;
     const totalFlatsCount = params.flats.length;
-    const totalAreaFiltered = filteredFlats.reduce((sum, item) => sum + (item.flat.area || 0), 0);
+    const totalAreaFiltered = Math.round(
+      filteredFlats.reduce((sum, item) => sum + (item.flat.area || 0), 0) * 100
+    ) / 100;
     const totalDownPaymentFiltered = filteredFlats
       .filter((i) => !i.isContractor)
       .reduce((sum, item) => sum + (item.flat.downPayment || 0), 0);
+    const totalGrantFiltered = filteredFlats
+      .filter((i) => !i.isContractor)
+      .reduce((sum, item) => sum + (item.calc?.usedGrant || 0), 0);
+    const totalCreditFiltered = filteredFlats
+      .filter((i) => !i.isContractor)
+      .reduce((sum, item) => sum + (item.calc?.usedCredit || 0), 0);
+    const totalGrossPayFiltered = filteredFlats.reduce(
+      (sum, item) => sum + (item.calc?.grossPay || 0),
+      0
+    );
     const totalDebtFiltered = filteredFlats
       .filter((i) => !i.isContractor)
       .reduce((sum, item) => sum + (item.calc?.netRemainingDebt || 0), 0);
-    const totalSupportFiltered = filteredFlats
-      .filter((i) => !i.isContractor)
-      .reduce((sum, item) => sum + (item.calc?.usedGrant || 0) + (item.calc?.usedCredit || 0), 0);
+    const totalSupportFiltered = totalGrantFiltered + totalCreditFiltered;
+    const totalLandShareFiltered = filteredFlats.reduce(
+      (sum, item) => sum + (item.flat.landShareNumerator || 0),
+      0
+    );
+    const allFlatsLandShareSum = params.flats.reduce(
+      (sum, f) => sum + (f.landShareNumerator || 0),
+      0
+    );
+    const targetDenominator = params.totalLandShareDenominator || 1000;
+    const isLandShareBalanced =
+      params.flats.length > 0 && Math.abs(allFlatsLandShareSum - targetDenominator) <= 1;
 
     return {
       count,
       totalFlatsCount,
       totalArea: totalAreaFiltered,
       totalDownPayment: totalDownPaymentFiltered,
+      totalGrant: totalGrantFiltered,
+      totalCredit: totalCreditFiltered,
+      totalGrossPay: totalGrossPayFiltered,
       totalDebt: totalDebtFiltered,
       totalSupport: totalSupportFiltered,
+      totalLandShareNumerator: totalLandShareFiltered,
+      allFlatsLandShareSum,
+      targetDenominator,
+      isLandShareBalanced,
     };
-  }, [filteredFlats, params.flats.length]);
+  }, [filteredFlats, params.flats, params.totalLandShareDenominator]);
 
   // CSV Export Handler (Hem 6306 Hibe hem 6306 Kredi hem de Merkezi Malik Hisse % ayrı sütunlarda dışa aktarılır)
   const handleExportCSV = () => {
     const headers = [
-      'Daire No',
+      'Bağımsız Bölüm',
       'Mülkiyet Durumu',
       'Kat No',
       'Cephe',
-      'Daire Tipi',
+      'Bölüm Tipi',
       'Hak Sahibi Adı Soyadı',
       'TC Kimlik No',
       'Brüt Alan (m²)',
@@ -1792,7 +1692,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             : `${f.floorNumber}. Kat`
           : '-';
       return [
-        `"${(f.flatType === 'shop' || f.flatType === 'basement_shop') ? 'Dükkan' : 'Daire'} ${f.id}"`,
+        `"${formatIndependentUnitTitle(f)}"`,
         isContractor ? '"Müteahhit Payı"' : '"Hak Sahibi"',
         `"${floorText}"`,
         `"${facadeLabel}"`,
@@ -2471,7 +2371,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                       {totalRemainingDebt.toLocaleString('tr-TR')} <span className="text-xs">TL</span>
                     </span>
                     <span className="block text-[10px] text-slate-500">
-                      {ownerFlats.length} Hak Sahibi Dairesi
+                      {ownerFlats.length} Hak Sahibi Bölümü
                     </span>
                   </div>
 
@@ -2486,7 +2386,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                   </div>
 
                   <div className={`p-4 rounded-2xl border ${innerCardBg} space-y-1`}>
-                    <span className="block text-[10px] uppercase font-bold text-slate-500 tracking-wider">Daire Başı Ortalama Taksit</span>
+                    <span className="block text-[10px] uppercase font-bold text-slate-500 tracking-wider">Bölüm Başı Ortalama Taksit</span>
                     <span className="block text-lg font-extrabold font-mono text-indigo-700">
                       {(ownerFlats.length > 0 && results.totalMonthlyInstallments
                         ? results.totalMonthlyInstallments / ownerFlats.length
@@ -2510,13 +2410,13 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                   </div>
                 </div>
 
-                {/* Daire Bazlı Aylık Taksit Tablosu */}
+                {/* Bağımsız Bölüm Bazlı Aylık Taksit Tablosu */}
                 <div className="overflow-x-auto border border-slate-200/60 rounded-2xl">
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider">
-                        <th className="p-3">Daire No / Hak Sahibi</th>
-                        <th className="p-3 text-right">Daire Payı Bedeli</th>
+                        <th className="p-3">Bağımsız Bölüm / Hak Sahibi</th>
+                        <th className="p-3 text-right">Bölüm Payı Bedeli</th>
                         <th className="p-3 text-right text-indigo-700">Peşinat</th>
                         <th className="p-3 text-right text-emerald-700">Dönüşüm Desteği</th>
                         <th className="p-3 text-right">Net Kalan Borç</th>
@@ -2535,11 +2435,13 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                               className="hover:bg-slate-50 transition-colors"
                             >
                               <td className="p-3 font-semibold text-slate-900">
-                                <div className="flex items-center gap-2">
-                                  <span>Daire {flat.id} ({flat.name})</span>
-                                  {(flat.flatType === 'shop' || flat.flatType === 'basement_shop') && (
-                                    <span className="text-[9px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-md border border-amber-200">
-                                      {flat.flatType === 'basement_shop' ? 'BODRUM İŞYERİ' : 'DÜKKAN'}
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span>
+                                    {formatIndependentUnitTitle(flat)} ({flat.name})
+                                  </span>
+                                  {flat.flatType === 'shop' && flat.hasBasementAnnex && (
+                                    <span className="text-[10px] font-medium text-slate-500">
+                                      · Zemin + Bodrum Eklenti
                                     </span>
                                   )}
                                 </div>
@@ -2601,7 +2503,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider">
-                        <th className="p-3">Daire / Malik</th>
+                        <th className="p-3">Bağımsız Bölüm / Malik</th>
                         <th className="p-3 text-right text-indigo-800 bg-indigo-50/30">Peşinat Ödemesi</th>
                         <th className="p-3 text-right">Kalan Net Borç</th>
                         <th className="p-3 text-right text-indigo-700">1. Ara Ödeme (%25)</th>
@@ -2624,11 +2526,13 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                         return (
                           <tr key={flat.id} className="hover:bg-slate-50 transition-colors">
                             <td className="p-3 font-semibold text-slate-900">
-                              <div className="flex items-center gap-2">
-                                <span>Daire {flat.id} ({flat.name})</span>
-                                {(flat.flatType === 'shop' || flat.flatType === 'basement_shop') && (
-                                  <span className="text-[9px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-md border border-amber-200">
-                                    {flat.flatType === 'basement_shop' ? 'BODRUM İŞYERİ' : 'DÜKKAN'}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span>
+                                  {formatIndependentUnitTitle(flat)} ({flat.name})
+                                </span>
+                                {flat.flatType === 'shop' && flat.hasBasementAnnex && (
+                                  <span className="text-[10px] font-medium text-slate-500">
+                                    · Zemin + Bodrum Eklenti
                                   </span>
                                 )}
                               </div>
@@ -2894,495 +2798,247 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         )}
       </div>
 
-      {/* 1. ARSA MALİKLERİ VE HİSSE YÖNETİMİ KONTROL PANELİ (Birleşik Tablo İle Tek Merkezden Bağlı) */}
+      {/* 1. PROJE ARSA MALİKLERİ ÖZETİ (1. Aşamadan Gelen Tek Veri Kaynağı) */}
       <div className={`order-1 rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
-            <div className={`px-6 py-4 flex flex-wrap items-center justify-between gap-3 border-b ${accordionStaticHeaderBg}`}>
-              <button
-                type="button"
-                onClick={() => setIsLandownerPanelOpen(!isLandownerPanelOpen)}
-                className="flex items-center gap-2.5 text-left cursor-pointer"
-              >
-                <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${isDark ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-100 text-emerald-700'}`}>
-                  <UserCheck className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className={`text-xs font-bold uppercase tracking-wider ${titleText}`}>
-                      1. Arsa Malikleri &amp; Hisse Yönetimi
-                    </span>
-                    <span className="text-slate-400" aria-hidden="true">·</span>
-                    <span className={`text-[11px] font-semibold font-mono tabular-nums ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
-                      {landowners.length} Malik
-                    </span>
-                    {landowners.length > 0 && (
-                      <>
-                        <span className="text-slate-400" aria-hidden="true">·</span>
-                        <span
-                          className={`text-[11px] font-semibold font-mono tabular-nums ${
-                            shareAudit.shareTotalMismatch
-                              ? isDark
-                                ? 'text-amber-300'
-                                : 'text-amber-700'
-                              : isDark
-                              ? 'text-indigo-300'
-                              : 'text-indigo-700'
-                          }`}
-                        >
-                          Toplam Hisse: %{shareAudit.totalLandownerSharePct.toFixed(1)}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  <p className={`text-[11px] ${mutedText}`}>
-                    Malik kimlik, iletişim, arsa payı m², mevcut bölüm ve özel anlaşma bilgilerini yönetin; yeni bölümleri tekil olarak tahsis edin.
-                  </p>
-                </div>
-              </button>
-
+        <div className={`px-6 py-4 flex flex-wrap items-center justify-between gap-3 border-b ${accordionStaticHeaderBg}`}>
+          <button
+            type="button"
+            onClick={() => setIsLandownerPanelOpen(!isLandownerPanelOpen)}
+            className="flex items-center gap-2.5 text-left cursor-pointer"
+          >
+            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${isDark ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-100 text-emerald-700'}`}>
+              <UserCheck className="w-4 h-4" />
+            </div>
+            <div>
               <div className="flex items-center gap-2 flex-wrap">
+                <span className={`text-xs font-bold uppercase tracking-wider ${titleText}`}>
+                  1. Proje Arsa Malikleri (1. Aşama Kaydı)
+                </span>
+                <span className="text-slate-400" aria-hidden="true">·</span>
+                <span className={`text-[11px] font-semibold font-mono tabular-nums ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                  {landowners.length} Malik
+                </span>
                 {landowners.length > 0 && (
                   <>
-                    <button
-                      type="button"
-                      onClick={handleDistributeLandownerSharesByAssignedArea}
-                      className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
-                      title="Her malikin tapu arsa hissesini kendisine atanan bağımsız bölümlerin toplam m² alanına göre dağıt"
+                    <span className="text-slate-400" aria-hidden="true">·</span>
+                    <span
+                      className={`text-[11px] font-semibold font-mono tabular-nums ${
+                        shareAudit.shareTotalMismatch
+                          ? isDark
+                            ? 'text-amber-300'
+                            : 'text-amber-700'
+                          : isDark
+                          ? 'text-indigo-300'
+                          : 'text-indigo-700'
+                      }`}
                     >
-                      Arsa Payını m²’ye Göre Dağıt
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleDistributeLandownerSharesEqually}
-                      className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
-                      title="Tüm maliklere eşit tapu arsa payı dağıt"
-                    >
-                      Eşit Hisse Dağıt
-                    </button>
+                      Toplam Hisse: %{shareAudit.totalLandownerSharePct.toFixed(1)}
+                    </span>
                   </>
                 )}
-                {landowners.length > 0 && shareAudit.shareTotalMismatch && (
-                  <button
-                    type="button"
-                    onClick={handleNormalizeLandownerShares}
-                    className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
-                  >
-                    Hisseleri %100 Yap
-                  </button>
-                )}
+              </div>
+              <p className={`text-[11px] ${mutedText}`}>
+                Malik ad soyad, T.C./Vergi No, telefon ve hisse bilgileri 1. Aşamadan alınır; aşağıda yalnızca bağımsız bölüm tahsisi yapılır.
+              </p>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {landowners.length > 0 && (
+              <>
                 <button
                   type="button"
-                  onClick={handleOpenNewLandowner}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer"
+                  onClick={() => handleLandownerCountAndDistribute(landowners.length, true)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                    isDark
+                      ? 'bg-slate-800 hover:bg-slate-700 text-indigo-300 border-slate-700'
+                      : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200'
+                  }`}
+                  title="Kayıtlı maliklere bağımsız bölümleri otomatik dağıt ve 6306 tek hibe kuralını uygula"
                 >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Yeni Malik Ekle</span>
+                  Bölümleri Otomatik Dağıt
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsLandownerPanelOpen(!isLandownerPanelOpen)}
-                  aria-label={isLandownerPanelOpen ? 'Malik listesini daralt' : 'Malik listesini genişlet'}
-                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                  onClick={handleDistributeLandownerSharesByAssignedArea}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                    isDark
+                      ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/35'
+                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                  }`}
+                  title="Her malikin tapu arsa hissesini kendisine atanan bağımsız bölümlerin toplam m² alanına göre dağıt"
                 >
-                  {isLandownerPanelOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                  Arsa Payını m²’ye Göre Dağıt
                 </button>
+                <button
+                  type="button"
+                  onClick={handleDistributeLandownerSharesEqually}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                    isDark
+                      ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                      : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+                  }`}
+                  title="Tüm maliklere eşit tapu arsa payı dağıt"
+                >
+                  Eşit Hisse
+                </button>
+              </>
+            )}
+            {landowners.length > 0 && shareAudit.shareTotalMismatch && (
+              <button
+                type="button"
+                onClick={handleNormalizeLandownerShares}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                  isDark
+                    ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border-amber-500/35'
+                    : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                }`}
+              >
+                Hisseleri %100 Yap
+              </button>
+            )}
+            {onNavigateToLandowners && (
+              <button
+                type="button"
+                onClick={onNavigateToLandowners}
+                className="flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>1. Aşamada Malikleri Yönet</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsLandownerPanelOpen(!isLandownerPanelOpen)}
+              aria-label={isLandownerPanelOpen ? 'Malik özetini daralt' : 'Malik özetini genişlet'}
+              className={`p-1.5 rounded-lg cursor-pointer ${isDark ? 'text-slate-400 hover:text-slate-200' : 'text-slate-400 hover:text-slate-700'}`}
+            >
+              {isLandownerPanelOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+
+        {isLandownerPanelOpen && (
+          <div className="p-5 space-y-3">
+            <div
+              className={`px-3.5 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
+                isDark
+                  ? 'bg-slate-950/60 border-slate-800 text-slate-300'
+                  : 'bg-slate-50 border-slate-200/90 text-slate-600'
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`font-semibold ${strongText}`}>{shareAudit.ownerUnitsCount} Malik Bölümü</span>
+                <span className={mutedText} aria-hidden="true">·</span>
+                <span className={`font-semibold ${strongText}`}>{landowners.length} Kayıtlı Malik</span>
+                <span className={mutedText} aria-hidden="true">·</span>
+                <span
+                  className={`font-semibold ${
+                    shareAudit.ownerUnitsCount > Math.max(1, landowners.length)
+                      ? isDark
+                        ? 'text-amber-300'
+                        : 'text-amber-700'
+                      : isDark
+                      ? 'text-emerald-300'
+                      : 'text-emerald-700'
+                  }`}
+                >
+                  {shareAudit.ownerUnitsCount > Math.max(1, landowners.length)
+                    ? 'Çoklu bölüm tahsisi aktif'
+                    : 'Birebir dağılım'}
+                </span>
+              </div>
+              <div className={`flex items-center gap-1.5 text-[11px] font-semibold ${isDark ? 'text-emerald-300' : 'text-emerald-800'}`}>
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>6306 Kuralı: Her malik en fazla 1 bölüm için hibe alabilir.</span>
               </div>
             </div>
 
-            {isLandownerPanelOpen && (
-              <div className="p-5 space-y-4">
-                {/* Toplam Malik Sayısı & Otomatik / Manuel Çoklu Bölüm Dağıtım Çubuğu */}
-                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/90 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
-                      <label htmlFor="stage7LandownerCountInput" className="text-xs font-bold text-slate-700 whitespace-nowrap">
-                        Toplam Malik Sayısı:
-                      </label>
-                      <input
-                        id="stage7LandownerCountInput"
-                        type="number"
-                        min={1}
-                        max={200}
-                        value={params.landownerCount ?? (landowners.length || shareAudit.ownerUnitsCount || 1)}
-                        onChange={(e) => {
-                          const val = Math.max(1, Math.min(200, parseInt(e.target.value, 10) || 1));
-                          handleLandownerCountAndDistribute(val, true);
-                        }}
-                        className="w-16 px-2 py-1 rounded-lg border border-slate-300 font-mono text-xs font-bold text-center text-slate-900"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleLandownerCountAndDistribute(
-                            params.landownerCount ?? (landowners.length || shareAudit.ownerUnitsCount || 1),
-                            true
-                          )
-                        }
-                        className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition-colors cursor-pointer"
-                        title="Malik sayısına göre bağımsız bölümleri otomatik dağıt ve 6306 tek hibe kuralını uygula"
-                      >
-                        Otomatik Dağıt
-                      </button>
-                    </div>
-                    <div className="text-xs text-slate-600">
-                      <span className="font-semibold text-slate-800">{shareAudit.ownerUnitsCount} Malik Bölümü</span>
-                      <span className="mx-1.5 text-slate-300">·</span>
-                      <span className="font-semibold text-slate-800">
-                        {params.landownerCount ?? (landowners.length || shareAudit.ownerUnitsCount)} Malik
-                      </span>
-                      {shareAudit.ownerUnitsCount > (params.landownerCount ?? (landowners.length || shareAudit.ownerUnitsCount)) ? (
-                        <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">
-                          Çoklu Bölüm Seçimi Aktif (Bazı malikler 1’den fazla bölüm alıyor)
-                        </span>
-                      ) : (
-                        <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
-                          1’e 1 Otomatik Dağıtım
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-900">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                    <span>6306 Kuralı: Her malik sadece 1 bağımsız bölüm için hibe alabilir (ek bölümlerde yalnız kredi).</span>
-                  </div>
+            {landowners.length === 0 ? (
+              <div
+                className={`p-4 rounded-2xl border border-dashed flex flex-col sm:flex-row items-center justify-between gap-3 text-xs ${
+                  isDark
+                    ? 'bg-slate-950/50 border-slate-700 text-slate-300'
+                    : 'bg-slate-50 border-slate-300 text-slate-600'
+                }`}
+              >
+                <div>
+                  <strong className={`block ${strongText}`}>1. Aşamada henüz kayıtlı arsa maliki tanımlanmadı.</strong>
+                  <span>
+                    Bağımsız bölümleri maliklere tahsis etmek için önce 1. Aşamadan proje maliklerini ekleyin.
+                  </span>
                 </div>
-
-                {/* Inline Malik Ekle / Düzenle Formu */}
-                {isLandownerFormOpen && (
-                  <div className="p-4 rounded-2xl bg-indigo-50/40 border border-indigo-200 space-y-4">
-                    <div className="flex items-center justify-between border-b border-indigo-200/60 pb-2.5">
-                      <span className="text-xs font-black uppercase tracking-wider text-indigo-950">
-                        {editingLandownerId ? 'Malik Bilgilerini Düzenle' : 'Yeni Arsa Maliki Ekle'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setIsLandownerFormOpen(false)}
-                        aria-label="Malik formunu kapat"
-                        className="text-slate-400 hover:text-slate-700 cursor-pointer p-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Ad Soyad / Yetkili *</label>
-                        <input
-                          type="text"
-                          value={landownerDraft.name}
-                          onChange={(e) => setLandownerDraft({ ...landownerDraft, name: e.target.value })}
-                          placeholder="Örn: Ahmet Yılmaz"
-                          className={`w-full px-3 py-2 rounded-xl border font-semibold ${inputBg}`}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Şirket Unvanı (Opsiyonel)</label>
-                        <input
-                          type="text"
-                          value={landownerDraft.companyName || ''}
-                          onChange={(e) => setLandownerDraft({ ...landownerDraft, companyName: e.target.value })}
-                          placeholder="Örn: Yılmaz İnşaat A.Ş."
-                          className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Telefon</label>
-                        <input
-                          type="text"
-                          value={landownerDraft.phone || ''}
-                          onChange={(e) => setLandownerDraft({ ...landownerDraft, phone: e.target.value })}
-                          placeholder="05XX XXX XX XX"
-                          className={`w-full px-3 py-2 rounded-xl border font-mono ${inputBg}`}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">T.C. / Vergi No</label>
-                        <input
-                          type="text"
-                          maxLength={11}
-                          value={landownerDraft.tcOrTaxNo || ''}
-                          onChange={(e) => setLandownerDraft({ ...landownerDraft, tcOrTaxNo: e.target.value })}
-                          placeholder="11 haneli TC / VKN"
-                          className={`w-full px-3 py-2 rounded-xl border font-mono ${inputBg}`}
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">E-posta</label>
-                        <input
-                          type="email"
-                          value={landownerDraft.email || ''}
-                          onChange={(e) => setLandownerDraft({ ...landownerDraft, email: e.target.value })}
-                          placeholder="ornek@posta.com"
-                          className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Hisse Oranı (%)</label>
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            max="100"
-                            value={landownerDraft.sharePercent ?? ''}
-                            onChange={(e) => {
-                              const pct = Math.max(0, Math.min(100, parseFloat(e.target.value) || 0));
-                              const den = landownerDraft.landShareDenominator || defaultShareDenominator;
-                              setLandownerDraft({
-                                ...landownerDraft,
-                                sharePercent: pct,
-                                landShareNumerator: Math.round((pct / 100) * den),
-                              });
-                            }}
-                            placeholder="Örn: 25"
-                            className={`w-full px-3 py-2 rounded-xl border font-mono font-bold ${inputBg}`}
-                          />
-                          <span className="text-[11px] font-mono text-slate-500 whitespace-nowrap">
-                            {params.landArea && params.landArea > 0
-                              ? `${Math.round(((params.landArea * (landownerDraft.sharePercent || 0)) / 100) * 10) / 10} m²`
-                              : ''}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Tapu Arsa Payı (Pay / Payda)</label>
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="number"
-                            min="0"
-                            value={landownerDraft.landShareNumerator ?? ''}
-                            onChange={(e) => {
-                              const num = Math.max(0, parseFloat(e.target.value) || 0);
-                              const den = landownerDraft.landShareDenominator || defaultShareDenominator;
-                              const pct = den > 0 ? Math.round(((num / den) * 100) * 100) / 100 : 0;
-                              setLandownerDraft({
-                                ...landownerDraft,
-                                landShareNumerator: num,
-                                sharePercent: pct,
-                              });
-                            }}
-                            placeholder="Pay"
-                            className={`w-1/2 px-2 py-2 rounded-xl border font-mono ${inputBg}`}
-                          />
-                          <span className="text-slate-400 font-bold">/</span>
-                          <input
-                            type="number"
-                            min="1"
-                            value={landownerDraft.landShareDenominator ?? defaultShareDenominator}
-                            onChange={(e) => {
-                              const den = Math.max(1, parseFloat(e.target.value) || defaultShareDenominator);
-                              const num = landownerDraft.landShareNumerator || 0;
-                              const pct = num > 0 ? Math.round(((num / den) * 100) * 100) / 100 : (landownerDraft.sharePercent || 0);
-                              setLandownerDraft({
-                                ...landownerDraft,
-                                landShareDenominator: den,
-                                sharePercent: pct,
-                              });
-                            }}
-                            placeholder="Payda"
-                            className={`w-1/2 px-2 py-2 rounded-xl border font-mono ${inputBg}`}
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Mevcut Bağımsız Bölüm</label>
-                        <input
-                          type="text"
-                          value={landownerDraft.existingUnitInfo || ''}
-                          onChange={(e) => setLandownerDraft({ ...landownerDraft, existingUnitInfo: e.target.value })}
-                          placeholder="Örn: 2. Kat Daire 4 • 105 m²"
-                          className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
-                      <div className="space-y-1.5">
-                        <label className="block text-[10px] font-bold text-slate-600 uppercase">Özel Anlaşma, Kira Yardımı & Şerefiye Şartları</label>
-                        <input
-                          type="text"
-                          value={landownerDraft.specialAgreement || ''}
-                          onChange={(e) => setLandownerDraft({ ...landownerDraft, specialAgreement: e.target.value })}
-                          placeholder="Örn: Kira yardımı, şerefiye farkı veya ek ödeme mutabakatı..."
-                          className={`w-full px-3 py-2 rounded-xl border ${inputBg}`}
-                        />
-                        <div className="flex flex-wrap gap-1 pt-0.5">
-                          {[
-                            'Kira Yardımı + Taşınma Desteği',
-                            'Şerefiye Farkı Mahsubu',
-                            'Zemin+Bodrum Eklentili Dükkan Tahsisi',
-                            'Peşinat İndirim Mutabakatı',
-                            'Vekâleten / Mirasçı Hissesi',
-                          ].map((preset) => (
-                            <button
-                              key={preset}
-                              type="button"
-                              onClick={() => {
-                                const current = (landownerDraft.specialAgreement || '').trim();
-                                const next = current ? (current.includes(preset) ? current : `${current} • ${preset}`) : preset;
-                                setLandownerDraft({ ...landownerDraft, specialAgreement: next });
-                              }}
-                              className="px-2 py-0.5 rounded-md bg-white hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 border border-slate-200 text-[10px] font-semibold cursor-pointer transition-colors"
-                            >
-                              + {preset}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
-                          Yeni Projede Tahsis Edilecek Bölümler (Tekil Seçim)
-                        </label>
-                        <div className="flex flex-wrap gap-1.5 p-2 rounded-xl bg-white border border-slate-200 max-h-28 overflow-y-auto">
-                          {params.flats.map((f) => {
-                            const isCont = !!(params.contractorFlatIds?.includes(f.id) || f.isContractorShare);
-                            const currentDraftOwnerId = editingLandownerId || landownerDraft.id;
-                            const heldByOther = Boolean(f.ownerId && f.ownerId !== currentDraftOwnerId);
-                            const otherOwner = heldByOther ? landowners.find((o) => o.id === f.ownerId) : undefined;
-                            const isSelected = draftSelectedFlatIds.includes(f.id);
-                            const isLocked = isCont || heldByOther;
-                            return (
-                              <button
-                                key={f.id}
-                                type="button"
-                                disabled={isLocked}
-                                onClick={() => {
-                                  setDraftSelectedFlatIds((prev) =>
-                                    prev.includes(f.id) ? prev.filter((id) => id !== f.id) : [...prev, f.id]
-                                  );
-                                }}
-                                title={
-                                  isCont
-                                    ? 'Müteahhit payına atanmış — önce tablodan değiştirin'
-                                    : heldByOther
-                                    ? `${otherOwner?.name || 'Başka malik'} adına atanmış`
-                                    : `Bölüm ${f.id} (${f.area} m²)`
-                                }
-                                className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-all flex items-center gap-1 ${
-                                  isLocked
-                                    ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
-                                    : isSelected
-                                    ? 'bg-indigo-600 text-white border-indigo-600 cursor-pointer'
-                                    : 'bg-slate-50 hover:bg-indigo-50 text-slate-700 border-slate-200 cursor-pointer'
-                                }`}
-                              >
-                                {isLocked && <Lock className="w-2.5 h-2.5" />}
-                                <span>No {f.id} ({Math.round(f.area)} m²)</span>
-                                {isCont && <span className="text-[9px]">• Müt.</span>}
-                                {heldByOther && <span className="text-[9px]">• {otherOwner?.name.split(' ')[0] || 'Dolu'}</span>}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-end gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setIsLandownerFormOpen(false)}
-                        className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
-                      >
-                        Vazgeç
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleSaveLandowner}
-                        className="px-4 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs cursor-pointer"
-                      >
-                        {editingLandownerId ? 'Maliki Güncelle' : 'Maliki Kaydet'}
-                      </button>
-                    </div>
-                  </div>
+                {onNavigateToLandowners && (
+                  <button
+                    type="button"
+                    onClick={onNavigateToLandowners}
+                    className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer shrink-0"
+                  >
+                    1. Aşamadan Malik Ekle →
+                  </button>
                 )}
-
-                {/* Kayıtlı Malikler Hızlı Özet & Düzenleme Şeridi (Ayrı İkinci Tablo Yerine Birleşik Tablo Üstü Hızlı Kartlar) */}
-                {landowners.length === 0 ? (
-                  <div className="p-4 rounded-2xl bg-slate-50 border border-dashed border-slate-300 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
-                    <div>
-                      <strong className="text-slate-800 block">Henüz kayıtlı arsa maliki tanımlanmadı.</strong>
-                      <span>
-                        Aşağıdaki birleşik tablodan malik bilgilerini doğrudan düzenleyebilir veya yeni malik kaydı oluşturabilirsiniz.
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] px-1 ${mutedText}`}>
+                  <span>
+                    Tabloyu belirli bir malike göre filtrelemek için ismine tıklayın (aktif filtreyi kaldırmak için tekrar tıklayın).
+                  </span>
+                  {searchQuery && landowners.some((o) => o.name === searchQuery) && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className={`font-semibold underline cursor-pointer ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}
+                    >
+                      Malik filtresini temizle
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {landowners.map((owner) => {
+                    const sharePct = getOwnerSharePercent(owner);
+                    const assignedFlats = params.flats.filter(
+                      (f) => f.ownerId === owner.id && !(params.contractorFlatIds?.includes(f.id) || f.isContractorShare)
+                    );
+                    const isFiltered = searchQuery === owner.name;
+                    return (
                       <button
+                        key={owner.id}
                         type="button"
-                        onClick={handleSyncLandownersFromFlats}
-                        className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 font-bold text-slate-700 cursor-pointer"
+                        onClick={() => setSearchQuery(isFiltered ? '' : owner.name)}
+                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs transition-colors cursor-pointer ${
+                          isFiltered
+                            ? isDark
+                              ? 'bg-indigo-500/20 border-indigo-400 text-indigo-100'
+                              : 'bg-indigo-50 border-indigo-400 text-indigo-950'
+                            : isDark
+                            ? 'bg-slate-950 border-slate-700 hover:border-indigo-400 text-slate-200'
+                            : 'bg-white border-slate-200 hover:border-indigo-300 text-slate-800'
+                        }`}
+                        title={
+                          owner.tcOrTaxNo
+                            ? `TC/VKN: ${owner.tcOrTaxNo}${owner.phone ? ` · Tel: ${owner.phone}` : ''}`
+                            : 'Bu malike atanmış bölümleri filtrele'
+                        }
                       >
-                        Bölümlerden Aktar
+                        <span className="font-bold">{formatLandownerDisplayName(owner)}</span>
+                        <span className={mutedText} aria-hidden="true">·</span>
+                        <span className={`font-mono text-[11px] tabular-nums font-semibold ${assignedFlats.length > 0 ? (isDark ? 'text-indigo-300' : 'text-indigo-700') : mutedText}`}>
+                          {assignedFlats.length} Bölüm
+                        </span>
+                        <span className={mutedText} aria-hidden="true">·</span>
+                        <span className={`font-mono text-[11px] tabular-nums font-semibold ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                          %{sharePct.toFixed(1)}
+                        </span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={handleOpenNewLandowner}
-                        className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer"
-                      >
-                        + İlk Maliki Ekle
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <div className={`flex items-center justify-between text-[11px] px-1 ${mutedText}`}>
-                      <span className={`font-bold uppercase tracking-wider ${titleText}`}>
-                        Kayıtlı Malikler ({landowners.length}) — Tüm detaylar aşağıdaki birleşik tabloda satır bazında yönetilir:
-                      </span>
-                      <span>Malik kartına tıklayarak iletişim, özel anlaşma ve çoklu bölüm atamasını düzenleyebilirsiniz</span>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {landowners.map((owner) => {
-                        const sharePct = getOwnerSharePercent(owner);
-                        const assignedFlats = params.flats.filter(
-                          (f) => f.ownerId === owner.id && !(params.contractorFlatIds?.includes(f.id) || f.isContractorShare)
-                        );
-                        return (
-                          <div
-                            key={owner.id}
-                            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border shadow-2xs text-xs transition-colors ${
-                              isDark
-                                ? 'bg-slate-950 border-slate-700 hover:border-indigo-400'
-                                : 'bg-white border-slate-200 hover:border-indigo-300'
-                            }`}
-                          >
-                            <span className={`font-bold ${strongText}`}>{owner.name}</span>
-                            <span className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${isDark ? 'bg-indigo-500/20 text-indigo-300' : 'bg-indigo-50 text-indigo-700'}`}>
-                              {assignedFlats.length} Bölüm
-                            </span>
-                            <span className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${isDark ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-50 text-emerald-800'}`}>
-                              %{sharePct.toFixed(1)}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditLandowner(owner)}
-                              aria-label={`${owner.name} kaydını düzenle`}
-                              className={`p-1 rounded cursor-pointer ${isDark ? 'hover:bg-indigo-500/20 text-slate-400 hover:text-indigo-300' : 'hover:bg-indigo-50 text-slate-500 hover:text-indigo-700'}`}
-                              title="Malik Detay & Çoklu Bölüm Kartını Aç"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRequestDeleteLandowner(owner.id, owner.name)}
-                              aria-label={`${owner.name} kaydını sil`}
-                              className={`p-1 rounded cursor-pointer ${isDark ? 'hover:bg-rose-500/20 text-slate-400 hover:text-rose-300' : 'hover:bg-rose-50 text-slate-400 hover:text-rose-700'}`}
-                              title="Malik Kaydını Sil"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
+        )}
+      </div>
 
           {/* 3. KAT KARŞILIĞI PAYLAŞIM ÖZETİ & SENARYO KARŞILAŞTIRMA (Yalnızca Kat Karşılığı Modelinde Gösterilir) */}
           {params.projectModel === 'contractorShare' && (
@@ -3655,25 +3311,26 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         </div>
 
         {isOwnersGridOpen && (
-          <div className="p-6 space-y-5">
-            {/* 1. KONTROL & ARAMA & FİLTRELEME ÇUBUĞU */}
+          <div className="p-5 sm:p-6 space-y-4">
+            {/* 1. BİRLEŞTİRİLMİŞ KOMPAKT KONTROL & FİLTRE ÇUBUĞU */}
             <div className="space-y-3">
-              <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-                {/* Arama Kutusu */}
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              {/* Satır 1: Arama + Kat + Durum + Sıralama + Toplu İşlemler */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Daire no, malik adı soyadı veya TC ile filtrele..."
-                    className={`w-full text-xs pl-9 pr-8 py-2.5 rounded-xl border ${inputBg}`}
+                    placeholder="Bölüm no, malik adı soyadı veya TC ile ara..."
+                    className={`w-full text-xs pl-9 pr-8 py-2 rounded-xl border ${inputBg}`}
                   />
                   {searchQuery && (
                     <button
                       type="button"
                       onClick={() => setSearchQuery('')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                      aria-label="Aramayı temizle"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -3681,132 +3338,569 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                 </div>
 
                 {/* Kat Filtresi */}
-                <div className="flex items-center gap-2">
-                  <span className={`text-[11px] font-bold flex items-center gap-1 shrink-0 ${mutedText}`}>
-                    <Layers className="w-3.5 h-3.5 text-slate-400" />
-                    Kat:
-                  </span>
-                  <select
-                    aria-label="Kat filtresi"
-                    value={effectiveFloorFilter}
-                    onChange={(e) => setSelectedFloorFilter(e.target.value)}
-                    className={`text-xs px-3 py-2 rounded-xl border font-medium ${inputBg}`}
-                  >
-                    <option value="all">Tüm Katlar</option>
-                    {groupedFloorsAll.map(([floor, floorItems]) => {
-                      const floorNum = Number(floor);
-                      const floorLabel =
-                        floorNum === 0
-                          ? 'Zemin Kat'
-                          : floorNum < 0
-                          ? `${Math.abs(floorNum)}. Bodrum Kat`
-                          : `${floorNum}. Kat`;
-                      return (
-                        <option key={floor} value={floor}>
-                          {floorLabel} ({floorItems.length} bölüm)
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
+                <select
+                  aria-label="Kat filtresi"
+                  value={effectiveFloorFilter}
+                  onChange={(e) => setSelectedFloorFilter(e.target.value)}
+                  className={`text-xs px-3 py-2 rounded-xl border font-medium whitespace-nowrap ${inputBg}`}
+                >
+                  <option value="all">Tüm Katlar</option>
+                  {groupedFloorsAll.map(([floor, floorItems]) => {
+                    const floorNum = Number(floor);
+                    const floorLabel =
+                      floorNum === 0
+                        ? 'Zemin Kat'
+                        : floorNum < 0
+                        ? `${Math.abs(floorNum)}. Bodrum Kat`
+                        : `${floorNum}. Kat`;
+                    return (
+                      <option key={floor} value={floor}>
+                        {floorLabel} ({floorItems.length})
+                      </option>
+                    );
+                  })}
+                </select>
+
+                {/* Finansal Durum Filtresi */}
+                <select
+                  aria-label="Ödeme ve destek durumu filtresi"
+                  value={financialFilter}
+                  onChange={(e) => setFinancialFilter(e.target.value as FinancialStatusFilter)}
+                  className={`text-xs px-3 py-2 rounded-xl border font-medium whitespace-nowrap ${inputBg}`}
+                >
+                  <option value="all">Tüm Ödeme Durumları</option>
+                  <option value="withDebt">
+                    Borcu Olanlar ({ownerFlats.filter((f) => f.netRemainingDebt > 0).length})
+                  </option>
+                  <option value="paid">
+                    Borcu Kapananlar ({ownerFlats.filter((f) => f.netRemainingDebt <= 0).length})
+                  </option>
+                  <option value="withCredit">
+                    6306 Destekli ({ownerFlats.filter((f) => (f.usedCredit || 0) > 0 || (f.usedGrant || 0) > 0).length})
+                  </option>
+                </select>
 
                 {/* Sıralama Seçici */}
-                <div className="flex items-center gap-2">
-                  <span className={`text-[11px] font-bold flex items-center gap-1 shrink-0 ${mutedText}`}>
-                    <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
-                    Sırala:
-                  </span>
-                  <select
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as SortType)}
-                    className={`text-xs px-3 py-2 rounded-xl border font-medium ${inputBg}`}
-                  >
-                    <option value="id_asc">Daire No (Artan 1-N)</option>
-                    <option value="id_desc">Daire No (Azalan N-1)</option>
-                    <option value="name_asc">Malik Adı (A - Z)</option>
-                    <option value="area_desc">Brüt Alan (Büyükten Küçüğe)</option>
-                    <option value="area_asc">Brüt Alan (Küçükten Büyüğe)</option>
-                    <option value="debt_desc">Kalan Borç (En Yüksek)</option>
-                    <option value="debt_asc">Kalan Borç (En Düşük)</option>
-                  </select>
-                </div>
+                <select
+                  aria-label="Sıralama"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as SortType)}
+                  className={`text-xs px-3 py-2 rounded-xl border font-medium whitespace-nowrap ${inputBg}`}
+                >
+                  <option value="id_asc">Kat &amp; Bölüm (Alttan Üste)</option>
+                  <option value="id_desc">Kat &amp; Bölüm (Üstten Alta)</option>
+                  <option value="name_asc">Malik Adı (A - Z)</option>
+                  <option value="area_desc">Brüt Alan (Büyükten Küçüğe)</option>
+                  <option value="area_asc">Brüt Alan (Küçükten Büyüğe)</option>
+                  <option value="debt_desc">Kalan Borç (En Yüksek)</option>
+                  <option value="debt_asc">Kalan Borç (En Düşük)</option>
+                </select>
+
+                {/* Birleşik Toplu İşlemler & Paylaşım Araçları Açılır Butonu */}
+                <button
+                  type="button"
+                  onClick={() => setIsBulkControlOpen(!isBulkControlOpen)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 border whitespace-nowrap shrink-0 ${
+                    isBulkControlOpen
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                      : isDark
+                      ? 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
+                      : 'bg-slate-50 hover:bg-indigo-50 text-slate-800 hover:text-indigo-700 border-slate-200 hover:border-indigo-200'
+                  }`}
+                >
+                  <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Toplu İşlemler &amp; Paylaşım</span>
+                  {isBulkControlOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
               </div>
 
-              {/* Kat Dağılımı & Paylaşım Hızlı İşlemleri */}
-              <div className={`flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl border ${innerCardBg}`}>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPendingFloorAction('equalize')}
-                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
-                      isDark
-                        ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    Alanları Eşitle
-                  </button>
-                  {params.projectModel === 'contractorShare' && (
-                    <>
-                      <label className={`flex items-center gap-1.5 text-xs font-semibold ${strongText}`}>
-                        <span>Müteahhit %</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={params.contractorShareRate ?? 50}
-                          onChange={(e) => {
-                            const rate = Math.min(100, Math.max(0, Number(e.target.value) || 0));
-                            updateParam('contractorShareRate', rate);
-                            if (onCalculate) onCalculate();
-                          }}
-                          className={`w-14 px-2 py-1 rounded-lg border font-mono tabular-nums text-xs text-right ${inputBg}`}
-                        />
-                      </label>
+              {/* Satır 2: Segmentli Kategori Sekmeleri + Tablo Sütun Odak Modu */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div
+                  className={`inline-flex items-center gap-1 p-1 rounded-xl border flex-wrap ${
+                    isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100/90 border-slate-200/80'
+                  }`}
+                  role="tablist"
+                  aria-label="Bölüm kategorisi filtresi"
+                >
+                  {(
+                    [
+                      { id: 'all', label: `Tümü (${params.flats.length})` },
+                      { id: 'owners', label: `Malikler (${ownerFlats.length})` },
+                      { id: 'contractor', label: `Müteahhit (${contractorFlats.length})` },
+                      {
+                        id: 'shops',
+                        label: `Dükkanlar (${
+                          params.flats.filter(
+                            (f) => f.flatType === 'shop' || f.flatType === 'basement_shop'
+                          ).length
+                        })`,
+                      },
+                    ] as const
+                  ).map((tab) => {
+                    const isActive = activeFilter === tab.id;
+                    return (
                       <button
+                        key={tab.id}
                         type="button"
-                        onClick={() => setPendingFloorAction('auto')}
-                        className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
-                          isDark
-                            ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/25'
-                            : 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setActiveFilter(tab.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          isActive
+                            ? isDark
+                              ? 'bg-slate-800 text-white shadow-2xs'
+                              : 'bg-white text-slate-900 shadow-2xs'
+                            : isDark
+                            ? 'text-slate-400 hover:text-slate-100'
+                            : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        Otomatik Paylaştır
+                        {tab.label}
                       </button>
-                    </>
-                  )}
-                  {contractorFlats.length > 0 && (
+                    );
+                  })}
+                  {shareAudit.unassignedCount > 0 && (
                     <button
                       type="button"
-                      onClick={() => setPendingFloorAction('owners')}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
-                        isDark
-                          ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                      role="tab"
+                      aria-selected={activeFilter === 'unassigned'}
+                      onClick={() =>
+                        setActiveFilter(activeFilter === 'unassigned' ? 'all' : 'unassigned')
+                      }
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        activeFilter === 'unassigned'
+                          ? 'bg-amber-600 text-white shadow-2xs'
+                          : isDark
+                          ? 'text-amber-300 hover:bg-amber-500/15'
+                          : 'text-amber-800 hover:bg-amber-100/70'
                       }`}
                     >
-                      Tümünü Maliklere Ata
+                      Atanmamış ({shareAudit.unassignedCount})
                     </button>
                   )}
                 </div>
-                {onNavigateToUnits && (
-                  <button
-                    type="button"
-                    onClick={onNavigateToUnits}
-                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-                      isDark
-                        ? 'border-slate-700 bg-slate-900 text-indigo-300 hover:bg-slate-800'
-                        : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
-                    }`}
-                    title="Kat sayısı, katta daire sayısı, bodrum ve dükkân yapısını 2. aşamada düzenle"
-                  >
-                    <span>2. Aşama: Kat &amp; Bina Ayarları</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
+
+                {/* Tablo Sütun Odak Modu (yalnızca Tablo görünümünde) */}
+                {viewMode === 'table' && (
+                  <div className="flex items-center gap-2">
+                    <span className={`text-[11px] font-semibold hidden sm:inline ${mutedText}`}>
+                      Sütun Odağı:
+                    </span>
+                    <div
+                      className={`inline-flex items-center gap-1 p-1 rounded-xl border ${
+                        isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100/90 border-slate-200/80'
+                      }`}
+                      role="tablist"
+                      aria-label="Tablo sütun görünümü"
+                    >
+                      {(
+                        [
+                          { id: 'distribution', label: 'Kat & Paylaşım' },
+                          { id: 'finance', label: 'Ödeme & Destek' },
+                          { id: 'all', label: 'Tüm Sütunlar' },
+                        ] as const
+                      ).map((preset) => {
+                        const isActive = tableColumnPreset === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            onClick={() => setTableColumnPreset(preset.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                              isActive
+                                ? 'bg-indigo-600 text-white shadow-2xs'
+                                : isDark
+                                ? 'text-slate-400 hover:text-slate-100'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 )}
               </div>
 
+              {/* BİRLEŞİK TOPLU İŞLEMLER & PAYLAŞIM PANELİ (Kat Dağılımı + Peşinat/Hibe/Kredi) */}
+              {isBulkControlOpen && (
+                <div
+                  className={`p-4 rounded-2xl border space-y-4 ${
+                    isDark
+                      ? 'bg-slate-950/90 border-slate-800 text-slate-100'
+                      : 'bg-slate-50/90 border-slate-200 text-slate-800'
+                  }`}
+                >
+                  {/* Alt Bölüm A: Kat Dağılımı & Paylaşım Araçları */}
+                  <div
+                    className={`flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b ${
+                      isDark ? 'border-slate-800' : 'border-slate-200/80'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`text-[11px] font-bold uppercase tracking-wide mr-1 ${mutedText}`}>
+                        Kat &amp; Paylaşım:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPendingFloorAction('equalize')}
+                        className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          isDark
+                            ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        Alanları Eşitle
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDistributeLandownerSharesByAssignedArea}
+                        className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          isDark
+                            ? 'border-slate-700 bg-slate-900 text-emerald-300 hover:bg-slate-800'
+                            : 'border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50'
+                        }`}
+                      >
+                        Arsa Paylarını m²’ye Göre Dengele
+                      </button>
+                      {params.projectModel === 'contractorShare' && (
+                        <>
+                          <label className={`flex items-center gap-1.5 text-xs font-semibold ${strongText}`}>
+                            <span>Müteahhit %</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={params.contractorShareRate ?? 50}
+                              onChange={(e) => {
+                                const rate = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+                                updateParam('contractorShareRate', rate);
+                                if (onCalculate) onCalculate();
+                              }}
+                              className={`w-14 px-2 py-1 rounded-lg border font-mono tabular-nums text-xs text-right ${inputBg}`}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setPendingFloorAction('auto')}
+                            className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                              isDark
+                                ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/25'
+                                : 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+                            }`}
+                          >
+                            Otomatik Paylaştır
+                          </button>
+                        </>
+                      )}
+                      {contractorFlats.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setPendingFloorAction('owners')}
+                          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                            isDark
+                              ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          Tümünü Maliklere Ata
+                        </button>
+                      )}
+                    </div>
+                    {onNavigateToUnits && (
+                      <button
+                        type="button"
+                        onClick={onNavigateToUnits}
+                        className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
+                          isDark
+                            ? 'border-slate-700 bg-slate-900 text-indigo-300 hover:bg-slate-800'
+                            : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
+                        }`}
+                        title="Kat sayısı, katta daire sayısı, bodrum ve dükkân yapısını 2. aşamada düzenle"
+                      >
+                        <span>2. Aşama: Kat &amp; Bina Ayarları</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Alt Bölüm B: Hibe, Kredi ve Toplu Peşinat */}
+                  <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className={`text-xs font-bold flex items-center gap-1.5 ${titleText}`}>
+                          <Coins className="w-4 h-4 text-indigo-500" aria-hidden="true" />
+                          Peşinat, Hibe ve 6306 Kredi Ayarları
+                        </span>
+                        <span className={mutedText} aria-hidden="true">·</span>
+                        <span className={`text-[11px] font-semibold ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                          Öncelik: 1. Peşinat → 2. Hibe → 3. Kredi
+                        </span>
+                      </div>
+                      <p className={`text-[11px] ${mutedText}`}>
+                        Hibe/kredi tutarları Firma Ana Sayfası ayarlarından otomatik gelir; kamu desteği gecikirse finansman öz kaynakla ikame edilir.
+                      </p>
+                    </div>
+
+                    {/* Toplu Peşinat Belirleme */}
+                    <div
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border flex-wrap ${
+                        isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-indigo-200'
+                      }`}
+                    >
+                      <span className={`text-[11px] font-bold ${isDark ? 'text-indigo-300' : 'text-indigo-900'}`}>
+                        Toplu Peşinat:
+                      </span>
+                      <input
+                        type="number"
+                        step="25000"
+                        min="0"
+                        value={bulkDownPayment || ''}
+                        onChange={(e) => setBulkDownPayment(Math.max(0, parseFloat(e.target.value) || 0))}
+                        placeholder="Tutar (TL)"
+                        className={`w-24 text-xs px-2 py-1 rounded-lg border font-mono tabular-nums font-bold text-right ${inputBg}`}
+                      />
+                      <span className="text-[10px] text-slate-400 font-mono">TL</span>
+                      <button
+                        type="button"
+                        onClick={handleApplyBulkDownPayment}
+                        className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg text-[10px] transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        Uygula
+                      </button>
+                      <span className={isDark ? 'text-slate-700' : 'text-slate-300'}>|</span>
+                      <div className="flex items-center gap-1">
+                        {[10, 20, 30].map((pct) => (
+                          <button
+                            key={pct}
+                            type="button"
+                            onClick={() => handleApplyPercentageDownPaymentToTargets(pct)}
+                            className={`px-1.5 py-0.5 font-bold rounded text-[10px] border cursor-pointer ${
+                              isDark
+                                ? 'bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 border-indigo-500/30'
+                                : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                            }`}
+                            title={`Tüm hak sahiplerine %${pct} peşinat ata`}
+                          >
+                            %{pct}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => handleApplyDownPaymentToTargets(0)}
+                          className={`px-1.5 py-0.5 font-bold rounded text-[10px] border cursor-pointer ${
+                            isDark
+                              ? 'bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border-rose-500/30'
+                              : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                          }`}
+                          title="Tüm peşinatları sıfırla (0 TL)"
+                        >
+                          0 TL
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Hızlı Toplu Destek Butonları */}
+                  <div
+                    className={`flex items-center justify-between flex-wrap gap-2 pt-2.5 border-t ${
+                      isDark ? 'border-slate-800' : 'border-slate-200/60'
+                    }`}
+                  >
+                    <span className={`text-[11px] font-bold ${titleText}`}>Tüm Hak Sahipleri:</span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleAllGrant(true)}
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+                          isDark
+                            ? 'text-emerald-200 bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-500/40'
+                            : 'text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border-emerald-200'
+                        }`}
+                      >
+                        Tümüne Hibe Aç
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleAllGrant(false)}
+                        className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+                          isDark
+                            ? 'text-slate-300 bg-slate-900 hover:bg-slate-800 border-slate-700'
+                            : 'text-slate-600 bg-white hover:bg-slate-100 border-slate-200'
+                        }`}
+                      >
+                        Hibe Kapat
+                      </button>
+                      <span className={isDark ? 'text-slate-700' : 'text-slate-300'}>|</span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleAllCredit(true)}
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+                          isDark
+                            ? 'text-sky-200 bg-sky-500/20 hover:bg-sky-500/30 border-sky-500/40'
+                            : 'text-sky-800 bg-sky-50 hover:bg-sky-100 border-sky-200'
+                        }`}
+                      >
+                        Tümüne Kredi Aç
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleAllCredit(false)}
+                        className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+                          isDark
+                            ? 'text-slate-300 bg-slate-900 hover:bg-slate-800 border-slate-700'
+                            : 'text-slate-600 bg-white hover:bg-slate-100 border-slate-200'
+                        }`}
+                      >
+                        Kredi Kapat
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Konut ve Dükkan Destekleri Yan Yana */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div
+                      className={`p-3 rounded-xl border space-y-2 ${
+                        isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-emerald-200/80'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between flex-wrap gap-1">
+                        <span className={`text-[11px] font-bold flex items-center gap-1.5 ${isDark ? 'text-emerald-300' : 'text-emerald-950'}`}>
+                          <Home className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
+                          Konut Destekleri
+                        </span>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleFlatsGrant(true)}
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded border cursor-pointer ${
+                              isDark
+                                ? 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30 hover:bg-emerald-500/25'
+                                : 'text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
+                            }`}
+                          >
+                            Hibe Aç
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleFlatsGrant(false)}
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border cursor-pointer ${
+                              isDark
+                                ? 'text-slate-300 bg-slate-800 border-slate-700 hover:bg-slate-700'
+                                : 'text-slate-600 bg-slate-100 border-slate-200 hover:bg-slate-200'
+                            }`}
+                          >
+                            Kapat
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleFlatsCredit(true)}
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded border cursor-pointer ${
+                              isDark
+                                ? 'text-sky-300 bg-sky-500/15 border-sky-500/30 hover:bg-sky-500/25'
+                                : 'text-sky-700 bg-sky-50 border-sky-200 hover:bg-sky-100'
+                            }`}
+                          >
+                            Kredi Aç
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleFlatsCredit(false)}
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border cursor-pointer ${
+                              isDark
+                                ? 'text-slate-300 bg-slate-800 border-slate-700 hover:bg-slate-700'
+                                : 'text-slate-600 bg-slate-100 border-slate-200 hover:bg-slate-200'
+                            }`}
+                          >
+                            Kapat
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between text-xs font-mono tabular-nums pt-1">
+                        <span className={mutedText}>
+                          Hibe: <strong className={isDark ? 'text-emerald-300' : 'text-emerald-700'}>{companySupport.homeGrant.toLocaleString('tr-TR')} TL</strong>
+                        </span>
+                        <span className={mutedText}>
+                          Kredi: <strong className={isDark ? 'text-sky-300' : 'text-sky-700'}>{companySupport.homeCredit.toLocaleString('tr-TR')} TL</strong>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`p-3 rounded-xl border space-y-2 ${
+                        isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-amber-200/80'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between flex-wrap gap-1">
+                        <span className={`text-[11px] font-bold flex items-center gap-1.5 ${isDark ? 'text-amber-300' : 'text-amber-950'}`}>
+                          <Store className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+                          Dükkan (Ticari) Destekleri
+                        </span>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleShopsGrant(true)}
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded border cursor-pointer ${
+                              isDark
+                                ? 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30 hover:bg-emerald-500/25'
+                                : 'text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
+                            }`}
+                          >
+                            Hibe Aç
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleShopsGrant(false)}
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border cursor-pointer ${
+                              isDark
+                                ? 'text-slate-300 bg-slate-800 border-slate-700 hover:bg-slate-700'
+                                : 'text-slate-600 bg-slate-100 border-slate-200 hover:bg-slate-200'
+                            }`}
+                          >
+                            Kapat
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleShopsCredit(true)}
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded border cursor-pointer ${
+                              isDark
+                                ? 'text-sky-300 bg-sky-500/15 border-sky-500/30 hover:bg-sky-500/25'
+                                : 'text-sky-700 bg-sky-50 border-sky-200 hover:bg-sky-100'
+                            }`}
+                          >
+                            Kredi Aç
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleShopsCredit(false)}
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border cursor-pointer ${
+                              isDark
+                                ? 'text-slate-300 bg-slate-800 border-slate-700 hover:bg-slate-700'
+                                : 'text-slate-600 bg-slate-100 border-slate-200 hover:bg-slate-200'
+                            }`}
+                          >
+                            Kapat
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between text-xs font-mono tabular-nums pt-1">
+                        <span className={mutedText}>
+                          Hibe: <strong className={isDark ? 'text-emerald-300' : 'text-emerald-700'}>{companySupport.shopGrant.toLocaleString('tr-TR')} TL</strong>
+                        </span>
+                        <span className={mutedText}>
+                          Kredi: <strong className={isDark ? 'text-sky-300' : 'text-sky-700'}>{companySupport.shopCredit.toLocaleString('tr-TR')} TL</strong>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Toplu Kat Paylaşım İşlemi Onay Şeridi */}
               {pendingFloorAction && (
                 <div
                   role="group"
@@ -3860,433 +3954,35 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                 </div>
               )}
 
-              {/* Akıllı Filtreleme Butonları (Chips) */}
-              <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 pt-1">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 mr-1 flex items-center gap-1">
-                    <Filter className="w-3 h-3" /> Filtrele:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveFilter('all')}
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-                      activeFilter === 'all'
-                        ? 'bg-slate-800 text-white shadow-xs'
-                        : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
-                    }`}
-                  >
-                    Tümü ({params.flats.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveFilter('owners')}
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-                      activeFilter === 'owners'
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700'
-                    }`}
-                  >
-                    Hak Sahipleri ({ownerFlats.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveFilter('unassigned')}
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-                      activeFilter === 'unassigned'
-                        ? 'bg-amber-600 text-white shadow-xs'
-                        : shareAudit.unassignedCount > 0
-                        ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200'
-                        : 'bg-slate-100 hover:bg-slate-200 text-slate-500'
-                    }`}
-                  >
-                    Atanmamış ({shareAudit.unassignedCount})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveFilter('contractor')}
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-                      activeFilter === 'contractor'
-                        ? 'bg-amber-600 text-white shadow-xs'
-                        : 'bg-amber-50 hover:bg-amber-100 text-amber-800'
-                    }`}
-                  >
-                    Müteahhit Payı ({contractorFlats.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveFilter('shops')}
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-                      activeFilter === 'shops'
-                        ? 'bg-orange-600 text-white shadow-xs'
-                        : 'bg-orange-50 hover:bg-orange-100 text-orange-700'
-                    }`}
-                  >
-                    Dükkanlar ({params.flats.filter(f => f.flatType === 'shop' || f.flatType === 'basement_shop').length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveFilter('withDebt')}
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-                      activeFilter === 'withDebt'
-                        ? 'bg-rose-600 text-white shadow-xs'
-                        : 'bg-rose-50 hover:bg-rose-100 text-rose-700'
-                    }`}
-                  >
-                    Borcu Olanlar ({ownerFlats.filter((f) => f.netRemainingDebt > 0).length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveFilter('paid')}
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-                      activeFilter === 'paid'
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
-                    }`}
-                  >
-                    Borcu Kapananlar ({ownerFlats.filter((f) => f.netRemainingDebt <= 0).length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveFilter('withCredit')}
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-                      activeFilter === 'withCredit'
-                        ? 'bg-sky-600 text-white shadow-xs'
-                        : 'bg-sky-50 hover:bg-sky-100 text-sky-800'
-                    }`}
-                  >
-                    Dönüşüm Destekli ({ownerFlats.filter((f) => (f.usedCredit || 0) > 0 || (f.usedGrant || 0) > 0).length})
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsBulkControlOpen(!isBulkControlOpen)}
-                    className={`px-4 py-2 rounded-xl text-[12px] font-bold transition-all cursor-pointer flex items-center gap-2 ml-auto border shadow-sm ${
-                      isBulkControlOpen
-                        ? 'bg-indigo-700 text-white border-indigo-700 ring-2 ring-indigo-200'
-                        : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
-                    }`}
-                  >
-                    <Coins className="w-4 h-4" />
-                    <span>Toplu Ödeme, Peşinat & Hibe Ayarları</span>
-                    {isBulkControlOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-              </div>
-
-              {/* HİBE, KREDİ VE PEŞİNAT MERKEZİ PARAMETRE KONTROL PANELİ */}
-              {isBulkControlOpen && (
-                <div className="p-4 bg-gradient-to-r from-slate-50 via-indigo-50/20 to-emerald-50/20 rounded-2xl border border-slate-200 shadow-2xs space-y-3.5">
-                <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-2 border-b border-slate-200/60 pb-2.5">
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-bold text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
-                        <Coins className="w-4 h-4 text-indigo-600" aria-hidden="true" />
-                        Hibe, Kredi ve Peşinat Parametreleri
-                      </span>
-                      <span className="text-slate-300" aria-hidden="true">·</span>
-                      <span className="text-[11px] text-indigo-800 font-semibold">
-                        Ödeme Önceliği: 1. Peşinat → 2. Hibe → 3. Kredi
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500">
-                      Konut ve dükkanlar için hibe ve kredi tutarları ayrı ayrı belirlenir. Daire borcundan önce peşinat, ardından hibe, kalan bakiyeye kredi mahsup edilir.
-                    </p>
-                    <p className="text-[10px] font-semibold text-indigo-700">
-                      Hibe ve kredi tutarları Firma Ana Sayfası → Kentsel Dönüşüm Destekleri bölümünden otomatik alınır; buradaki proje hesabı da güncel tutarlarla eşitlenir.
-                    </p>
-                  </div>
-
-                  {/* Financial Security Reminder */}
-                  <div className="bg-amber-50 border border-amber-200 p-3 rounded-xl">
-                    <div className="flex gap-2.5">
-                      <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" aria-hidden="true" />
-                      <div>
-                        <h4 className="text-[10px] font-bold text-amber-800 uppercase tracking-tight">Finansal Güvenlik & İş Sürekliliği Hatırlatması</h4>
-                        <div className="mt-0.5 text-[10px] text-amber-700 leading-tight">
-                          Kamu desteklerinin (Hibe/Kredi) gecikmesi durumunda, finansmanın Arsa Sahiplerince (Öz kaynakla) ikame edilmesi sözleşme gereği esastır.
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Toplu Peşinat Belirleme */}
-                  <div className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-xl border border-indigo-300 shadow-2xs flex-wrap">
-                    <span className="text-[11px] font-bold text-indigo-900">Toplu Peşinat:</span>
-                    <input
-                      type="number"
-                      step="25000"
-                      min="0"
-                      value={bulkDownPayment || ''}
-                      onChange={(e) => setBulkDownPayment(Math.max(0, parseFloat(e.target.value) || 0))}
-                      placeholder="Tutar (TL)"
-                      className="w-24 text-xs px-2 py-1 rounded-lg border border-slate-200 font-mono font-bold text-right text-indigo-700 focus:border-indigo-500"
-                    />
-                    <span className="text-[10px] text-slate-400 font-mono">TL</span>
-                    <button
-                      type="button"
-                      onClick={handleApplyBulkDownPayment}
-                      className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg text-[10px] transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                    >
-                      Uygula
-                    </button>
-                    <span className="text-slate-300">|</span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleApplyPercentageDownPaymentToTargets(10)}
-                        className="px-1.5 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded text-[9px] border border-indigo-200 cursor-pointer"
-                        title="Tüm hak sahiplerine %10 peşinat ata"
-                      >
-                        %10
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleApplyPercentageDownPaymentToTargets(20)}
-                        className="px-1.5 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded text-[9px] border border-indigo-200 cursor-pointer"
-                        title="Tüm hak sahiplerine %20 peşinat ata"
-                      >
-                        %20
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleApplyPercentageDownPaymentToTargets(30)}
-                        className="px-1.5 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded text-[9px] border border-indigo-200 cursor-pointer"
-                        title="Tüm hak sahiplerine %30 peşinat ata"
-                      >
-                        %30
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleApplyDownPaymentToTargets(0)}
-                        className="px-1.5 py-0.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold rounded text-[9px] border border-rose-200 cursor-pointer"
-                        title="Tüm peşinatları sıfırla (0 TL)"
-                      >
-                        0 TL
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Hızlı Toplu Destek Butonları */}
-                <div className="flex items-center justify-between flex-wrap gap-2 pt-1 border-t border-slate-200/50">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
-                    <span>Tüm Hak Sahipleri:</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleAllGrant(true)}
-                      className="text-[10px] font-bold text-emerald-800 bg-emerald-100/80 hover:bg-emerald-200/80 px-2.5 py-1 rounded-lg border border-emerald-300 transition-all cursor-pointer shadow-2xs"
-                      title="Tüm hak sahiplerine hibe desteğini aç"
-                    >
-                      ✓ Tümüne Hibe Aç
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleAllGrant(false)}
-                      className="text-[10px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 px-2 py-1 rounded-lg border border-slate-300 transition-all cursor-pointer"
-                      title="Tüm hak sahiplerinden hibeyi kapat"
-                    >
-                      ✕ Hibe Kapat
-                    </button>
-                    <span className="text-slate-300">|</span>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleAllCredit(true)}
-                      className="text-[10px] font-bold text-sky-800 bg-sky-100/80 hover:bg-sky-200/80 px-2.5 py-1 rounded-lg border border-sky-300 transition-all cursor-pointer shadow-2xs"
-                      title="Tüm hak sahiplerine kredi desteğini aç"
-                    >
-                      ✓ Tümüne Kredi Aç
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleAllCredit(false)}
-                      className="text-[10px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 px-2 py-1 rounded-lg border border-slate-300 transition-all cursor-pointer"
-                      title="Tüm hak sahiplerinden krediyi kapat"
-                    >
-                      ✕ Kredi Kapat
-                    </button>
-                  </div>
-                </div>
-
-                {/* Konut ve Dükkan Parametreleri Yan Yana */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  {/* 1. KONUT (DAİRE) DESTEKLERİ */}
-                  <div className="bg-white p-3.5 rounded-xl border border-emerald-200/80 shadow-2xs space-y-2.5">
-                    <div className="flex items-center justify-between flex-wrap gap-1">
-                      <span className="text-[11px] font-bold text-emerald-950 flex items-center gap-1.5">
-                        <Home className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-                        Konut (Daire) Destekleri
-                      </span>
-                      <div className="flex items-center gap-1 flex-wrap">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleFlatsGrant(true)}
-                          className="text-[9px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-200 transition-all cursor-pointer"
-                          title="Tüm dairelere hibe aç"
-                        >
-                          Hibe Aç
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleFlatsGrant(false)}
-                          className="text-[9px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 px-1.5 py-0.5 rounded border border-slate-300 transition-all cursor-pointer"
-                          title="Tüm dairelerde hibeyi kapat"
-                        >
-                          Hibe Kapat
-                        </button>
-                        <span className="text-slate-200">|</span>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleFlatsCredit(true)}
-                          className="text-[9px] font-bold text-sky-700 bg-sky-50 hover:bg-sky-100 px-1.5 py-0.5 rounded border border-sky-200 transition-all cursor-pointer"
-                          title="Tüm dairelere kredi aç"
-                        >
-                          Kredi Aç
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleFlatsCredit(false)}
-                          className="text-[9px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 px-1.5 py-0.5 rounded border border-slate-300 transition-all cursor-pointer"
-                          title="Tüm dairelerde krediyi kapat"
-                        >
-                          Kredi Kapat
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="flex items-center gap-1 bg-slate-50 p-1.5 rounded-lg border border-slate-200/70">
-                        <span className="text-[10px] font-bold text-slate-600 whitespace-nowrap">Daire Hibe:</span>
-                        <input
-                          type="number"
-                          step="50000"
-                          min="0"
-                          value={companySupport.homeGrant}
-                          readOnly
-                          title="Firma Ana Sayfası > Kentsel Dönüşüm Destekleri"
-                          className="w-full text-xs px-1.5 py-0.5 rounded border border-slate-200 font-mono tabular-nums font-bold text-right text-emerald-800 bg-emerald-50"
-                        />
-                        <span className="text-[9px] text-slate-400 font-mono">TL</span>
-                      </div>
-
-                      <div className="flex items-center gap-1 bg-slate-50 p-1.5 rounded-lg border border-slate-200/70">
-                        <span className="text-[10px] font-bold text-slate-600 whitespace-nowrap">Daire Kredi:</span>
-                        <input
-                          type="number"
-                          step="50000"
-                          min="0"
-                          value={companySupport.homeCredit}
-                          readOnly
-                          title="Firma Ana Sayfası > Kentsel Dönüşüm Destekleri"
-                          className="w-full text-xs px-1.5 py-0.5 rounded border border-slate-200 font-mono tabular-nums font-bold text-right text-sky-800 bg-sky-50"
-                        />
-                        <span className="text-[9px] text-slate-400 font-mono">TL</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 2. DÜKKAN (TİCARİ) DESTEKLERİ */}
-                  <div className="bg-white p-3.5 rounded-xl border border-amber-200/80 shadow-2xs space-y-2.5">
-                    <div className="flex items-center justify-between flex-wrap gap-1">
-                      <span className="text-[11px] font-bold text-amber-950 flex items-center gap-1.5">
-                        <Store className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
-                        Dükkan (Ticari) Destekleri
-                      </span>
-                      <div className="flex items-center gap-1 flex-wrap">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleShopsGrant(true)}
-                          className="text-[9px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-200 transition-all cursor-pointer"
-                          title="Tüm dükkanlara hibe aç"
-                        >
-                          Hibe Aç
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleShopsGrant(false)}
-                          className="text-[9px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 px-1.5 py-0.5 rounded border border-slate-300 transition-all cursor-pointer"
-                          title="Tüm dükkanlarda hibeyi kapat"
-                        >
-                          Hibe Kapat
-                        </button>
-                        <span className="text-slate-200">|</span>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleShopsCredit(true)}
-                          className="text-[9px] font-bold text-sky-700 bg-sky-50 hover:bg-sky-100 px-1.5 py-0.5 rounded border border-sky-200 transition-all cursor-pointer"
-                          title="Tüm dükkanlara kredi aç"
-                        >
-                          Kredi Aç
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleShopsCredit(false)}
-                          className="text-[9px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 px-1.5 py-0.5 rounded border border-slate-300 transition-all cursor-pointer"
-                          title="Tüm dükkanlarda krediyi kapat"
-                        >
-                          Kredi Kapat
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="flex items-center gap-1 bg-slate-50 p-1.5 rounded-lg border border-slate-200/70">
-                        <span className="text-[10px] font-bold text-slate-600 whitespace-nowrap">Dükkan Hibe:</span>
-                        <input
-                          type="number"
-                          step="50000"
-                          min="0"
-                          value={companySupport.shopGrant}
-                          readOnly
-                          title="Firma Ana Sayfası > Kentsel Dönüşüm Destekleri"
-                          className="w-full text-xs px-1.5 py-0.5 rounded border border-slate-200 font-mono tabular-nums font-bold text-right text-emerald-800 bg-emerald-50"
-                        />
-                        <span className="text-[9px] text-slate-400 font-mono">TL</span>
-                      </div>
-
-                      <div className="flex items-center gap-1 bg-slate-50 p-1.5 rounded-lg border border-slate-200/70">
-                        <span className="text-[10px] font-bold text-slate-600 whitespace-nowrap">Dükkan Kredi:</span>
-                        <input
-                          type="number"
-                          step="50000"
-                          min="0"
-                          value={companySupport.shopCredit}
-                          readOnly
-                          title="Firma Ana Sayfası > Kentsel Dönüşüm Destekleri"
-                          className="w-full text-xs px-1.5 py-0.5 rounded border border-slate-200 font-mono tabular-nums font-bold text-right text-sky-800 bg-sky-50"
-                        />
-                        <span className="text-[9px] text-slate-400 font-mono">TL</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              )}
-
               {/* HAK SAHİPLERİ BRÜT M² UYARI PANELI (Yalnızca metraj aşımı veya 0 m² eksik daire varsa görünür) */}
               {(areaAudit.isOverTotal || areaAudit.zeroOrMissingFlats.length > 0) && (
-                <div className="p-3.5 rounded-2xl border bg-rose-50/70 border-rose-200 text-rose-950 transition-all">
+                <div
+                  className={`p-3.5 rounded-2xl border transition-all ${
+                    isDark
+                      ? 'bg-rose-950/30 border-rose-800/70 text-rose-100'
+                      : 'bg-rose-50/70 border-rose-200 text-rose-950'
+                  }`}
+                >
                   <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-bold uppercase tracking-wide flex items-center gap-1.5">
-                          <AlertTriangle className="w-4 h-4 text-rose-600" aria-hidden="true" />
+                          <AlertTriangle className="w-4 h-4 text-rose-500" aria-hidden="true" />
                           {areaAudit.isOverTotal
                             ? 'Kritik: Bağımsız Bölüm Brüt Alanları Toplam İnşaat Alanını Aşıyor'
                             : `${areaAudit.zeroOrMissingFlats.length} Bağımsız Bölümün m² Bilgisi Eksik`}
                         </span>
                       </div>
-                      <p className="text-[11px] text-rose-800 font-medium">
+                      <p className={`text-[11px] font-medium ${isDark ? 'text-rose-200' : 'text-rose-800'}`}>
                         {areaAudit.isOverTotal
-                          ? `Dairelerin brüt alanları toplamı (${areaAudit.totalFlatsArea.toFixed(1)} m²), projenin toplam inşaat alanından (${areaAudit.totalConstructionArea.toFixed(1)} m²) ${Math.abs(areaAudit.difference).toFixed(1)} m² daha fazla.`
+                          ? `Bağımsız bölümlerin brüt alanları toplamı (${areaAudit.totalFlatsArea.toFixed(1)} m²), projenin toplam inşaat alanından (${areaAudit.totalConstructionArea.toFixed(1)} m²) ${Math.abs(areaAudit.difference).toFixed(1)} m² daha fazla.`
                           : `${areaAudit.zeroOrMissingFlats.map((f) => `No ${f.id}`).join(', ')} numaralı bölümlerin m² alanı 0 veya girilmemiş.`}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={handleAutoBalanceAreas}
-                      className="flex items-center gap-1 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                      className="flex items-center gap-1 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <Wrench className="w-3.5 h-3.5" />
                       <span>Metrajları Otomatik Dengele</span>
@@ -4296,43 +3992,79 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
               )}
             </div>
 
-            {/* 2. FİLTRE VE ARAMA ÖZET ŞERİDİ */}
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-50 rounded-2xl border border-slate-200/80 text-xs text-slate-600">
-              <div className="flex items-center gap-4 flex-wrap">
-                <span className="font-semibold">
+            {/* 2. KOMPAKT CANLI METRİK & ARSA PAYI DOĞRULAMA ŞERİDİ */}
+            <div
+              className={`flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border text-xs ${
+                isDark
+                  ? 'bg-slate-950/70 border-slate-800 text-slate-300'
+                  : 'bg-slate-50 border-slate-200/80 text-slate-600'
+              }`}
+            >
+              <div className="flex items-center gap-x-3.5 gap-y-1.5 flex-wrap tabular-nums">
+                <span className="font-medium">
                   Gösterilen:{' '}
-                  <strong className="text-slate-900 font-mono">
+                  <strong className={`font-mono ${strongText}`}>
                     {filteredMetrics.count} / {filteredMetrics.totalFlatsCount}
                   </strong>{' '}
-                  Daire
+                  Bağımsız Bölüm
                 </span>
-                <span className="text-slate-300">|</span>
+                <span className={isDark ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
                 <span>
                   Toplam Alan:{' '}
-                  <strong className="text-slate-900 font-mono">
+                  <strong className={`font-mono ${strongText}`}>
                     {filteredMetrics.totalArea.toLocaleString('tr-TR')} m²
                   </strong>
                 </span>
-                <span className="text-slate-300">|</span>
+                <span className={isDark ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span>Arsa Payı:</span>
+                  <strong
+                    className={`font-mono ${
+                      filteredMetrics.isLandShareBalanced
+                        ? isDark
+                          ? 'text-emerald-400'
+                          : 'text-emerald-700'
+                        : isDark
+                        ? 'text-amber-300'
+                        : 'text-amber-700'
+                    }`}
+                  >
+                    {filteredMetrics.allFlatsLandShareSum}/{filteredMetrics.targetDenominator}
+                    {filteredMetrics.isLandShareBalanced ? ' ✓' : ''}
+                  </strong>
+                  {!filteredMetrics.isLandShareBalanced && params.flats.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleDistributeLandownerSharesByAssignedArea}
+                      className={`text-[11px] font-bold underline cursor-pointer ${
+                        isDark ? 'text-indigo-300 hover:text-indigo-200' : 'text-indigo-700 hover:text-indigo-900'
+                      }`}
+                      title="Tüm bağımsız bölümlerin arsa paylarını m² oranına göre paydaya eşitle"
+                    >
+                      Dengele
+                    </button>
+                  )}
+                </span>
+                <span className={isDark ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
                 <span>
-                  Toplanan Peşinat:{' '}
-                  <strong className="text-indigo-700 font-mono">
+                  Peşinat:{' '}
+                  <strong className={`font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
                     {filteredMetrics.totalDownPayment.toLocaleString('tr-TR')} TL
                   </strong>
                 </span>
-                <span className="text-slate-300">|</span>
+                <span className={isDark ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
                 <span>
                   Kalan Borç:{' '}
-                  <strong className="text-amber-700 font-mono">
+                  <strong className={`font-mono ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
                     {filteredMetrics.totalDebt.toLocaleString('tr-TR')} TL
                   </strong>
                 </span>
                 {filteredMetrics.totalSupport > 0 && (
                   <>
-                    <span className="text-slate-300">|</span>
+                    <span className={isDark ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
                     <span>
-                      Hibe/Kredi Desteği:{' '}
-                      <strong className="text-emerald-700 font-mono">
+                      6306 Destek:{' '}
+                      <strong className={`font-mono ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
                         {filteredMetrics.totalSupport.toLocaleString('tr-TR')} TL
                       </strong>
                     </span>
@@ -4340,15 +4072,18 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                 )}
               </div>
 
-              {(searchQuery || activeFilter !== 'all' || effectiveFloorFilter !== 'all') && (
+              {(searchQuery || activeFilter !== 'all' || financialFilter !== 'all' || effectiveFloorFilter !== 'all') && (
                 <button
                   type="button"
                   onClick={() => {
                     setSearchQuery('');
                     setActiveFilter('all');
+                    setFinancialFilter('all');
                     setSelectedFloorFilter('all');
                   }}
-                  className="text-xs text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-1 cursor-pointer"
+                  className={`text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                    isDark ? 'text-indigo-300 hover:text-indigo-200' : 'text-indigo-600 hover:text-indigo-800'
+                  }`}
                 >
                   <RefreshCw className="w-3 h-3" />
                   <span>Filtreleri Sıfırla</span>
@@ -4492,70 +4227,90 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             {/* 3. BİNA PAYLAŞIM ŞEMASI / EXCEL TABLO / KART GÖRÜNÜMÜ */}
             {viewMode === 'schematic' ? (
               <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className={`flex flex-wrap items-center gap-2 text-xs font-semibold ${titleText}`}>
-                    <span>Şema içeriği</span>
-                    <select
-                      value={schematicDetailMode}
-                      onChange={(e) => setSchematicDetailMode(e.target.value as 'financial' | 'architectural')}
-                      className={`min-h-9 rounded-lg border px-3 text-xs font-semibold ${inputBg}`}
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className={`flex items-center gap-2 text-xs font-semibold ${titleText}`}>
+                      <span>Şema içeriği</span>
+                      <select
+                        value={schematicDetailMode}
+                        onChange={(e) => setSchematicDetailMode(e.target.value as 'financial' | 'architectural')}
+                        className={`min-h-9 rounded-lg border px-3 text-xs font-semibold ${inputBg}`}
+                      >
+                        <option value="architectural">Mimari görünüm</option>
+                        <option value="financial">Mali detaylar</option>
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => exportSchematic('png')}
+                      className={`min-h-9 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                        isDark
+                          ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                          : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                      }`}
                     >
-                      <option value="architectural">Mimari görünüm</option>
-                      <option value="financial">Mali detaylar</option>
-                    </select>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => exportSchematic('png')}
-                    className={`min-h-9 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer ${
-                      isDark
-                        ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
-                        : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-                    }`}
-                  >
-                    PNG indir
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => exportSchematic('pdf')}
-                    className={`min-h-9 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer ${
-                      isDark
-                        ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
-                        : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-                    }`}
-                  >
-                    PDF indir
-                  </button>
+                      PNG indir
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => exportSchematic('pdf')}
+                      className={`min-h-9 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                        isDark
+                          ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                          : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                      }`}
+                    >
+                      PDF indir
+                    </button>
+                  </div>
                   <span className={`text-xs ${mutedText}`}>
-                    Pay türünü (Malik ↔ Müteahhit) değiştirmek için daire rozetine tıklayın.
+                    Detay düzenlemek için karta, Malik ↔ Müteahhit geçişi için pay butonuna tıklayın.
                   </span>
                 </div>
 
                 {visibleSchematicFloors.length === 0 ? (
-                  <p className={`py-6 text-center text-xs ${mutedText}`}>Seçili filtreye uygun bağımsız bölüm bulunamadı.</p>
+                  <p className={`py-8 text-center text-xs ${mutedText}`}>Seçili filtreye uygun bağımsız bölüm bulunamadı.</p>
                 ) : (
-                  <div className={`overflow-x-auto rounded-2xl border p-2 sm:p-4 ${isDark ? 'border-slate-700 bg-slate-950' : 'border-slate-200 bg-slate-50'}`}>
+                  <div className={`overflow-x-auto rounded-2xl border p-2 sm:p-4 ${isDark ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-slate-50'}`}>
                     <div
                       ref={schematicRef}
-                      style={{ backgroundColor: '#f8fafc', padding: '16px' }}
-                      className="mx-auto min-w-[520px] max-w-4xl rounded-xl"
+                      style={{ backgroundColor: '#f8fafc', padding: '18px' }}
+                      className="mx-auto min-w-[540px] max-w-4xl rounded-xl border border-slate-200"
                     >
-                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                        <h4 className="text-sm font-bold text-slate-800">Bina paylaşım şeması</h4>
-                        <div className="flex flex-wrap gap-2 text-xs font-semibold">
-                          <span className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-amber-900">
-                            Müteahhit ({contractorFlats.length})
+                      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+                        <div>
+                          <h4 className="text-sm font-bold text-slate-900">Bina paylaşım şeması</h4>
+                          <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                            {filteredMetrics.count} Bağımsız Bölüm · {filteredMetrics.totalArea.toLocaleString('tr-TR')} m²
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-700">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="w-2.5 h-2.5 rounded-xs bg-white border border-slate-400 inline-block" />
+                            <span>Malik Konut ({ownerFlats.filter((f) => f.flatType !== 'shop' && f.flatType !== 'basement_shop').length})</span>
                           </span>
-                          <span className="rounded border border-slate-300 bg-white px-2 py-1 text-slate-800">
-                            Arsa Malikleri ({ownerFlats.length})
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="w-2.5 h-2.5 rounded-xs bg-amber-100 border border-amber-500 inline-block" />
+                            <span>Müteahhit ({contractorFlats.length})</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="w-2.5 h-2.5 rounded-xs bg-sky-100 border border-sky-400 inline-block" />
+                            <span>Ticari Dükkan</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="w-2.5 h-2.5 rounded-xs bg-indigo-100 border border-indigo-400 inline-block" />
+                            <span>Zemin+Bodrum Eklentili</span>
                           </span>
                         </div>
                       </div>
 
-                      <div className="flex flex-col w-full border-l-4 border-slate-300">
+                      <div className="flex flex-col w-full border border-slate-200 rounded-xl overflow-hidden bg-white">
                         {visibleSchematicFloors.map(([floor, floorItems]) => {
                           const sortedItems = [...floorItems].sort((a, b) => a.flat.id - b.flat.id);
                           const floorNum = Number(floor);
+                          const floorAreaSum = Math.round(
+                            sortedItems.reduce((sum, it) => sum + (it.flat.area || 0), 0) * 10
+                          ) / 10;
                           const isMansard = sortedItems.some(
                             (it) =>
                               it.flat.flatType === 'mansard' ||
@@ -4563,84 +4318,108 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                           );
 
                           return (
-                            <div key={floor} className="flex group min-h-[82px]">
-                              <div className="w-24 shrink-0 flex items-center justify-end pr-3.5 text-[10px] font-mono border-r-2 border-slate-300 relative bg-slate-50/70 select-none">
-                                <span className="absolute -right-[5px] w-2.5 h-[2px] bg-slate-400" />
-                                <div className="text-right">
-                                  <div
-                                    className={`text-[9px] font-bold mt-0.5 tracking-wider ${
-                                      floorNum === 0 ? 'text-blue-700 font-black' : 'text-slate-500'
-                                    }`}
-                                  >
-                                    {floorNum === 0
-                                      ? 'Zemin Kat'
-                                      : floorNum > 0
-                                      ? `${floorNum}. Kat`
-                                      : `${Math.abs(floorNum)}. Bodrum Kat`}
-                                  </div>
+                            <div
+                              key={floor}
+                              className="flex min-h-[88px] border-b last:border-b-0 border-slate-200"
+                            >
+                              <div className="w-28 shrink-0 flex flex-col items-end justify-center pr-3 pl-2 border-r border-slate-200 bg-slate-50 select-none">
+                                <div
+                                  className={`text-[11px] font-bold tracking-tight ${
+                                    floorNum === 0
+                                      ? 'text-slate-900'
+                                      : floorNum < 0
+                                      ? 'text-slate-600'
+                                      : 'text-slate-700'
+                                  }`}
+                                >
+                                  {floorNum === 0
+                                    ? 'Zemin Kat'
+                                    : floorNum > 0
+                                    ? isMansard
+                                      ? `${floorNum}. Kat (Mansart)`
+                                      : `${floorNum}. Kat`
+                                    : `${Math.abs(floorNum)}. Bodrum`}
+                                </div>
+                                <div className="text-[10px] font-mono tabular-nums text-slate-500 mt-0.5">
+                                  {floorAreaSum} m²
                                 </div>
                               </div>
 
                               <div
                                 style={{
-                                  backgroundColor: floorNum < 0 ? '#f8fafc' : floorNum === 0 ? '#f0f9ff' : '#ffffff',
-                                  borderBottom: floorNum === 0 ? '3px solid #64748b' : '2px solid #cbd5e1',
+                                  backgroundColor:
+                                    floorNum < 0 ? '#f8fafc' : floorNum === 0 ? '#f8fafc' : '#ffffff',
                                 }}
-                                className={`flex-1 flex gap-2 p-2.5 relative transition-colors ${
-                                  isMansard ? 'rounded-t-2xl border-t-4 border-slate-400 mt-2' : ''
-                                }`}
+                                className="flex-1 flex flex-wrap sm:flex-nowrap gap-2.5 p-2.5 relative transition-colors"
                               >
                                 {sortedItems.map(({ flat, calc, isContractor, linkedOwner }) => {
                                   const ownerDisplayLabel = isContractor
                                     ? 'Müteahhit'
                                     : linkedOwner?.name || flat.name || `Malik ${flat.id}`;
+                                  const isFlatSelected = selectedFlatId === flat.id;
 
                                   const getFlatStyles = () => {
                                     if (isContractor)
                                       return { backgroundColor: '#fffbeb', borderColor: '#f59e0b', color: '#78350f' };
-                                    if (flat.flatType === 'shelter')
-                                      return { backgroundColor: '#f0fdf4', borderColor: '#86efac', color: '#14532d' };
-                                    if (flat.flatType === 'parking')
-                                      return { backgroundColor: '#f1f5f9', borderColor: '#94a3b8', color: '#1e293b' };
-                                    if (flat.flatType === 'storage')
-                                      return { backgroundColor: '#fff7ed', borderColor: '#fdba74', color: '#9a3412' };
-                                    if (flat.flatType === 'shop' || floorNum === 0)
-                                      return { backgroundColor: '#f0f7ff', borderColor: '#93c5fd', color: '#1e3a8a' };
-                                    if (floorNum < 0)
-                                      return { backgroundColor: '#f8fafc', borderColor: '#cbd5e1', color: '#334155' };
-                                    return { backgroundColor: '#ffffff', borderColor: '#e2e8f0', color: '#1e293b' };
+                                    if (flat.flatType === 'shop' && flat.hasBasementAnnex)
+                                      return { backgroundColor: '#eef2ff', borderColor: '#6366f1', color: '#312e81' };
+                                    if (flat.flatType === 'shop' || flat.flatType === 'basement_shop')
+                                      return { backgroundColor: '#f0f9ff', borderColor: '#38bdf8', color: '#0c4a6e' };
+                                    if (flat.flatType === 'mansard' || flat.flatType === 'duplex')
+                                      return { backgroundColor: '#faf5ff', borderColor: '#c084fc', color: '#581c87' };
+                                    if (flat.flatType === 'basement_flat' || floorNum < 0)
+                                      return { backgroundColor: '#f1f5f9', borderColor: '#94a3b8', color: '#334155' };
+                                    return { backgroundColor: '#ffffff', borderColor: '#cbd5e1', color: '#0f172a' };
                                   };
 
                                   const flatStyle = getFlatStyles();
+                                  const unitTypeCaption =
+                                    flat.flatType === 'shop' && flat.hasBasementAnnex
+                                      ? 'Zemin + Bodrum Eklenti'
+                                      : flat.flatType === 'shop'
+                                      ? 'Zemin Dükkan'
+                                      : flat.flatType === 'basement_shop'
+                                      ? 'Bodrum İşyeri'
+                                      : flat.flatType === 'basement_flat'
+                                      ? 'Bodrum Daire'
+                                      : flat.flatType === 'mansard'
+                                      ? 'Mansart Konut'
+                                      : flat.flatType === 'duplex'
+                                      ? 'Çatı Dubleksi'
+                                      : 'Konut';
 
                                   return (
                                     <div
                                       key={flat.id}
+                                      role="button"
+                                      tabIndex={0}
+                                      onClick={() => setSelectedFlatId(flat.id)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                          e.preventDefault();
+                                          setSelectedFlatId(flat.id);
+                                        }
+                                      }}
                                       style={{
                                         backgroundColor: flatStyle.backgroundColor,
-                                        borderColor: flatStyle.borderColor,
+                                        borderColor: isFlatSelected ? '#4f46e5' : flatStyle.borderColor,
                                         color: flatStyle.color,
-                                        borderWidth: isContractor ? '2px' : '1.5px',
+                                        borderWidth: isFlatSelected || isContractor ? '2px' : '1.5px',
                                         borderStyle: 'solid',
                                       }}
-                                      className="flex min-h-[76px] min-w-[125px] flex-1 flex-col justify-between rounded-lg p-2"
+                                      className="flex min-h-[82px] min-w-[140px] flex-1 flex-col justify-between rounded-xl p-2.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                                      title={`No ${flat.id} (${ownerDisplayLabel}) detay kartını aç`}
                                     >
-                                      <div className="flex items-start justify-between gap-1 w-full">
+                                      <div className="flex items-start justify-between gap-1.5 w-full">
                                         <div className="flex flex-col text-left overflow-hidden">
                                           <span
-                                            className="text-[10px] font-extrabold leading-tight text-slate-800 uppercase tracking-tight truncate"
+                                            className="text-[11px] font-bold leading-snug text-slate-900 truncate"
                                             title={ownerDisplayLabel}
                                           >
-                                            #{flat.id} · {ownerDisplayLabel}
+                                            No {flat.id} · {ownerDisplayLabel}
                                           </span>
-                                          <span className="text-[8.5px] font-medium text-slate-500 leading-none mt-0.5 truncate">
-                                            {flat.hasBasementAnnex
-                                              ? 'Zemin + Bodrum Eklenti (Tek Tapu)'
-                                              : floorNum === 0
-                                              ? 'Zemin Kat'
-                                              : floorNum < 0
-                                              ? `${Math.abs(floorNum)}. Bodrum Kat`
-                                              : `${floorNum}. Kat`}
+                                          <span className="text-[10px] font-medium text-slate-600 leading-tight mt-0.5 truncate">
+                                            {unitTypeCaption}
                                           </span>
                                         </div>
 
@@ -4648,8 +4427,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                           type="button"
                                           aria-pressed={isContractor}
                                           aria-label={`${ownerDisplayLabel} payını ${isContractor ? 'Malik' : 'Müteahhit'} olarak değiştir`}
-                                          onClick={() => handleToggleSchematicShare(flat.id, isContractor)}
-                                          className={`shrink-0 px-2 py-1 rounded text-[8.5px] font-black uppercase tracking-wider transition-colors cursor-pointer ${
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleToggleSchematicShare(flat.id, isContractor);
+                                          }}
+                                          className={`shrink-0 px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
                                             isContractor
                                               ? 'bg-amber-600 text-white hover:bg-amber-700'
                                               : 'bg-slate-100 text-slate-700 border border-slate-300 hover:bg-slate-200'
@@ -4659,18 +4441,12 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                         </button>
                                       </div>
 
-                                      <div className="flex items-center justify-between gap-1 mt-1.5 pt-1 border-t border-slate-200/70">
-                                        <div className="inline-flex items-center gap-1 text-[9.5px] font-bold text-slate-700 bg-white/90 px-1.5 py-0.5 rounded-md border border-slate-200/70 tabular-nums">
+                                      <div className="flex items-center justify-between gap-1.5 mt-2 pt-1.5 border-t border-slate-200/80">
+                                        <div className="inline-flex items-center gap-1 text-[10.5px] font-mono font-bold text-slate-800 tabular-nums">
                                           {flat.flatType === 'shop' || flat.flatType === 'basement_shop' ? (
-                                            <Store className="w-3 h-3 text-blue-600" />
-                                          ) : flat.flatType === 'shelter' ? (
-                                            <ShieldAlert className="w-3 h-3 text-emerald-600" />
-                                          ) : flat.flatType === 'parking' ? (
-                                            <Car className="w-3 h-3 text-slate-600" />
-                                          ) : flat.flatType === 'storage' ? (
-                                            <Box className="w-3 h-3 text-amber-600" />
+                                            <Store className="w-3.5 h-3.5 text-sky-600 shrink-0" />
                                           ) : (
-                                            <Home className="w-3 h-3 text-indigo-600" />
+                                            <Home className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                                           )}
                                           <span>{flat.area} m²</span>
                                         </div>
@@ -4683,33 +4459,28 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                               ? (flat.landShareNumerator / den) * 100
                                               : 0;
                                           return pct > 0 ? (
-                                            <span className="text-[8.5px] font-mono font-bold text-slate-500">
+                                            <span className="text-[10px] font-mono font-semibold text-slate-600 tabular-nums">
                                               %{pct.toFixed(1)}
                                             </span>
                                           ) : null;
                                         })()}
                                       </div>
 
-                                      {schematicDetailMode === 'financial' &&
-                                        calc &&
-                                        !isContractor &&
-                                        flat.flatType !== 'shelter' &&
-                                        flat.flatType !== 'parking' &&
-                                        flat.flatType !== 'storage' && (
-                                          <div className="mt-1.5 pt-1 border-t border-slate-200/70 flex flex-col gap-0.5 text-[8.5px] tabular-nums">
-                                            <div className="flex items-center justify-between text-slate-600 font-medium">
-                                              <span>
-                                                Birim: {new Intl.NumberFormat('tr-TR').format(Math.round(calc.effectiveUnitPrice || 0))} ₺
-                                              </span>
-                                              <span className="font-bold text-slate-800">
-                                                {((calc.grossPay || 0) / 1_000_000).toFixed(2)}M ₺
-                                              </span>
-                                            </div>
-                                            <div className="bg-emerald-50 text-emerald-800 border border-emerald-300/90 px-1.5 py-0.5 rounded-md font-bold text-center text-[8.5px] tracking-tight">
-                                              Destekli: {new Intl.NumberFormat('tr-TR').format(Math.round(calc.netRemainingDebt || 0))} ₺
-                                            </div>
+                                      {schematicDetailMode === 'financial' && calc && !isContractor && (
+                                        <div className="mt-1.5 pt-1.5 border-t border-slate-200/80 flex flex-col gap-0.5 text-[10px] font-mono tabular-nums">
+                                          <div className="flex items-center justify-between text-slate-600">
+                                            <span>
+                                              {new Intl.NumberFormat('tr-TR').format(Math.round(calc.effectiveUnitPrice || 0))} ₺/m²
+                                            </span>
+                                            <span className="font-bold text-slate-900">
+                                              {((calc.grossPay || 0) / 1_000_000).toFixed(2)}M ₺
+                                            </span>
                                           </div>
-                                        )}
+                                          <div className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded font-bold text-center">
+                                            Kalan: {new Intl.NumberFormat('tr-TR').format(Math.round(calc.netRemainingDebt || 0))} ₺
+                                          </div>
+                                        </div>
+                                      )}
                                     </div>
                                   );
                                 })}
@@ -4723,688 +4494,936 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                 )}
               </div>
             ) : viewMode === 'table' ? (
-              <div className={`overflow-x-auto border ${tableWrapperBorder} rounded-2xl shadow-xs max-h-[650px] overflow-y-auto`}>
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className={`sticky top-0 font-bold uppercase tracking-wider z-10 border-b text-[11px] ${tableHeadBg}`}>
-                    <tr>
-                      <th className="p-3 w-10 text-center">
-                        <input
-                          type="checkbox"
-                          checked={selectedFlatIds.size === filteredFlats.length && filteredFlats.length > 0}
-                          onChange={toggleSelectAllFiltered}
-                          title="Tümünü Seç / Kaldır"
-                          className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500 cursor-pointer"
-                        />
-                      </th>
-                      <th className="p-3 w-20 text-center">Bölüm</th>
-                      <th className="p-3 w-28 text-center">Bölüm Tipi</th>
-                      <th className="p-3 min-w-[230px]">Tahsis Tarafı &amp; Hak Sahibi</th>
-                      <th className="p-3 w-24">T.C. Kimlik</th>
-                      <th className="p-3 w-24 text-right">Brüt (m²)</th>
-                      {params.enableSerefiye && (
-                        <th className="p-3 w-24 text-center">Şerefiye</th>
-                      )}
-                      <th className="p-3 w-32 text-center">Arsa Payı &amp; Hisse %</th>
-                      <th className="p-3 w-28 text-right">Peşinat (TL)</th>
-                      <th className="p-3 w-20 text-center">
-                        <div className="flex flex-col items-center">
-                          <span>Hibe</span>
-                          <span className="text-[9px] font-normal text-emerald-600 font-mono lowercase">
-                            {((params.grantAmountPerFlat !== undefined ? params.grantAmountPerFlat : 700000) / 1000).toFixed(0)}k TL
-                          </span>
-                        </div>
-                      </th>
-                      <th className="p-3 w-20 text-center">
-                        <div className="flex flex-col items-center">
-                          <span>Kredi</span>
-                          <span className="text-[9px] font-normal text-sky-600 font-mono lowercase">
-                            {((params.creditAmountPerFlat !== undefined ? params.creditAmountPerFlat : 700000) / 1000).toFixed(0)}k TL
-                          </span>
-                        </div>
-                      </th>
-                      <th className="p-3 w-28 text-right">İmalat Bedeli</th>
-                      {params.enableLandShareBalancing && (
-                        <th className="p-3 w-28 text-right text-emerald-700">Arsa Mahsubu</th>
-                      )}
-                      <th className="p-3 w-28 text-right">Kalan Net Borç</th>
-                      <th className="p-3 w-20 text-center">İşlem</th>
-                    </tr>
-                  </thead>
-                  <tbody className={`divide-y ${tableDivide} font-medium`}>
-                    {filteredFlats.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={
-                            13 +
-                            (params.enableSerefiye ? 1 : 0) +
-                            (params.enableLandShareBalancing ? 1 : 0)
-                          }
-                          className="p-8 text-center text-slate-400 font-medium"
-                        >
-                          Arama kriterlerine uygun kat maliki bulunamadı.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredFlats.map(({ flat, originalIndex, calc, isContractor, linkedOwner, isUnassigned }, flatIdx) => {
-                        const isSelected = selectedFlatId === flat.id;
-                        const netDebt = calc?.netRemainingDebt || 0;
-                        const isPaid = !isContractor && netDebt <= 0;
-                        const serefiyePct = Math.round(((flat.serefiyeMultiplier || 1.0) - 1.0) * 100);
-                        const landShareDiff = calc?.landShareDifference || 0;
+              (() => {
+                const showTypeCol = tableColumnPreset === 'distribution' || tableColumnPreset === 'all';
+                const showTcCol = tableColumnPreset === 'all';
+                const showAreaCol = tableColumnPreset === 'distribution' || tableColumnPreset === 'all';
+                const showSerefiyeCol =
+                  Boolean(params.enableSerefiye) &&
+                  (tableColumnPreset === 'distribution' || tableColumnPreset === 'all');
+                const showLandShareCol = tableColumnPreset === 'distribution' || tableColumnPreset === 'all';
+                const showFinanceCols = tableColumnPreset === 'finance' || tableColumnPreset === 'all';
+                const showLandShareDiffCol =
+                  Boolean(params.enableLandShareBalancing) &&
+                  (tableColumnPreset === 'finance' || tableColumnPreset === 'all');
 
-                        const prevFlat = flatIdx > 0 ? filteredFlats[flatIdx - 1].flat : null;
-                        const isFloorGroupedSort = sortBy === 'id_asc' || sortBy === 'id_desc';
-                        const showFloorHeader =
-                          isFloorGroupedSort &&
-                          (!prevFlat || (prevFlat.floorNumber ?? 0) !== (flat.floorNumber ?? 0));
+                const totalVisibleCols =
+                  4 + // Checkbox, Bölüm, Tahsis & Hak Sahibi, İşlem
+                  (showTypeCol ? 1 : 0) +
+                  (showTcCol ? 1 : 0) +
+                  (showAreaCol ? 1 : 0) +
+                  (showSerefiyeCol ? 1 : 0) +
+                  (showLandShareCol ? 1 : 0) +
+                  (showFinanceCols ? 5 : 0) + // Peşinat, Hibe, Kredi, İmalat Bedeli, Kalan Net Borç
+                  (showLandShareDiffCol ? 1 : 0);
 
-                        return (
-                          <React.Fragment key={`flat-fragment-${flat.id}`}>
-                            {showFloorHeader && (
-                              <tr key={`floor-header-${flat.floorNumber}-${flat.id}`} className="bg-slate-900 text-white font-bold text-xs">
-                                <td
-                                  colSpan={
-                                    13 +
-                                    (params.enableSerefiye ? 1 : 0) +
-                                    (params.enableLandShareBalancing ? 1 : 0)
-                                  }
-                                  className="py-2 px-4 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 border-y border-indigo-900/80 shadow-xs"
-                                >
-                                  <div className="flex items-center justify-between gap-3">
-                                    <div className="flex items-center gap-3">
-                                      <div className="flex items-center gap-1.5 bg-indigo-600 text-white px-2.5 py-0.5 rounded-md text-[11px] font-black tracking-wider uppercase shadow-2xs">
-                                        <Building2 className="w-3.5 h-3.5 text-indigo-200" />
-                                        <span>
-                                          {flat.floorNumber === 0
-                                            ? '🏢 ZEMİN KAT'
-                                            : flat.floorNumber && flat.floorNumber < 0
-                                            ? `🏢 ${Math.abs(flat.floorNumber)}. BODRUM KAT`
-                                            : flat.flatType === 'mansard' || (flat.description || '').toLowerCase().includes('mansart')
-                                            ? `🏢 ${flat.floorNumber}. KAT (ÇATIKATI MANSART)`
-                                            : `🏢 ${flat.floorNumber}. KAT`}
-                                        </span>
-                                      </div>
-                                      <div className="h-0.5 w-24 bg-gradient-to-r from-indigo-500/50 via-slate-700/40 to-transparent"></div>
-                                      <span className="text-[10px] text-indigo-200 font-mono">
-                                        Kat Bağımsız Bölümleri
-                                      </span>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleSelectFloor(flat.floorNumber)}
-                                      className="text-[10px] bg-indigo-800/80 hover:bg-indigo-700 text-indigo-100 font-bold px-2.5 py-0.5 rounded-md border border-indigo-600/60 cursor-pointer transition-colors"
-                                    >
-                                      Bu Katı Seç / Kaldır
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            )}
-                            <tr
-                              key={flat.id}
-                              className={`transition-colors ${
-                                isSelected
-                                  ? isDark
-                                    ? 'bg-indigo-500/20 ring-1 ring-indigo-400/40'
-                                    : 'bg-indigo-50/80 ring-1 ring-indigo-400/40'
-                                  : isContractor
-                                  ? isDark
-                                    ? 'bg-amber-500/10 hover:bg-amber-500/15 text-slate-300'
-                                    : 'bg-amber-50/20 hover:bg-amber-50/40 text-slate-600'
-                                  : isPaid
-                                  ? isDark
-                                    ? 'bg-emerald-500/10 hover:bg-emerald-500/15'
-                                    : 'bg-emerald-50/20 hover:bg-emerald-50/30'
-                                  : isDark
-                                  ? 'hover:bg-slate-800/60'
-                                  : 'hover:bg-slate-50'
-                              }`}
-                            >
-                            {/* Çoklu Seçim Checkbox */}
-                            <td className="p-2 text-center">
-                              <input
-                                type="checkbox"
-                                checked={selectedFlatIds.has(flat.id)}
-                                onChange={() => toggleSelectFlat(flat.id)}
-                                className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500 cursor-pointer"
-                              />
-                            </td>
-                            {/* Daire No & Rol & Kat */}
-                            <td className="p-2 text-center">
-                              <div className="flex flex-col items-center">
-                                <span className={`font-bold font-mono text-xs ${strongText}`}>
-                                  No {flat.id}
-                                </span>
-                                <span className={`text-[10px] font-semibold mt-0.5 ${mutedText}`}>
-                                  {flat.flatType === 'shop' && flat.hasBasementAnnex
-                                    ? 'Zemin + Bodrum'
-                                    : flat.floorNumber === 0
-                                    ? 'Zemin Kat'
-                                    : flat.floorNumber && flat.floorNumber < 0
-                                    ? `${Math.abs(flat.floorNumber)}. Bodrum Kat`
-                                    : flat.flatType === 'mansard'
-                                    ? `${flat.floorNumber || params.floorCount}. Kat (Mansart)`
-                                    : `${flat.floorNumber !== undefined ? `${flat.floorNumber}. Kat` : (params.hasGroundFloorShop ? (originalIndex < (params.shopCount || 1) ? 'Zemin' : `${1 + Math.floor((originalIndex - (params.shopCount || 1)) / (params.flatsPerFloor || 2))}. Kat`) : `${1 + Math.floor(originalIndex / (params.flatsPerFloor || 2))}. Kat`)}`}
-                                </span>
-                                {flat.flatType === 'shop' && flat.hasBasementAnnex && (
-                                  <span className="text-[9px] px-1.5 py-0.5 rounded font-bold mt-0.5 bg-indigo-100 text-indigo-800 border border-indigo-200 whitespace-nowrap">
-                                    + Bağımlı Eklenti
-                                  </span>
-                                )}
-                                <span
-                                  className={`text-[9px] px-1.5 py-0.5 rounded font-bold mt-0.5 ${
-                                    isContractor
-                                      ? 'bg-amber-100 text-amber-800'
-                                      : 'bg-indigo-100 text-indigo-800'
-                                  }`}
-                                >
-                                  {isContractor ? 'Müteahhit' : 'Malik'}
-                                </span>
-                              </div>
-                            </td>
+                const stickyHeadBg = isDark ? 'bg-slate-900' : 'bg-slate-100';
+                const stickyFootBg = isDark ? 'bg-slate-900 border-slate-700' : 'bg-slate-100 border-slate-300';
 
-                            {/* Bölüm Tipi Seçimi */}
-                            <td className="p-2 text-center">
-                              <select
-                                value={resolveFlatTypeSelectValue(flat)}
-                                onChange={(e) =>
-                                  handleFlatTypeSelectChange(
-                                    originalIndex,
-                                    flat,
-                                    e.target.value as FlatTypeSelectValue
-                                  )
-                                }
-                                className={`text-[10px] px-2 py-1.5 rounded border font-bold ${
-                                  flat.flatType === 'shop' || flat.flatType === 'basement_shop'
-                                    ? 'bg-amber-50 border-amber-300 text-amber-800'
-                                    : inputBg
-                                } min-w-[144px] w-36 text-left`}
-                              >
-                                {FLAT_TYPE_SELECT_OPTIONS.map((opt) => (
-                                  <option key={opt.value} value={opt.value}>
-                                    {opt.shortLabel}
-                                  </option>
-                                ))}
-                              </select>
-                            </td>
-
-                            {/* Malik / Tahsis Seçimi & Ad Soyad (Tek Tablo Birleşik Malik Yönetimi) */}
-                            <td className="p-2">
-                              <div className="space-y-1">
-                                <div className="flex items-center gap-1">
-                                  <select
-                                    value={isContractor ? '__CONTRACTOR__' : (linkedOwner?.id || '')}
-                                    onChange={(e) => {
-                                      if (e.target.value === '__NEW_OWNER__') {
-                                        handleOpenNewLandowner();
-                                        setDraftSelectedFlatIds([flat.id]);
-                                        return;
-                                      }
-                                      handleAssignFlatTarget(flat.id, e.target.value);
-                                    }}
-                                    className={`w-full text-[11px] px-2 py-1 rounded-lg border font-bold cursor-pointer ${
-                                      isContractor
-                                        ? isDark
-                                          ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-200'
-                                          : 'bg-indigo-50 border-indigo-200 text-indigo-800'
-                                        : linkedOwner
-                                        ? isDark
-                                          ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200'
-                                          : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                                        : isUnassigned
-                                        ? isDark
-                                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
-                                          : 'bg-amber-50 border-amber-300 text-amber-900'
-                                        : inputBg
-                                    }`}
-                                    title="Bu bağımsız bölümü tekil olarak bir malike veya müteahhit payına tahsis edin"
-                                  >
-                                    <option value="">
-                                      {isUnassigned ? '⚠️ Atanmamış (Serbest İsim)' : '— Serbest İsim / Atanmamış —'}
-                                    </option>
-                                    <option value="__CONTRACTOR__">🏗️ Müteahhit Payı</option>
-                                    {landowners.map((owner) => (
-                                      <option key={owner.id} value={owner.id}>
-                                        👤 {owner.name} ({getOwnerSharePercent(owner).toFixed(1)}%)
-                                      </option>
-                                    ))}
-                                    <option value="__NEW_OWNER__">➕ Yeni Malik Oluştur & Ata...</option>
-                                  </select>
-                                  {linkedOwner && !isContractor && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenEditLandowner(linkedOwner)}
-                                      className={`p-1 rounded-lg border shrink-0 cursor-pointer ${
-                                        isDark
-                                          ? 'bg-slate-800 hover:bg-indigo-500/20 text-slate-300 hover:text-indigo-200 border-slate-700'
-                                          : 'bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 border-slate-200'
-                                      }`}
-                                      title={`${linkedOwner.name} iletişim, özel anlaşma ve çoklu bölüm kartını düzenle`}
-                                    >
-                                      <Edit3 className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </div>
-                                <input
-                                  type="text"
-                                  value={flat.name || ''}
-                                  onChange={(e) => handleFlatChange(originalIndex, 'name', e.target.value)}
-                                  disabled={isContractor}
-                                  placeholder={isContractor ? 'MÜTEAHHİT SATIŞ PAYI' : 'Malik Adı Soyadı'}
-                                  className={`w-full text-xs px-2.5 py-1 rounded-lg border font-medium transition-all ${
-                                    isContractor
-                                      ? isDark
-                                        ? 'bg-slate-800/70 text-slate-400 border-transparent italic'
-                                        : 'bg-slate-100/80 text-slate-500 border-transparent italic'
-                                      : isUnassigned
-                                      ? isDark
-                                        ? 'bg-amber-500/10 border-amber-500/35 focus:border-indigo-400 text-amber-100'
-                                        : 'bg-amber-50/40 border-amber-200 focus:border-indigo-500 text-slate-700'
-                                      : `${inputBg} shadow-2xs`
-                                  }`}
-                                />
-                                {linkedOwner && !isContractor && (() => {
-                                  const linkedOwnerUnitCount = params.flats.filter(
-                                    (f) =>
-                                      f.ownerId === linkedOwner.id &&
-                                      !(params.contractorFlatIds?.includes(f.id) || f.isContractorShare)
-                                  ).length;
-                                  return (
-                                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                                      {linkedOwnerUnitCount > 1 && (
-                                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
-                                          🔗 {linkedOwnerUnitCount} Bölüm
-                                        </span>
-                                      )}
-                                      {linkedOwner.phone && (
-                                        <span className={`text-[9px] font-mono ${mutedText}`}>
-                                          📞 {linkedOwner.phone}
-                                        </span>
-                                      )}
-                                      {linkedOwner.specialAgreement && (
-                                        <span
-                                          className="text-[9px] text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 truncate max-w-[170px]"
-                                          title={linkedOwner.specialAgreement}
-                                        >
-                                          📝 {linkedOwner.specialAgreement}
-                                        </span>
-                                      )}
-                                    </div>
-                                  );
-                                })()}
-                              </div>
-                            </td>
-
-                            {/* T.C. Kimlik No (Inline Input) */}
-                            <td className="p-2">
-                              <input
-                                type="text"
-                                maxLength={11}
-                                value={flat.tc || ''}
-                                onChange={(e) => handleFlatChange(originalIndex, 'tc', e.target.value)}
-                                disabled={isContractor}
-                                placeholder="TC No"
-                                className={`w-full text-xs px-2 py-1.5 rounded-lg border font-mono transition-all text-center ${
-                                  isContractor
-                                    ? isDark
-                                      ? 'bg-slate-800/70 text-slate-500 border-transparent'
-                                      : 'bg-slate-100/80 text-slate-400 border-transparent'
-                                    : `${inputBg} shadow-2xs`
-                                }`}
-                              />
-                            </td>
-
-                            {/* Brüt Alan m² (Inline Input) */}
-                            <td className="p-2 text-right">
-                              <div className="flex flex-col items-end gap-1">
-                                <div className="flex items-center justify-end gap-1">
-                                  <input
-                                    type="number"
-                                    step="0.5"
-                                    min="1"
-                                    value={flat.area || ''}
-                                    onChange={(e) =>
-                                      handleFlatChange(
-                                        originalIndex,
-                                        'area',
-                                        Math.max(1, parseFloat(e.target.value) || 0)
-                                      )
-                                    }
-                                    className={`w-16 text-xs px-1.5 py-1.5 rounded-lg border font-mono font-bold text-right ${inputBg} shadow-2xs`}
-                                  />
-                                  <span className="text-[10px] text-slate-400">m²</span>
-                                </div>
-                                {calc && (
-                                  <div className="text-[9px] text-slate-500 font-mono text-right leading-tight border-t border-slate-200/50 pt-1 mt-1 w-full max-w-[140px]">
-                                    {(flat.multiFloorLabel || calc.multiFloorLabel) && (
-                                      <div className="text-[9px] font-bold text-indigo-700 bg-indigo-50/80 px-1 py-0.5 rounded mb-0.5 text-right">
-                                        {flat.multiFloorLabel || calc.multiFloorLabel}
-                                      </div>
-                                    )}
-                                    <div>Net: <span className="font-bold text-emerald-700">{calc.netArea} m²</span></div>
-                                    <div>Ortak: <span className="font-bold text-slate-600">+{calc.commonAreaShare} m²</span></div>
-                                    <div>Balkon: <span className="font-bold text-indigo-600">{calc.balconyAreaShare > 0 ? `+${calc.balconyAreaShare} m²` : 'Yok'}</span></div>
-                                    <div className="font-bold text-slate-900 border-t border-dashed border-slate-200 pt-0.5 mt-0.5">Topl: {calc.totalGrossArea} m²</div>
-                                    {calc.cantileverAreaShare > 0 && (
-                                      <div className="text-[8.5px] text-amber-700/90 mt-0.5">(Çıkma dahil: {calc.cantileverAreaShare} m²)</div>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            </td>
-
-                            {/* Şerefiye Çarpanı (Inline Input & Badge) - Sadece Şerefiye Seçeneği Açıkken */}
-                            {params.enableSerefiye && (
-                              <td className="p-2 text-center">
-                                <div className="flex flex-col items-center gap-0.5">
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    min="0.5"
-                                    max="2.5"
-                                    value={flat.serefiyeMultiplier !== undefined ? flat.serefiyeMultiplier : 1.0}
-                                    onChange={(e) =>
-                                      handleFlatChange(
-                                        originalIndex,
-                                        'serefiyeMultiplier',
-                                        Math.max(0.5, parseFloat(e.target.value) || 1.0)
-                                      )
-                                    }
-                                    className="w-16 text-xs px-1 py-1 rounded-lg border font-mono text-center font-bold bg-amber-50/60 border-amber-300 text-amber-950"
-                                  />
-                                  <span
-                                    className={`text-[9px] font-mono font-bold px-1 rounded ${
-                                      serefiyePct > 0
-                                        ? 'text-emerald-700 bg-emerald-50'
-                                        : serefiyePct < 0
-                                        ? 'text-amber-700 bg-amber-50'
-                                        : 'text-slate-500'
-                                    }`}
-                                  >
-                                    {serefiyePct > 0 ? `+${serefiyePct}%` : serefiyePct < 0 ? `${serefiyePct}%` : '0%'}
+                return (
+                  <div className={`overflow-x-auto border ${tableWrapperBorder} rounded-2xl max-h-[680px] overflow-y-auto`}>
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className={`sticky top-0 font-bold tracking-wide z-20 border-b text-[11px] ${tableHeadBg}`}>
+                        <tr>
+                          <th className={`p-2.5 w-10 text-center sticky left-0 z-30 ${stickyHeadBg}`}>
+                            <input
+                              type="checkbox"
+                              checked={selectedFlatIds.size === filteredFlats.length && filteredFlats.length > 0}
+                              onChange={toggleSelectAllFiltered}
+                              title="Tümünü Seç / Kaldır"
+                              className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500 cursor-pointer"
+                            />
+                          </th>
+                          <th
+                            className={`p-2.5 w-24 min-w-[92px] text-center sticky left-10 z-30 border-r ${
+                              isDark ? 'border-slate-800' : 'border-slate-200'
+                            } ${stickyHeadBg}`}
+                          >
+                            Bölüm
+                          </th>
+                          {showTypeCol && (
+                            <th className="p-2.5 min-w-[152px] text-left">Bölüm Tipi</th>
+                          )}
+                          <th className="p-2.5 min-w-[210px]">Tahsis Tarafı &amp; Hak Sahibi</th>
+                          {showTcCol && (
+                            <th className="p-2.5 w-32 min-w-[128px] text-center">T.C. Kimlik</th>
+                          )}
+                          {showAreaCol && (
+                            <th className="p-2.5 w-32 min-w-[126px] text-right">Brüt / Net (m²)</th>
+                          )}
+                          {showSerefiyeCol && (
+                            <th className="p-2.5 w-24 text-center">Şerefiye</th>
+                          )}
+                          {showLandShareCol && (
+                            <th className="p-2.5 w-36 min-w-[138px] text-center">Arsa Payı &amp; %</th>
+                          )}
+                          {showFinanceCols && (
+                            <>
+                              <th className="p-2.5 w-28 text-right">Peşinat</th>
+                              <th className="p-2.5 w-24 text-center">
+                                <div className="flex flex-col items-center leading-tight">
+                                  <span>Hibe</span>
+                                  <span className={`text-[10px] font-mono font-normal ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                                    {((params.grantAmountPerFlat !== undefined ? params.grantAmountPerFlat : 700000) / 1000).toFixed(0)}k ₺
                                   </span>
                                 </div>
-                              </td>
-                            )}
-
-                            {/* Merkezi Arsa Payı (Bölüm KMK Pay/Payda & Malik Hisse % Çift Yönlü Bağlı) */}
-                            <td className="p-2 text-center">
-                              <div className="flex flex-col items-center gap-1 font-mono text-xs">
-                                <div className="flex items-center justify-center gap-1">
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    value={flat.landShareNumerator !== undefined ? flat.landShareNumerator : ''}
-                                    onChange={(e) =>
-                                      handleFlatChange(
-                                        originalIndex,
-                                        'landShareNumerator',
-                                        Math.max(0, parseInt(e.target.value) || 0)
-                                      )
-                                    }
-                                    disabled={isContractor}
-                                    placeholder="0"
-                                    title="Bağımsız bölüm tapu arsa payı (Pay/Payda) — malik hisse yüzdesiyle otomatik senkronize edilir"
-                                    className={`w-12 text-xs px-1 py-1 rounded-lg border text-center font-bold ${
-                                      isContractor
-                                        ? 'bg-slate-100 text-slate-400 border-transparent'
-                                        : 'bg-emerald-50/60 border-emerald-300 text-emerald-950'
-                                    }`}
-                                  />
-                                  <span className="text-[10px] text-slate-400">
-                                    /{flat.landShareDenominator || params.totalLandShareDenominator || 1000}
+                              </th>
+                              <th className="p-2.5 w-24 text-center">
+                                <div className="flex flex-col items-center leading-tight">
+                                  <span>Kredi</span>
+                                  <span className={`text-[10px] font-mono font-normal ${isDark ? 'text-sky-400' : 'text-sky-700'}`}>
+                                    {((params.creditAmountPerFlat !== undefined ? params.creditAmountPerFlat : 700000) / 1000).toFixed(0)}k ₺
                                   </span>
                                 </div>
-                                {!isContractor && linkedOwner && (
-                                  <div className="flex items-center justify-center gap-0.5 text-[10px]">
-                                    <span className="text-slate-400 font-sans">Malik:</span>
-                                    <input
-                                      type="number"
-                                      step="0.5"
-                                      min="0"
-                                      max="100"
-                                      value={getOwnerSharePercent(linkedOwner)}
-                                      onChange={(e) =>
-                                        handleInlineUpdateLandowner(linkedOwner.id, {
-                                          sharePercent: Math.max(0, Math.min(100, parseFloat(e.target.value) || 0)),
-                                        })
-                                      }
-                                      title={`${linkedOwner.name} toplam arsa hisse yüzdesi (%) — değiştirildiğinde malikin bağımsız bölümlerinin arsa payları otomatik güncellenir`}
-                                      className="w-12 px-1 py-0.5 rounded border border-slate-200 bg-white text-right font-mono text-[10px] font-bold text-indigo-800"
-                                    />
-                                    <span className="text-slate-500 font-bold">%</span>
-                                  </div>
-                                )}
-                              </div>
-                            </td>
-
-                            {/* Peşinat TL (Inline Input) */}
-                            <td className="p-2 text-right">
-                              <div className="flex items-center justify-end gap-1">
-                                <input
-                                  type="number"
-                                  step="10000"
-                                  min="0"
-                                  value={flat.downPayment || ''}
-                                  onChange={(e) =>
-                                    handleFlatChange(
-                                      originalIndex,
-                                      'downPayment',
-                                      Math.max(0, parseFloat(e.target.value) || 0)
-                                    )
-                                  }
-                                  disabled={isContractor}
-                                  placeholder="0"
-                                  className={`w-20 text-xs px-1.5 py-1.5 rounded-lg border font-mono text-right ${
-                                    isContractor
-                                      ? 'bg-slate-100 text-slate-400 border-transparent'
-                                      : 'bg-white border-slate-200 text-indigo-700 font-bold focus:border-indigo-500 shadow-2xs'
-                                  }`}
-                                />
-                                <span className="text-[10px] text-slate-400">₺</span>
-                              </div>
-                            </td>
-
-                            {/* Hibe Checkbox & Mahsup Tutarı */}
-                            <td className="p-2 text-center">
-                              <div className="inline-flex flex-col items-center justify-center select-none">
-                                <input
-                                  type="checkbox"
-                                  checked={
-                                    !calc?.grantBlockedByOwnerLimit &&
-                                    (flat.useGrant !== undefined ? flat.useGrant : (flat.useTransformationCredit ?? false))
-                                  }
-                                  onChange={(e) => handleToggleFlatGrant(originalIndex, e.target.checked)}
-                                  disabled={isContractor}
-                                  className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300 disabled:opacity-40 cursor-pointer"
-                                />
-                                {calc && (calc.usedGrant || 0) > 0 ? (
-                                  <span className="text-[9px] font-mono font-bold text-emerald-700 mt-0.5 whitespace-nowrap">
-                                    -{(calc.usedGrant || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                                  </span>
-                                ) : calc?.grantBlockedByOwnerLimit ? (
-                                  <div className="flex flex-col items-center mt-0.5 gap-0.5">
-                                    <span className="text-[8px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1 rounded whitespace-nowrap">
-                                      6306: No {calc.grantUsedOnFlatId}’de
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleTransferGrantToFlat(flat.id)}
-                                      className="text-[8px] font-bold text-indigo-700 hover:text-indigo-900 underline cursor-pointer whitespace-nowrap"
-                                      title="Malikin tek hibe hakkını bu bağımsız bölüme taşı"
-                                    >
-                                      Buraya Taşı
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <span className="text-[9px] text-slate-300 mt-0.5">-</span>
-                                )}
-                              </div>
-                            </td>
-
-                            {/* Kredi Checkbox & Mahsup Tutarı */}
-                            <td className="p-2 text-center">
-                              <label className="inline-flex flex-col items-center justify-center cursor-pointer select-none">
-                                <input
-                                  type="checkbox"
-                                  checked={!!flat.useCredit}
-                                  onChange={(e) => handleToggleFlatCredit(originalIndex, e.target.checked)}
-                                  disabled={isContractor}
-                                  className="w-4 h-4 rounded text-sky-600 focus:ring-sky-500 border-slate-300 disabled:opacity-40 cursor-pointer"
-                                />
-                                {calc && (calc.usedCredit || 0) > 0 ? (
-                                  <span className="text-[9px] font-mono font-bold text-sky-700 mt-0.5 whitespace-nowrap">
-                                    -{(calc.usedCredit || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                                  </span>
-                                ) : (
-                                  <span className="text-[9px] text-slate-300 mt-0.5">-</span>
-                                )}
-                              </label>
-                            </td>
-
-                            {/* İmalat Bedeli */}
-                            <td className="p-2 text-right font-mono text-slate-800 font-semibold">
-                              {calc ? (
-                                <div>
-                                  <div className="text-slate-900 font-bold">
-                                    {calc.grossPay.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                                  </div>
-                                  <div className="text-[9px] text-slate-400 font-normal">
-                                    {(calc.unitPrice || results.grossCostPerSqM).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL/m²
-                                  </div>
-                                  {!isContractor && (
-                                    <div className="mt-1 flex items-center justify-end gap-1">
-                                      <input
-                                        type="number"
-                                        step="500"
-                                        value={flat.manualUnitPrice || ''}
-                                        onChange={(e) => {
-                                          const val = parseFloat(e.target.value) || 0;
-                                          handleFlatChange(originalIndex, 'manualUnitPrice', val > 0 ? val : undefined);
-                                        }}
-                                        placeholder={`${Math.round(calc.unitPrice || results.grossCostPerSqM)}`}
-                                        title="Daireye özel m² birim maliyeti (TL). Boş bırakılırsa standart proje birim fiyatı uygulanır."
-                                        className={`w-20 text-[10px] font-mono px-1 py-0.5 rounded border text-right font-bold transition-colors ${
-                                          flat.manualUnitPrice
-                                            ? 'bg-amber-50 border-amber-400 text-amber-900 ring-1 ring-amber-300'
-                                            : 'bg-white border-slate-200 text-slate-600 focus:border-indigo-400'
-                                        }`}
-                                      />
-                                      <span className="text-[8px] text-slate-400 font-sans">₺/m²</span>
-                                    </div>
-                                  )}
-                                </div>
-                              ) : '-'}
-                            </td>
-
-                            {/* Arsa Payı Mahsuplaşma Dengesi (+ / - TL) */}
-                            {params.enableLandShareBalancing && (
-                              <td className="p-2 text-right font-mono text-xs">
-                                {isContractor ? (
-                                  <span className="text-slate-400">-</span>
-                                ) : landShareDiff > 0 ? (
-                                  <span className="text-amber-700 font-bold bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
-                                    +{landShareDiff.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                                  </span>
-                                ) : landShareDiff < 0 ? (
-                                  <span className="text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                                    {landShareDiff.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                                  </span>
-                                ) : (
-                                  <span className="text-slate-400">0 TL</span>
-                                )}
-                              </td>
-                            )}
-
-                            {/* Kalan Net Borç */}
-                            <td className="p-2 text-right font-mono">
-                              {isContractor ? (
-                                <span className="text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                                  Müteahhitte
-                                </span>
-                              ) : isPaid ? (
-                                <span className="text-emerald-700 font-bold flex items-center justify-end gap-1">
-                                  <Check className="w-3.5 h-3.5" />
-                                  <span>0 TL</span>
-                                </span>
-                              ) : (
-                                <span className="font-extrabold text-slate-900">
-                                  {netDebt.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                                </span>
-                              )}
-                            </td>
-
-                            {/* Detay Kartı & A4 Rapor Butonları */}
-                            <td className="p-2 text-center">
-                              <div className="flex items-center justify-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedFlatId(flat.id)}
-                                  className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
-                                    isSelected
-                                      ? 'bg-indigo-600 text-white'
-                                      : 'bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200'
-                                  }`}
-                                  title="Ödeme Kartını Aç"
-                                >
-                                  {isSelected ? 'Açık' : 'Kart'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenReport(flat.id)}
-                                  className="p-1 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 border border-slate-200 transition-all cursor-pointer"
-                                  title={`Daire ${flat.id} Resmi A4 Taahhütnamesini Yazdır / PDF`}
-                                >
-                                  <Printer className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
+                              </th>
+                              <th className="p-2.5 w-36 min-w-[136px] text-right">İmalat Bedeli</th>
+                            </>
+                          )}
+                          {showLandShareDiffCol && (
+                            <th className="p-2.5 w-28 text-right">Mahsuplaşma</th>
+                          )}
+                          {showFinanceCols && (
+                            <th className="p-2.5 w-32 min-w-[116px] text-right">Kalan Borç</th>
+                          )}
+                          <th
+                            className={`p-2.5 w-24 text-center sticky right-0 z-30 border-l ${
+                              isDark ? 'border-slate-800' : 'border-slate-200'
+                            } ${stickyHeadBg}`}
+                          >
+                            İşlem
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className={`divide-y ${tableDivide} font-medium`}>
+                        {filteredFlats.length === 0 ? (
+                          <tr>
+                            <td colSpan={totalVisibleCols} className={`p-8 text-center font-medium ${mutedText}`}>
+                              Arama ve filtre kriterlerine uygun bağımsız bölüm bulunamadı.
                             </td>
                           </tr>
-                        </React.Fragment>
-                      );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                        ) : (
+                          filteredFlats.map(({ flat, originalIndex, calc, isContractor, linkedOwner, isUnassigned }, flatIdx) => {
+                            const isSelected = selectedFlatId === flat.id;
+                            const netDebt = calc?.netRemainingDebt || 0;
+                            const isPaid = !isContractor && netDebt <= 0;
+                            const serefiyePct = Math.round(((flat.serefiyeMultiplier || 1.0) - 1.0) * 100);
+                            const landShareDiff = calc?.landShareDifference || 0;
+                            const floorKey = String(flat.floorNumber ?? 0);
+                            const isFloorCollapsed = collapsedFloors.has(floorKey);
+                            const floorSummary = floorSummariesMap.get(floorKey);
+
+                            const prevFlat = flatIdx > 0 ? filteredFlats[flatIdx - 1].flat : null;
+                            const isFloorGroupedSort = sortBy === 'id_asc' || sortBy === 'id_desc';
+                            const showFloorHeader =
+                              isFloorGroupedSort &&
+                              (!prevFlat || (prevFlat.floorNumber ?? 0) !== (flat.floorNumber ?? 0));
+
+                            const rowBgClass = isSelected
+                              ? isDark
+                                ? 'bg-indigo-950/60'
+                                : 'bg-indigo-50'
+                              : isContractor
+                              ? isDark
+                                ? 'bg-amber-950/20 hover:bg-amber-950/35'
+                                : 'bg-amber-50/30 hover:bg-amber-50/60'
+                              : isPaid
+                              ? isDark
+                                ? 'bg-emerald-950/15 hover:bg-emerald-950/30'
+                                : 'bg-emerald-50/20 hover:bg-emerald-50/40'
+                              : isDark
+                              ? 'bg-slate-900 hover:bg-slate-800/70'
+                              : 'bg-white hover:bg-slate-50/90';
+
+                            const stickyCellBgClass = isSelected
+                              ? isDark
+                                ? 'bg-indigo-950'
+                                : 'bg-indigo-50'
+                              : isContractor
+                              ? isDark
+                                ? 'bg-slate-900'
+                                : 'bg-amber-50/50'
+                              : isDark
+                              ? 'bg-slate-900'
+                              : 'bg-white';
+
+                            const areaTooltip = calc
+                              ? [
+                                  `Toplam Brüt: ${calc.totalGrossArea} m²`,
+                                  `İç Net Alan: ${calc.netArea} m²`,
+                                  `Ortak Alan Payı: +${calc.commonAreaShare} m²`,
+                                  `Balkon / Teras: ${calc.balconyAreaShare > 0 ? `+${calc.balconyAreaShare} m²` : 'Yok'}`,
+                                  calc.cantileverAreaShare > 0 ? `Çıkma Dahil: ${calc.cantileverAreaShare} m²` : null,
+                                  flat.multiFloorLabel || calc.multiFloorLabel || null,
+                                ]
+                                  .filter(Boolean)
+                                  .join('\n')
+                              : undefined;
+
+                            const showInlineUnitPriceEditor =
+                              !isContractor &&
+                              (editingUnitPriceFlatId === flat.id || Boolean(flat.manualUnitPrice));
+
+                            return (
+                              <React.Fragment key={`flat-fragment-${flat.id}`}>
+                                {showFloorHeader && (
+                                  <tr
+                                    key={`floor-header-${floorKey}-${flat.id}`}
+                                    className={isDark ? 'bg-slate-800/80 text-slate-100' : 'bg-slate-100/95 text-slate-800'}
+                                  >
+                                    <td
+                                      colSpan={totalVisibleCols}
+                                      className={`py-2 px-3.5 border-y ${
+                                        isDark ? 'border-slate-700' : 'border-slate-200'
+                                      }`}
+                                    >
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2.5 flex-wrap">
+                                          <button
+                                            type="button"
+                                            onClick={() => toggleFloorCollapse(floorKey)}
+                                            className={`inline-flex items-center gap-1.5 font-bold text-xs cursor-pointer ${
+                                              isDark ? 'text-slate-100 hover:text-indigo-300' : 'text-slate-900 hover:text-indigo-700'
+                                            }`}
+                                            aria-expanded={!isFloorCollapsed}
+                                          >
+                                            {isFloorCollapsed ? (
+                                              <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                                            ) : (
+                                              <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                                            )}
+                                            <Building2 className={`w-3.5 h-3.5 shrink-0 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+                                            <span>
+                                              {flat.floorNumber === 0
+                                                ? 'Zemin Kat'
+                                                : flat.floorNumber && flat.floorNumber < 0
+                                                ? `${Math.abs(flat.floorNumber)}. Bodrum Kat`
+                                                : flat.flatType === 'mansard' || (flat.description || '').toLowerCase().includes('mansart')
+                                                ? `${flat.floorNumber}. Kat (Mansart)`
+                                                : `${flat.floorNumber}. Kat`}
+                                            </span>
+                                          </button>
+                                          {floorSummary && (
+                                            <span className={`text-[11px] font-mono tabular-nums ${mutedText}`}>
+                                              · {floorSummary.count} Bölüm · {floorSummary.area.toLocaleString('tr-TR')} m²
+                                              {floorSummary.ownerCount > 0 ? ` · ${floorSummary.ownerCount} Malik` : ''}
+                                              {floorSummary.contractorCount > 0 ? ` · ${floorSummary.contractorCount} Müteahhit` : ''}
+                                              {floorSummary.landShareSum > 0 ? ` · ${floorSummary.landShareSum}/${defaultShareDenominator} Pay` : ''}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => toggleSelectFloor(flat.floorNumber)}
+                                          className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-md border cursor-pointer transition-colors whitespace-nowrap ${
+                                            isDark
+                                              ? 'bg-slate-900 hover:bg-slate-700 text-slate-200 border-slate-700'
+                                              : 'bg-white hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border-slate-200'
+                                          }`}
+                                        >
+                                          Bu Katı Seç / Kaldır
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+
+                                {!(isFloorGroupedSort && isFloorCollapsed) && (
+                                  <tr key={flat.id} className={`transition-colors ${rowBgClass}`}>
+                                    {/* Çoklu Seçim Checkbox (Sabit Sol) */}
+                                    <td className={`p-2 text-center sticky left-0 z-10 ${stickyCellBgClass}`}>
+                                      <input
+                                        type="checkbox"
+                                        checked={selectedFlatIds.has(flat.id)}
+                                        onChange={() => toggleSelectFlat(flat.id)}
+                                        className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500 cursor-pointer"
+                                      />
+                                    </td>
+
+                                    {/* Bölüm No, Kat & Rol (Sabit Sol) */}
+                                    <td
+                                      className={`p-2 text-center sticky left-10 z-10 border-r ${
+                                        isDark ? 'border-slate-800' : 'border-slate-200/80'
+                                      } ${stickyCellBgClass}`}
+                                    >
+                                      <div className="flex flex-col items-center leading-tight">
+                                        <span className={`font-bold font-mono text-xs tabular-nums ${strongText}`}>
+                                          No {flat.id}
+                                        </span>
+                                        <span className={`text-[10px] font-medium mt-0.5 whitespace-nowrap ${mutedText}`}>
+                                          {flat.flatType === 'shop' && flat.hasBasementAnnex
+                                            ? 'Zemin+Bodrum'
+                                            : flat.floorNumber === 0
+                                            ? 'Zemin Kat'
+                                            : flat.floorNumber && flat.floorNumber < 0
+                                            ? `${Math.abs(flat.floorNumber)}. Bodrum`
+                                            : flat.flatType === 'mansard'
+                                            ? `${flat.floorNumber || params.floorCount}. Kat (M)`
+                                            : `${flat.floorNumber !== undefined ? `${flat.floorNumber}. Kat` : '-'}`}
+                                        </span>
+                                        <span
+                                          className={`text-[10px] font-bold mt-0.5 ${
+                                            isContractor
+                                              ? isDark
+                                                ? 'text-amber-400'
+                                                : 'text-amber-700'
+                                              : isDark
+                                              ? 'text-indigo-300'
+                                              : 'text-indigo-700'
+                                          }`}
+                                        >
+                                          {isContractor ? 'Müteahhit' : 'Malik'}
+                                        </span>
+                                      </div>
+                                    </td>
+
+                                    {/* Bölüm Tipi Seçimi */}
+                                    {showTypeCol && (
+                                      <td className="p-2">
+                                        <select
+                                          value={resolveFlatTypeSelectValue(flat)}
+                                          onChange={(e) =>
+                                            handleFlatTypeSelectChange(
+                                              originalIndex,
+                                              flat,
+                                              e.target.value as FlatTypeSelectValue
+                                            )
+                                          }
+                                          className={`text-[11px] px-2 py-1.5 rounded-lg border font-semibold w-full min-w-[144px] text-left cursor-pointer ${
+                                            flat.flatType === 'shop' || flat.flatType === 'basement_shop'
+                                              ? isDark
+                                                ? 'bg-amber-950/50 border-amber-700/70 text-amber-200'
+                                                : 'bg-amber-50 border-amber-300 text-amber-900'
+                                              : inputBg
+                                          }`}
+                                        >
+                                          {FLAT_TYPE_SELECT_OPTIONS.map((opt) => (
+                                            <option key={opt.value} value={opt.value}>
+                                              {opt.shortLabel}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </td>
+                                    )}
+
+                                    {/* Tahsis Tarafı & Hak Sahibi (1. Aşama Malik Defterinden Alınır) */}
+                                    <td className="p-2">
+                                      <div className="space-y-1">
+                                        <div className="flex items-center gap-1">
+                                          <select
+                                            value={isContractor ? '__CONTRACTOR__' : (linkedOwner?.id || '')}
+                                            onChange={(e) => handleAssignFlatTarget(flat.id, e.target.value)}
+                                            className={`w-full text-[11px] px-2 py-1.5 rounded-lg border font-semibold cursor-pointer ${
+                                              isContractor
+                                                ? isDark
+                                                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+                                                  : 'bg-amber-50 border-amber-200 text-amber-900'
+                                                : linkedOwner
+                                                ? isDark
+                                                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200'
+                                                  : 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                                                : isUnassigned
+                                                ? isDark
+                                                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+                                                  : 'bg-amber-50 border-amber-300 text-amber-900'
+                                                : inputBg
+                                            }`}
+                                            title="1. Aşamada kayıtlı maliklerden seçin veya Müteahhit Payına tahsis edin"
+                                          >
+                                            <option value="">— Atanmamış —</option>
+                                            <option value="__CONTRACTOR__">Müteahhit Payı</option>
+                                            {landowners.map((owner) => (
+                                              <option key={owner.id} value={owner.id}>
+                                                {formatLandownerDisplayName(owner)} (%{getOwnerSharePercent(owner).toFixed(1)})
+                                              </option>
+                                            ))}
+                                          </select>
+                                          {onNavigateToLandowners && (
+                                            <button
+                                              type="button"
+                                              onClick={onNavigateToLandowners}
+                                              className={`p-1.5 rounded-lg border shrink-0 cursor-pointer ${
+                                                isDark
+                                                  ? 'bg-slate-800 hover:bg-indigo-500/20 text-slate-300 hover:text-indigo-200 border-slate-700'
+                                                  : 'bg-slate-50 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 border-slate-200'
+                                              }`}
+                                              title="Malik bilgilerini 1. Aşamada düzenle"
+                                            >
+                                              <Edit3 className="w-3.5 h-3.5" />
+                                            </button>
+                                          )}
+                                        </div>
+
+                                        {landowners.length === 0 && !isContractor && onNavigateToLandowners && (
+                                          <button
+                                            type="button"
+                                            onClick={onNavigateToLandowners}
+                                            className={`text-[10px] font-semibold underline cursor-pointer ${
+                                              isDark ? 'text-indigo-300 hover:text-indigo-200' : 'text-indigo-700 hover:text-indigo-900'
+                                            }`}
+                                          >
+                                            1. Aşamadan malik tanımla →
+                                          </button>
+                                        )}
+
+                                        {linkedOwner && !isContractor && (() => {
+                                          const linkedOwnerUnitCount = params.flats.filter(
+                                            (f) =>
+                                              f.ownerId === linkedOwner.id &&
+                                              !(params.contractorFlatIds?.includes(f.id) || f.isContractorShare)
+                                          ).length;
+                                          const metaParts: string[] = [];
+                                          if (linkedOwnerUnitCount > 1) metaParts.push(`${linkedOwnerUnitCount} Bölüm`);
+                                          if (linkedOwner.phone) metaParts.push(linkedOwner.phone);
+                                          if (linkedOwner.specialAgreement) metaParts.push(linkedOwner.specialAgreement);
+                                          if (metaParts.length === 0) return null;
+                                          return (
+                                            <div
+                                              className={`text-[10px] truncate max-w-[240px] ${mutedText}`}
+                                              title={metaParts.join(' · ')}
+                                            >
+                                              {metaParts.join(' · ')}
+                                            </div>
+                                          );
+                                        })()}
+                                      </div>
+                                    </td>
+
+                                    {/* T.C. Kimlik No (1. Aşama Malik Kaydından Salt Okunur Senkron) */}
+                                    {showTcCol && (
+                                      <td className="p-2 text-center">
+                                        {isContractor || !linkedOwner ? (
+                                          <span className={`text-xs font-mono ${mutedText}`}>—</span>
+                                        ) : linkedOwner.tcOrTaxNo?.trim() ? (
+                                          <span
+                                            className={`inline-block min-w-[110px] text-xs font-mono tabular-nums font-semibold ${strongText}`}
+                                            title="1. Aşama Malik Kaydından alınmaktadır"
+                                          >
+                                            {linkedOwner.tcOrTaxNo.trim()}
+                                          </span>
+                                        ) : onNavigateToLandowners ? (
+                                          <button
+                                            type="button"
+                                            onClick={onNavigateToLandowners}
+                                            className={`text-[10px] font-medium underline cursor-pointer whitespace-nowrap ${
+                                              isDark ? 'text-slate-400 hover:text-indigo-300' : 'text-slate-500 hover:text-indigo-700'
+                                            }`}
+                                            title="T.C. / Vergi No bilgisini 1. Aşamada girin"
+                                          >
+                                            1. Aşamada girin
+                                          </button>
+                                        ) : (
+                                          <span className={`text-[11px] ${mutedText}`}>Girilmedi</span>
+                                        )}
+                                      </td>
+                                    )}
+
+                                    {/* Brüt / Net Alan (Kompakt 2 satır + zengin tooltip) */}
+                                    {showAreaCol && (
+                                      <td className="p-2 text-right" title={areaTooltip}>
+                                        <div className="flex flex-col items-end gap-0.5">
+                                          <div className="flex items-center justify-end gap-1">
+                                            <input
+                                              type="number"
+                                              step="0.5"
+                                              min="1"
+                                              value={flat.area || ''}
+                                              onChange={(e) =>
+                                                handleFlatChange(
+                                                  originalIndex,
+                                                  'area',
+                                                  Math.max(1, parseFloat(e.target.value) || 0)
+                                                )
+                                              }
+                                              className={`w-16 text-xs px-1.5 py-1 rounded-lg border font-mono tabular-nums font-bold text-right ${inputBg}`}
+                                            />
+                                            <span className={`text-[10px] ${mutedText}`}>m²</span>
+                                          </div>
+                                          {calc && (
+                                            <div className={`text-[10px] font-mono tabular-nums whitespace-nowrap ${mutedText}`}>
+                                              Net{' '}
+                                              <span className={`font-semibold ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                                                {calc.netArea}
+                                              </span>
+                                              {calc.balconyAreaShare > 0 ? ` · Blk ${calc.balconyAreaShare}` : ''}
+                                            </div>
+                                          )}
+                                          {flat.hasBasementAnnex && flat.groundFloorArea !== undefined && (
+                                            <div className={`text-[9.5px] font-mono tabular-nums whitespace-nowrap ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                                              Z:{flat.groundFloorArea} + B:{flat.basementAnnexArea || 0} m²
+                                            </div>
+                                          )}
+                                        </div>
+                                      </td>
+                                    )}
+
+                                    {/* Şerefiye Çarpanı */}
+                                    {showSerefiyeCol && (
+                                      <td className="p-2 text-center">
+                                        <div className="flex flex-col items-center gap-0.5">
+                                          <input
+                                            type="number"
+                                            step="0.01"
+                                            min="0.5"
+                                            max="2.5"
+                                            value={flat.serefiyeMultiplier !== undefined ? flat.serefiyeMultiplier : 1.0}
+                                            onChange={(e) =>
+                                              handleFlatChange(
+                                                originalIndex,
+                                                'serefiyeMultiplier',
+                                                Math.max(0.5, parseFloat(e.target.value) || 1.0)
+                                              )
+                                            }
+                                            className={`w-16 text-xs px-1 py-1 rounded-lg border font-mono tabular-nums text-center font-bold ${
+                                              isDark
+                                                ? 'bg-amber-950/40 border-amber-700/70 text-amber-200'
+                                                : 'bg-amber-50/70 border-amber-300 text-amber-950'
+                                            }`}
+                                          />
+                                          <span
+                                            className={`text-[10px] font-mono tabular-nums font-semibold ${
+                                              serefiyePct > 0
+                                                ? isDark
+                                                  ? 'text-emerald-400'
+                                                  : 'text-emerald-700'
+                                                : serefiyePct < 0
+                                                ? isDark
+                                                  ? 'text-amber-300'
+                                                  : 'text-amber-700'
+                                                : mutedText
+                                            }`}
+                                          >
+                                            {serefiyePct > 0 ? `+${serefiyePct}%` : `${serefiyePct}%`}
+                                          </span>
+                                        </div>
+                                      </td>
+                                    )}
+
+                                    {/* Arsa Payı & Hisse % */}
+                                    {showLandShareCol && (
+                                      <td className="p-2 text-center">
+                                        <div className="flex flex-col items-center gap-1 font-mono tabular-nums text-xs">
+                                          <div className="flex items-center justify-center gap-1">
+                                            <input
+                                              type="number"
+                                              min="0"
+                                              value={flat.landShareNumerator !== undefined ? flat.landShareNumerator : ''}
+                                              onChange={(e) =>
+                                                handleFlatChange(
+                                                  originalIndex,
+                                                  'landShareNumerator',
+                                                  Math.max(0, parseInt(e.target.value, 10) || 0)
+                                                )
+                                              }
+                                              disabled={isContractor}
+                                              placeholder="0"
+                                              title="Bağımsız bölüm tapu arsa payı — malik hissesiyle senkronize edilir"
+                                              className={`w-14 text-xs px-1 py-1 rounded-lg border text-center font-bold ${
+                                                isContractor
+                                                  ? isDark
+                                                    ? 'bg-slate-800/60 text-slate-500 border-transparent'
+                                                    : 'bg-slate-100 text-slate-400 border-transparent'
+                                                  : isDark
+                                                  ? 'bg-emerald-950/40 border-emerald-700/70 text-emerald-200'
+                                                  : 'bg-emerald-50/60 border-emerald-300 text-emerald-950'
+                                              }`}
+                                            />
+                                            <span className={`text-[10px] ${mutedText}`}>
+                                              /{flat.landShareDenominator || defaultShareDenominator}
+                                            </span>
+                                          </div>
+                                          {!isContractor && linkedOwner && (
+                                            <div className="flex items-center justify-center gap-1 text-[10px]">
+                                              <span className={`font-sans ${mutedText}`}>Hisse:</span>
+                                              <input
+                                                type="number"
+                                                step="0.5"
+                                                min="0"
+                                                max="100"
+                                                value={getOwnerSharePercent(linkedOwner)}
+                                                onChange={(e) =>
+                                                  handleInlineUpdateLandowner(linkedOwner.id, {
+                                                    sharePercent: Math.max(0, Math.min(100, parseFloat(e.target.value) || 0)),
+                                                  })
+                                                }
+                                                title={`${linkedOwner.name} toplam arsa hisse yüzdesi (%)`}
+                                                className={`w-12 px-1 py-0.5 rounded border text-right font-mono text-[10px] font-bold ${inputBg}`}
+                                              />
+                                              <span className={`font-bold ${mutedText}`}>%</span>
+                                            </div>
+                                          )}
+                                        </div>
+                                      </td>
+                                    )}
+
+                                    {/* Finansal Sütunlar */}
+                                    {showFinanceCols && (
+                                      <>
+                                        {/* Peşinat */}
+                                        <td className="p-2 text-right">
+                                          <div className="flex items-center justify-end gap-1">
+                                            <input
+                                              type="number"
+                                              step="10000"
+                                              min="0"
+                                              value={flat.downPayment || ''}
+                                              onChange={(e) =>
+                                                handleFlatChange(
+                                                  originalIndex,
+                                                  'downPayment',
+                                                  Math.max(0, parseFloat(e.target.value) || 0)
+                                                )
+                                              }
+                                              disabled={isContractor}
+                                              placeholder="0"
+                                              className={`w-20 text-xs px-1.5 py-1.5 rounded-lg border font-mono tabular-nums text-right ${
+                                                isContractor
+                                                  ? isDark
+                                                    ? 'bg-slate-800/60 text-slate-500 border-transparent'
+                                                    : 'bg-slate-100 text-slate-400 border-transparent'
+                                                  : `${inputBg} font-bold`
+                                              }`}
+                                            />
+                                            <span className={`text-[10px] ${mutedText}`}>₺</span>
+                                          </div>
+                                        </td>
+
+                                        {/* Hibe */}
+                                        <td className="p-2 text-center">
+                                          <div className="inline-flex flex-col items-center justify-center select-none">
+                                            <input
+                                              type="checkbox"
+                                              checked={
+                                                !calc?.grantBlockedByOwnerLimit &&
+                                                (flat.useGrant !== undefined ? flat.useGrant : (flat.useTransformationCredit ?? false))
+                                              }
+                                              onChange={(e) => handleToggleFlatGrant(originalIndex, e.target.checked)}
+                                              disabled={isContractor}
+                                              className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300 disabled:opacity-40 cursor-pointer"
+                                            />
+                                            {calc && (calc.usedGrant || 0) > 0 ? (
+                                              <span className={`text-[10px] font-mono tabular-nums font-semibold mt-0.5 whitespace-nowrap ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                                                -{(calc.usedGrant || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺
+                                              </span>
+                                            ) : calc?.grantBlockedByOwnerLimit ? (
+                                              <div className="flex flex-col items-center mt-0.5 gap-0.5">
+                                                <span className={`text-[9px] font-semibold whitespace-nowrap ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
+                                                  No {calc.grantUsedOnFlatId}’de
+                                                </span>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleTransferGrantToFlat(flat.id)}
+                                                  className={`text-[9px] font-bold underline cursor-pointer whitespace-nowrap ${
+                                                    isDark ? 'text-indigo-300 hover:text-indigo-200' : 'text-indigo-700 hover:text-indigo-900'
+                                                  }`}
+                                                  title="Malikin tek hibe hakkını bu bağımsız bölüme taşı"
+                                                >
+                                                  Buraya Taşı
+                                                </button>
+                                              </div>
+                                            ) : (
+                                              <span className={`text-[10px] mt-0.5 ${mutedText}`}>—</span>
+                                            )}
+                                          </div>
+                                        </td>
+
+                                        {/* Kredi */}
+                                        <td className="p-2 text-center">
+                                          <label className="inline-flex flex-col items-center justify-center cursor-pointer select-none">
+                                            <input
+                                              type="checkbox"
+                                              checked={!!flat.useCredit}
+                                              onChange={(e) => handleToggleFlatCredit(originalIndex, e.target.checked)}
+                                              disabled={isContractor}
+                                              className="w-4 h-4 rounded text-sky-600 focus:ring-sky-500 border-slate-300 disabled:opacity-40 cursor-pointer"
+                                            />
+                                            {calc && (calc.usedCredit || 0) > 0 ? (
+                                              <span className={`text-[10px] font-mono tabular-nums font-semibold mt-0.5 whitespace-nowrap ${isDark ? 'text-sky-400' : 'text-sky-700'}`}>
+                                                -{(calc.usedCredit || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺
+                                              </span>
+                                            ) : (
+                                              <span className={`text-[10px] mt-0.5 ${mutedText}`}>—</span>
+                                            )}
+                                          </label>
+                                        </td>
+
+                                        {/* İmalat Bedeli + İsteğe Bağlı Özel Birim Fiyat */}
+                                        <td className="p-2 text-right font-mono tabular-nums">
+                                          {calc ? (
+                                            <div className="flex flex-col items-end gap-0.5">
+                                              <div className={`font-bold ${strongText}`}>
+                                                {calc.grossPay.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺
+                                              </div>
+                                              {showInlineUnitPriceEditor ? (
+                                                <div className="flex items-center justify-end gap-1">
+                                                  <input
+                                                    type="number"
+                                                    step="500"
+                                                    value={flat.manualUnitPrice || ''}
+                                                    onChange={(e) => {
+                                                      const val = parseFloat(e.target.value) || 0;
+                                                      handleFlatChange(originalIndex, 'manualUnitPrice', val > 0 ? val : undefined);
+                                                    }}
+                                                    onBlur={() => {
+                                                      if (!flat.manualUnitPrice) setEditingUnitPriceFlatId(null);
+                                                    }}
+                                                    placeholder={`${Math.round(calc.unitPrice || results.grossCostPerSqM)}`}
+                                                    title="Bölüme özel m² birim maliyeti (TL)"
+                                                    className={`w-20 text-[10px] font-mono px-1.5 py-0.5 rounded border text-right font-bold ${
+                                                      flat.manualUnitPrice
+                                                        ? isDark
+                                                          ? 'bg-amber-950/60 border-amber-500 text-amber-200'
+                                                          : 'bg-amber-50 border-amber-400 text-amber-900'
+                                                        : inputBg
+                                                    }`}
+                                                  />
+                                                  <span className={`text-[9px] font-sans ${mutedText}`}>₺/m²</span>
+                                                </div>
+                                              ) : (
+                                                <div className="flex items-center justify-end gap-1">
+                                                  <span className={`text-[10px] ${mutedText}`}>
+                                                    {(calc.unitPrice || results.grossCostPerSqM).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺/m²
+                                                  </span>
+                                                  {!isContractor && (
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => setEditingUnitPriceFlatId(flat.id)}
+                                                      className={`p-0.5 rounded cursor-pointer ${mutedText} hover:text-indigo-500`}
+                                                      title="Bu bölüme özel ₺/m² birim fiyatı tanımla"
+                                                    >
+                                                      <Edit3 className="w-3 h-3" />
+                                                    </button>
+                                                  )}
+                                                </div>
+                                              )}
+                                            </div>
+                                          ) : (
+                                            <span className={mutedText}>—</span>
+                                          )}
+                                        </td>
+                                      </>
+                                    )}
+
+                                    {/* Arsa Payı Mahsuplaşma Dengesi */}
+                                    {showLandShareDiffCol && (
+                                      <td className="p-2 text-right font-mono tabular-nums text-xs">
+                                        {isContractor ? (
+                                          <span className={mutedText}>—</span>
+                                        ) : landShareDiff > 0 ? (
+                                          <span className={`font-bold ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                                            +{landShareDiff.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺
+                                          </span>
+                                        ) : landShareDiff < 0 ? (
+                                          <span className={`font-bold ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                                            {landShareDiff.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺
+                                          </span>
+                                        ) : (
+                                          <span className={mutedText}>0 ₺</span>
+                                        )}
+                                      </td>
+                                    )}
+
+                                    {/* Kalan Net Borç */}
+                                    {showFinanceCols && (
+                                      <td className="p-2 text-right font-mono tabular-nums">
+                                        {isContractor ? (
+                                          <span className={`text-[11px] font-semibold ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                                            Müteahhitte
+                                          </span>
+                                        ) : isPaid ? (
+                                          <span className={`font-bold inline-flex items-center justify-end gap-1 ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                                            <Check className="w-3.5 h-3.5" />
+                                            <span>0 ₺</span>
+                                          </span>
+                                        ) : (
+                                          <span className={`font-extrabold ${strongText}`}>
+                                            {netDebt.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺
+                                          </span>
+                                        )}
+                                      </td>
+                                    )}
+
+                                    {/* Detay Kartı & A4 Rapor (Sabit Sağ) */}
+                                    <td
+                                      className={`p-2 text-center sticky right-0 z-10 border-l ${
+                                        isDark ? 'border-slate-800' : 'border-slate-200/80'
+                                      } ${stickyCellBgClass}`}
+                                    >
+                                      <div className="flex items-center justify-center gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => setSelectedFlatId(flat.id)}
+                                          className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                                            isSelected
+                                              ? 'bg-indigo-600 text-white'
+                                              : isDark
+                                              ? 'bg-slate-800 hover:bg-indigo-500/25 text-slate-200 border border-slate-700'
+                                              : 'bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200'
+                                          }`}
+                                          title="Ödeme ve bölüm detay kartını aç"
+                                        >
+                                          {isSelected ? 'Açık' : 'Kart'}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOpenReport(flat.id)}
+                                          className={`p-1 rounded-lg border transition-colors cursor-pointer ${
+                                            isDark
+                                              ? 'text-slate-300 hover:text-indigo-300 hover:bg-slate-800 border-slate-700'
+                                              : 'text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 border-slate-200'
+                                          }`}
+                                          title={`Bölüm ${flat.id} Resmi A4 Taahhütnamesini Yazdır / PDF`}
+                                        >
+                                          <Printer className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+                              </React.Fragment>
+                            );
+                          })
+                        )}
+                      </tbody>
+
+                      {/* SABİT ALT TOPLAM SATIRI (Sütun Hizalı) */}
+                      {filteredFlats.length > 0 && (
+                        <tfoot className={`sticky bottom-0 z-20 border-t-2 font-bold text-[11px] font-mono tabular-nums ${stickyFootBg}`}>
+                          <tr>
+                            <td className={`p-2.5 sticky left-0 z-30 ${stickyHeadBg}`} />
+                            <td
+                              className={`p-2.5 text-center sticky left-10 z-30 border-r font-sans ${
+                                isDark ? 'border-slate-800 text-slate-200' : 'border-slate-200 text-slate-800'
+                              } ${stickyHeadBg}`}
+                            >
+                              Toplam
+                            </td>
+                            {showTypeCol && (
+                              <td className={`p-2.5 font-sans ${mutedText}`}>
+                                {filteredMetrics.count} Bölüm
+                              </td>
+                            )}
+                            <td className={`p-2.5 font-sans ${mutedText}`}>
+                              {filteredFlats.filter((f) => !f.isContractor).length} Malik ·{' '}
+                              {filteredFlats.filter((f) => f.isContractor).length} Müteahhit
+                            </td>
+                            {showTcCol && <td className="p-2.5" />}
+                            {showAreaCol && (
+                              <td className={`p-2.5 text-right ${strongText}`}>
+                                {filteredMetrics.totalArea.toLocaleString('tr-TR')} m²
+                              </td>
+                            )}
+                            {showSerefiyeCol && <td className="p-2.5" />}
+                            {showLandShareCol && (
+                              <td className="p-2.5 text-center">
+                                <span
+                                  className={
+                                    filteredMetrics.isLandShareBalanced
+                                      ? isDark
+                                        ? 'text-emerald-400'
+                                        : 'text-emerald-700'
+                                      : isDark
+                                      ? 'text-amber-300'
+                                      : 'text-amber-700'
+                                  }
+                                >
+                                  {filteredMetrics.totalLandShareNumerator}/{filteredMetrics.targetDenominator}
+                                  {filteredMetrics.isLandShareBalanced ? ' ✓' : ''}
+                                </span>
+                              </td>
+                            )}
+                            {showFinanceCols && (
+                              <>
+                                <td className={`p-2.5 text-right ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                                  {filteredMetrics.totalDownPayment.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺
+                                </td>
+                                <td className={`p-2.5 text-center ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                                  {filteredMetrics.totalGrant > 0
+                                    ? `-${filteredMetrics.totalGrant.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`
+                                    : '0 ₺'}
+                                </td>
+                                <td className={`p-2.5 text-center ${isDark ? 'text-sky-400' : 'text-sky-700'}`}>
+                                  {filteredMetrics.totalCredit > 0
+                                    ? `-${filteredMetrics.totalCredit.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`
+                                    : '0 ₺'}
+                                </td>
+                                <td className={`p-2.5 text-right ${strongText}`}>
+                                  {filteredMetrics.totalGrossPay.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺
+                                </td>
+                              </>
+                            )}
+                            {showLandShareDiffCol && <td className="p-2.5" />}
+                            {showFinanceCols && (
+                              <td className={`p-2.5 text-right ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
+                                {filteredMetrics.totalDebt.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺
+                              </td>
+                            )}
+                            <td
+                              className={`p-2.5 sticky right-0 z-30 border-l ${
+                                isDark ? 'border-slate-800' : 'border-slate-200'
+                              } ${stickyHeadBg}`}
+                            />
+                          </tr>
+                        </tfoot>
+                      )}
+                    </table>
+                  </div>
+                );
+              })()
             ) : (
               /* 4. KART GÖRÜNÜMÜ */
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {filteredFlats.map(({ flat, originalIndex, calc, isContractor, linkedOwner, isUnassigned }) => {
                   const isSelected = selectedFlatId === flat.id;
                   const netDebt = calc?.netRemainingDebt || 0;
+                  const cardLabelClass = `block text-[10px] font-bold uppercase tracking-wider ${mutedText}`;
 
                   return (
                     <div
                       key={flat.id}
                       className={`${innerCardBg} rounded-2xl border p-4 space-y-3 transition-all ${
                         isSelected
-                          ? 'ring-2 ring-indigo-500 border-indigo-400 bg-indigo-50/30 shadow-md'
+                          ? isDark
+                            ? 'ring-2 ring-indigo-400 border-indigo-500 bg-indigo-950/30 shadow-md'
+                            : 'ring-2 ring-indigo-500 border-indigo-400 bg-indigo-50/30 shadow-md'
                           : isContractor
-                          ? 'ring-1 ring-amber-500/20 border-amber-300'
+                          ? isDark
+                            ? 'ring-1 ring-amber-500/25 border-amber-700/60'
+                            : 'ring-1 ring-amber-500/20 border-amber-300'
                           : isUnassigned
-                          ? 'border-amber-300 bg-amber-50/20'
+                          ? isDark
+                            ? 'border-amber-700/60 bg-amber-950/20'
+                            : 'border-amber-300 bg-amber-50/20'
+                          : isDark
+                          ? 'hover:border-slate-600'
                           : 'hover:border-slate-300'
                       }`}
                     >
-                      <div className="font-bold text-xs text-slate-800 flex items-center justify-between pb-2 border-b border-slate-200">
+                      <div
+                        className={`font-bold text-xs flex items-center justify-between gap-2 pb-2 border-b ${
+                          isDark ? 'text-slate-100 border-slate-700/80' : 'text-slate-800 border-slate-200'
+                        }`}
+                      >
                         <span className="flex items-center gap-1.5 flex-wrap">
                           <input
                             type="checkbox"
                             checked={selectedFlatIds.has(flat.id)}
                             onChange={() => toggleSelectFlat(flat.id)}
                             aria-label={`Bölüm ${flat.id} seç`}
-                            className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500 cursor-pointer"
-                            title="Bu daireyi seç"
+                            className={`w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500 cursor-pointer ${
+                              isDark ? 'border-slate-600 bg-slate-800' : 'border-slate-300'
+                            }`}
+                            title="Bu bölümü seç"
                           />
                           <span className="font-extrabold">
-                            {flat.flatType === 'basement_shop'
-                              ? `Bodrum İşyeri ${flat.id}`
-                              : flat.flatType === 'shop'
-                              ? `Dükkan ${flat.id}`
-                              : `Daire ${flat.id}`}
+                            {formatIndependentUnitTitle(flat)}
                           </span>
-                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${isDark ? 'bg-slate-800 text-slate-200 border-slate-700' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                          <span
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${
+                              isDark
+                                ? 'bg-slate-800 text-slate-200 border-slate-700'
+                                : 'bg-slate-100 text-slate-600 border-slate-200'
+                            }`}
+                          >
                             {flat.flatType === 'shop' && flat.hasBasementAnnex
                               ? 'Zemin + Bodrum Eklenti'
                               : flat.floorNumber === 0
@@ -5416,19 +5435,33 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                               : `${flat.floorNumber !== undefined ? `${flat.floorNumber}. Kat` : (params.hasGroundFloorShop ? (originalIndex < (params.shopCount || 1) ? 'Zemin' : `${1 + Math.floor((originalIndex - (params.shopCount || 1)) / (params.flatsPerFloor || 2))}. Kat`) : `${1 + Math.floor(originalIndex / (params.flatsPerFloor || 2))}. Kat`)}`}
                           </span>
                           {flat.flatType === 'shop' && flat.hasBasementAnnex && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                            <span
+                              className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold border ${
+                                isDark
+                                  ? 'bg-indigo-950/60 text-indigo-300 border-indigo-800/70'
+                                  : 'bg-indigo-100 text-indigo-800 border-indigo-200'
+                              }`}
+                            >
                               1 Bağımsız + Bağımlı Eklenti
                             </span>
                           )}
                           <span
-                            className={`text-[10px] px-1.5 py-0.5 rounded-md font-semibold ${
+                            className={`text-[10px] px-1.5 py-0.5 rounded-md font-semibold border ${
                               isContractor
-                                ? 'bg-amber-100 text-amber-800'
+                                ? isDark
+                                  ? 'bg-amber-950/50 text-amber-300 border-amber-800/60'
+                                  : 'bg-amber-100 text-amber-800 border-amber-200'
                                 : isUnassigned
-                                ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                                : (flat.flatType === 'shop' || flat.flatType === 'basement_shop')
-                                ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                                : 'bg-indigo-100 text-indigo-800'
+                                ? isDark
+                                  ? 'bg-amber-950/50 text-amber-200 border-amber-700/60'
+                                  : 'bg-amber-100 text-amber-900 border-amber-300'
+                                : flat.flatType === 'shop' || flat.flatType === 'basement_shop'
+                                ? isDark
+                                  ? 'bg-amber-950/50 text-amber-200 border-amber-700/60'
+                                  : 'bg-amber-100 text-amber-900 border-amber-300'
+                                : isDark
+                                ? 'bg-indigo-950/50 text-indigo-300 border-indigo-800/60'
+                                : 'bg-indigo-100 text-indigo-800 border-indigo-200'
                             }`}
                           >
                             {isContractor
@@ -5444,74 +5477,92 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                               : 'Hak Sahibi'}
                           </span>
                         </span>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[11px] text-slate-600 font-semibold font-mono tabular-nums">
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className={`text-[11px] font-semibold font-mono tabular-nums ${mutedText}`}>
                             {flat.area} m²
                           </span>
                           <button
                             type="button"
                             onClick={() => setSelectedFlatId(flat.id)}
-                            className="flex items-center gap-1 px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold rounded-lg border border-indigo-200 transition-all cursor-pointer"
-                            title="Uçan Panelde Aç"
+                            className={`flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold rounded-lg border transition-all cursor-pointer ${
+                              isDark
+                                ? 'bg-indigo-950/60 hover:bg-indigo-900/70 text-indigo-300 border-indigo-800/70'
+                                : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                            }`}
+                            title="Detay Panelini Aç"
                           >
                             <ExternalLink className="w-3 h-3" />
-                            <span>Uçan Panel</span>
+                            <span>Detay</span>
                           </button>
                         </div>
                       </div>
 
                       <div className="space-y-1.5">
-                        <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                          Tahsis Tarafı & Hak Sahibi:
-                        </label>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className={cardLabelClass}>
+                            Tahsis Tarafı &amp; Hak Sahibi:
+                          </label>
+                          {onNavigateToLandowners && (
+                            <button
+                              type="button"
+                              onClick={onNavigateToLandowners}
+                              className={`text-[10px] font-semibold underline cursor-pointer ${
+                                isDark ? 'text-indigo-300' : 'text-indigo-700'
+                              }`}
+                            >
+                              1. Aşamada Düzenle
+                            </button>
+                          )}
+                        </div>
                         <select
                           value={isContractor ? '__CONTRACTOR__' : (linkedOwner?.id || '')}
                           onChange={(e) => handleAssignFlatTarget(flat.id, e.target.value)}
                           className={`w-full text-xs px-3 py-1.5 rounded-xl border font-bold cursor-pointer ${
                             isContractor
-                              ? 'bg-indigo-50 border-indigo-200 text-indigo-800'
+                              ? isDark
+                                ? 'bg-amber-950/40 border-amber-700/60 text-amber-200'
+                                : 'bg-indigo-50 border-indigo-200 text-indigo-800'
                               : linkedOwner
-                              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                              ? isDark
+                                ? 'bg-emerald-950/40 border-emerald-700/60 text-emerald-200'
+                                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
                               : isUnassigned
-                              ? 'bg-amber-50 border-amber-300 text-amber-900'
+                              ? isDark
+                                ? 'bg-amber-950/40 border-amber-700/60 text-amber-200'
+                                : 'bg-amber-50 border-amber-300 text-amber-900'
                               : inputBg
                           }`}
                         >
-                          <option value="">— Serbest İsim / Atanmamış —</option>
-                          <option value="__CONTRACTOR__">🏗️ Müteahhit Payı</option>
+                          <option value="">— Atanmamış —</option>
+                          <option value="__CONTRACTOR__">Müteahhit Payı</option>
                           {landowners.map((owner) => (
                             <option key={owner.id} value={owner.id}>
-                              👤 {owner.name} ({getOwnerSharePercent(owner).toFixed(1)}%)
+                              {formatLandownerDisplayName(owner)} (%{getOwnerSharePercent(owner).toFixed(1)})
                             </option>
                           ))}
                         </select>
-                        <input
-                          type="text"
-                          value={flat.name || ''}
-                          onChange={(e) => handleFlatChange(originalIndex, 'name', e.target.value)}
-                          className={`w-full text-xs px-3 py-1.5 rounded-xl border ${inputBg}`}
-                          disabled={isContractor}
-                          placeholder={isContractor ? 'MÜTEAHHİT KONTROLÜNDE' : 'Daire Sahibi Adı Soyadı'}
-                        />
                       </div>
 
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                            T.C. Kimlik No:
+                          <label className={`${cardLabelClass} mb-1`}>
+                            T.C. / Vergi No:
                           </label>
-                          <input
-                            type="text"
-                            maxLength={11}
-                            value={flat.tc || ''}
-                            onChange={(e) => handleFlatChange(originalIndex, 'tc', e.target.value)}
-                            className={`w-full text-xs px-3 py-1.5 rounded-xl border ${inputBg}`}
-                            disabled={isContractor}
-                            placeholder="-"
-                          />
+                          <div
+                            className={`w-full min-h-8 flex items-center text-xs px-3 py-1.5 rounded-xl border font-mono tabular-nums ${
+                              isDark
+                                ? 'bg-slate-900/60 border-slate-700/80 text-slate-300'
+                                : 'bg-slate-50 border-slate-200 text-slate-700'
+                            }`}
+                            title="1. Aşama Malik Kaydından alınmaktadır"
+                          >
+                            {isContractor || !linkedOwner
+                              ? '—'
+                              : linkedOwner.tcOrTaxNo?.trim() || 'Girilmedi'}
+                          </div>
                         </div>
                         <div>
-                          <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                          <label className={`${cardLabelClass} mb-1`}>
                             Brüt Alan (m²):
                           </label>
                           <input
@@ -5526,13 +5577,13 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                 Math.max(1, parseFloat(e.target.value) || 0)
                               )
                             }
-                            className={`w-full text-xs px-3 py-1.5 rounded-xl border ${inputBg}`}
+                            className={`w-full text-xs px-3 py-1.5 rounded-xl border font-mono ${inputBg}`}
                           />
                         </div>
                       </div>
 
                       <div>
-                        <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                        <label className={`${cardLabelClass} mb-1`}>
                           Bağımsız Bölüm Tipi:
                         </label>
                         <select
@@ -5546,7 +5597,9 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                           }
                           className={`w-full text-xs px-3 py-1.5 rounded-xl border font-bold ${
                             flat.flatType === 'shop' || flat.flatType === 'basement_shop'
-                              ? 'bg-amber-50 border-amber-300 text-amber-800'
+                              ? isDark
+                                ? 'bg-amber-950/40 border-amber-700/60 text-amber-200'
+                                : 'bg-amber-50 border-amber-300 text-amber-800'
                               : inputBg
                           }`}
                         >
@@ -5568,10 +5621,14 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                           {params.enableSerefiye ? (
                             <div>
                               <div className="flex items-center justify-between mb-1">
-                                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                                <label className={`text-[10px] font-bold uppercase tracking-wider ${mutedText}`}>
                                   Şerefiye:
                                 </label>
-                                <span className="text-[9px] font-mono font-bold text-amber-700">
+                                <span
+                                  className={`text-[9px] font-mono font-bold ${
+                                    isDark ? 'text-amber-300' : 'text-amber-700'
+                                  }`}
+                                >
                                   {Math.round(((flat.serefiyeMultiplier || 1.0) - 1.0) * 100) > 0
                                     ? `+${Math.round(((flat.serefiyeMultiplier || 1.0) - 1.0) * 100)}%`
                                     : `${Math.round(((flat.serefiyeMultiplier || 1.0) - 1.0) * 100)}%`}
@@ -5590,14 +5647,18 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                     Math.max(0.5, parseFloat(e.target.value) || 1.0)
                                   )
                                 }
-                                className="w-full text-xs px-2.5 py-1.5 rounded-xl border font-mono bg-amber-50/50 border-amber-300 font-bold"
+                                className={`w-full text-xs px-2.5 py-1.5 rounded-xl border font-mono font-bold ${
+                                  isDark
+                                    ? 'bg-amber-950/30 border-amber-700/60 text-amber-200'
+                                    : 'bg-amber-50/50 border-amber-300 text-amber-900'
+                                }`}
                               />
                             </div>
                           ) : <div />}
 
                           {params.enableLandShareBalancing ? (
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                              <label className={`${cardLabelClass} mb-1`}>
                                 Arsa Payı (KMK):
                               </label>
                               <div className="flex items-center gap-1">
@@ -5613,9 +5674,13 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                     )
                                   }
                                   placeholder="0"
-                                  className="w-full text-xs px-2.5 py-1.5 rounded-xl border font-mono text-center bg-emerald-50/50 border-emerald-300 font-bold"
+                                  className={`w-full text-xs px-2.5 py-1.5 rounded-xl border font-mono text-center font-bold ${
+                                    isDark
+                                      ? 'bg-emerald-950/30 border-emerald-700/60 text-emerald-200'
+                                      : 'bg-emerald-50/50 border-emerald-300 text-emerald-900'
+                                  }`}
                                 />
-                                <span className="text-[10px] text-slate-400 font-mono">
+                                <span className={`text-[10px] font-mono ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                                   /{flat.landShareDenominator || params.totalLandShareDenominator || 1000}
                                 </span>
                               </div>
@@ -5625,10 +5690,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                       )}
 
                       {/* Peşinat & Destekler (Ödeme Önceliği: 1. Peşinat -> 2. Hibe -> 3. Kredi) */}
-                      <div className="space-y-2 pt-1 border-t border-slate-100">
+                      <div className={`space-y-2 pt-2 border-t ${isDark ? 'border-slate-700/80' : 'border-slate-100'}`}>
                         <div>
                           <div className="flex items-center justify-between mb-1">
-                            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                            <label className={`text-[10px] font-bold uppercase tracking-wider ${mutedText}`}>
                               1. Öncelik: Peşinat (TL):
                             </label>
                           </div>
@@ -5644,7 +5709,9 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                 Math.max(0, parseFloat(e.target.value) || 0)
                               )
                             }
-                            className={`w-full text-xs px-3 py-1.5 rounded-xl border font-mono font-bold text-indigo-700 ${inputBg}`}
+                            className={`w-full text-xs px-3 py-1.5 rounded-xl border font-mono font-bold ${
+                              isDark ? 'text-indigo-300' : 'text-indigo-700'
+                            } ${inputBg}`}
                             disabled={isContractor}
                           />
                         </div>
@@ -5662,8 +5729,18 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
 
                             return (
                               <>
-                                <div className="p-2 rounded-xl bg-emerald-50/40 border border-emerald-200">
-                                  <label className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-900 cursor-pointer select-none">
+                                <div
+                                  className={`p-2 rounded-xl border ${
+                                    isDark
+                                      ? 'bg-emerald-950/30 border-emerald-800/60'
+                                      : 'bg-emerald-50/40 border-emerald-200'
+                                  }`}
+                                >
+                                  <label
+                                    className={`flex items-center gap-1.5 text-[10px] font-bold cursor-pointer select-none ${
+                                      isDark ? 'text-emerald-200' : 'text-emerald-900'
+                                    }`}
+                                  >
                                     <input
                                       type="checkbox"
                                       checked={
@@ -5677,13 +5754,21 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                     <span>2. Hibe ({(applicableGrant / 1000).toFixed(0)}k TL)</span>
                                   </label>
                                   {calc && (calc.usedGrant || 0) > 0 && (
-                                    <div className="text-[9px] font-mono font-bold text-emerald-700 mt-1">
+                                    <div
+                                      className={`text-[9px] font-mono font-bold mt-1 ${
+                                        isDark ? 'text-emerald-300' : 'text-emerald-700'
+                                      }`}
+                                    >
                                       Mahsup: -{(calc.usedGrant || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                                     </div>
                                   )}
                                   {calc?.grantBlockedByOwnerLimit && (
                                     <div className="mt-1 space-y-1">
-                                      <div className="text-[9px] font-semibold text-amber-800">
+                                      <div
+                                        className={`text-[9px] font-semibold ${
+                                          isDark ? 'text-amber-300' : 'text-amber-800'
+                                        }`}
+                                      >
                                         6306 Tek Hibe: No {calc.grantUsedOnFlatId}’de aktif
                                       </div>
                                       <button
@@ -5698,8 +5783,18 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                 </div>
 
                                 {/* Kredi */}
-                                <div className="p-2 rounded-xl bg-sky-50/40 border border-sky-200">
-                                  <label className="flex items-center gap-1.5 text-[10px] font-bold text-sky-900 cursor-pointer select-none">
+                                <div
+                                  className={`p-2 rounded-xl border ${
+                                    isDark
+                                      ? 'bg-sky-950/30 border-sky-800/60'
+                                      : 'bg-sky-50/40 border-sky-200'
+                                  }`}
+                                >
+                                  <label
+                                    className={`flex items-center gap-1.5 text-[10px] font-bold cursor-pointer select-none ${
+                                      isDark ? 'text-sky-200' : 'text-sky-900'
+                                    }`}
+                                  >
                                     <input
                                       type="checkbox"
                                       checked={!!flat.useCredit}
@@ -5710,7 +5805,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                     <span>3. Kredi ({(applicableCredit / 1000).toFixed(0)}k TL)</span>
                                   </label>
                                   {calc && (calc.usedCredit || 0) > 0 && (
-                                    <div className="text-[9px] font-mono font-bold text-sky-700 mt-1">
+                                    <div
+                                      className={`text-[9px] font-mono font-bold mt-1 ${
+                                        isDark ? 'text-sky-300' : 'text-sky-700'
+                                      }`}
+                                    >
                                       Mahsup: -{(calc.usedCredit || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                                     </div>
                                   )}
@@ -5723,13 +5822,19 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
 
                       {/* Canlı Maliyet & Kalan Borç Göstergesi */}
                       {calc && !isContractor && (
-                        <div className="pt-2 border-t border-slate-200/60 space-y-1 text-xs font-mono">
+                        <div
+                          className={`pt-2 border-t space-y-1 text-xs font-mono ${
+                            isDark ? 'border-slate-700/80' : 'border-slate-200/60'
+                          }`}
+                        >
                           {params.enableLandShareBalancing && (calc.landShareDifference || 0) !== 0 && (
                             <div className="flex items-center justify-between text-[10px]">
-                              <span className="text-slate-500">Arsa Payı Dengelemesi:</span>
+                              <span className={mutedText}>Arsa Payı Dengelemesi:</span>
                               <span
                                 className={`font-bold ${
-                                  (calc.landShareDifference || 0) > 0 ? 'text-amber-700' : 'text-emerald-700'
+                                  (calc.landShareDifference || 0) > 0
+                                    ? isDark ? 'text-amber-300' : 'text-amber-700'
+                                    : isDark ? 'text-emerald-300' : 'text-emerald-700'
                                 }`}
                               >
                                 {(calc.landShareDifference || 0) > 0 ? '+' : ''}
@@ -5739,10 +5844,12 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                             </div>
                           )}
                           <div className="flex items-center justify-between">
-                            <span className="text-[11px] text-slate-500">Kalan Net Borç:</span>
+                            <span className={`text-[11px] ${mutedText}`}>Kalan Net Borç:</span>
                             <span
                               className={`font-bold ${
-                                netDebt <= 0 ? 'text-emerald-700' : 'text-slate-900'
+                                netDebt <= 0
+                                  ? isDark ? 'text-emerald-300' : 'text-emerald-700'
+                                  : isDark ? 'text-slate-100' : 'text-slate-900'
                               }`}
                             >
                               {netDebt <= 0
@@ -5754,8 +5861,12 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                       )}
 
                       {params.projectModel === 'contractorShare' && (
-                        <div className="pt-1.5 border-t border-slate-200/50">
-                          <label className="flex items-center gap-2 text-[10px] font-bold text-amber-700 cursor-pointer select-none">
+                        <div className={`pt-1.5 border-t ${isDark ? 'border-slate-700/70' : 'border-slate-200/50'}`}>
+                          <label
+                            className={`flex items-center gap-2 text-[10px] font-bold cursor-pointer select-none ${
+                              isDark ? 'text-amber-300' : 'text-amber-700'
+                            }`}
+                          >
                             <input
                               type="checkbox"
                               checked={isContractor}
@@ -5779,617 +5890,834 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       </div>
 
       {/* UÇAN PANEL (MALİK DETAY VE ÖDEME TAKVİMİ SLIDE-OVER DRAWER) */}
-      {selectedFlatId !== null && selectedFlatResult && (
-        <div className="fixed inset-0 z-50 overflow-hidden animate-fade-in">
-          {/* Karartma ve Blur Katmanı */}
-          <div
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity"
-            onClick={() => setSelectedFlatId(null)}
-          />
+      {selectedFlatId !== null && selectedFlatResult && (() => {
+        const drawerCardClass = isDark
+          ? 'bg-slate-900 p-4 rounded-2xl border border-slate-800 shadow-2xs'
+          : 'bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs';
+        const drawerDividerClass = isDark ? 'border-slate-800' : 'border-slate-100';
+        const drawerSectionTitleClass = isDark ? 'text-slate-200' : 'text-slate-800';
+        const drawerLabelClass = `block text-[10px] font-bold uppercase tracking-wider mb-1 ${
+          isDark ? 'text-slate-400' : 'text-slate-500'
+        }`;
+        const drawerInputClass = isDark
+          ? 'w-full text-xs px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/80 focus:bg-slate-800 focus:border-indigo-400 font-bold text-slate-100 placeholder:text-slate-500'
+          : 'w-full text-xs px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-indigo-500 font-bold text-slate-800';
+        const drawerScheduleRowClass = isDark
+          ? 'flex justify-between p-2 rounded-lg bg-slate-800/70 border border-slate-700/70 text-slate-300'
+          : 'flex justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/60 text-slate-700';
 
-          <div className="fixed inset-y-0 right-0 max-w-xl w-full bg-white shadow-2xl flex flex-col z-50 transform transition-transform duration-300 ease-in-out border-l border-slate-200">
-            {/* Panel Üst Başlığı */}
-            <div className="p-5 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between shadow-md shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300 shrink-0">
-                  <Building className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-sm font-bold tracking-wide">
-                      Bağımsız Bölüm No: {selectedFlatResult.id}
-                    </h3>
-                    <span className="text-slate-500" aria-hidden="true">·</span>
-                    <span
-                      className={`text-[11px] font-semibold ${
-                        selectedFlatResult.isContractorShare ? 'text-amber-300' : 'text-indigo-300'
-                      }`}
-                    >
-                      {selectedFlatResult.isContractorShare ? 'Müteahhit Payı' : 'Kat Maliki'}
-                    </span>
-                    <span className="text-slate-500" aria-hidden="true">·</span>
-                    <span className="text-[11px] text-slate-300 font-mono tabular-nums">
-                      {selectedFlatResult.area} m² Brüt
-                    </span>
+        return (
+          <div className="fixed inset-0 z-50 overflow-hidden animate-fade-in">
+            {/* Karartma ve Blur Katmanı */}
+            <div
+              className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs transition-opacity"
+              onClick={() => setSelectedFlatId(null)}
+            />
+
+            <div
+              className={`fixed inset-y-0 right-0 max-w-xl w-full shadow-2xl flex flex-col z-50 transform transition-transform duration-300 ease-in-out border-l ${
+                isDark
+                  ? 'bg-slate-900 border-slate-800 text-slate-100'
+                  : 'bg-white border-slate-200 text-slate-900'
+              }`}
+            >
+              {/* Panel Üst Başlığı */}
+              <div className="p-5 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between shadow-md shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300 shrink-0">
+                    <Building className="w-5 h-5" />
                   </div>
-                  <p className="text-[11px] text-slate-300 mt-0.5 truncate max-w-sm">
-                    {selectedFlatResult.name || 'Hak Sahibi İsimsiz'}
-                  </p>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-sm font-bold tracking-wide">
+                        Bağımsız Bölüm No: {selectedFlatResult.id}
+                      </h3>
+                      <span className="text-slate-500" aria-hidden="true">·</span>
+                      <span
+                        className={`text-[11px] font-semibold ${
+                          selectedFlatResult.isContractorShare ? 'text-amber-300' : 'text-indigo-300'
+                        }`}
+                      >
+                        {selectedFlatResult.isContractorShare ? 'Müteahhit Payı' : 'Kat Maliki'}
+                      </span>
+                      <span className="text-slate-500" aria-hidden="true">·</span>
+                      <span className="text-[11px] text-slate-300 font-mono tabular-nums">
+                        {selectedFlatResult.area} m² Brüt
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-300 mt-0.5 truncate max-w-sm">
+                      {selectedFlatResult.name || 'Hak Sahibi İsimsiz'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenReport(selectedFlatResult.id)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl transition-all shadow-xs cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                    title="Resmi A4 Taahhütname Yazdır / PDF"
+                  >
+                    <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>A4 Rapor</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFlatId(null)}
+                    aria-label="Detay panelini kapat"
+                    className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                    title="Paneli Kapat"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleOpenReport(selectedFlatResult.id)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl transition-all shadow-xs cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-                  title="Resmi A4 Taahhütname Yazdır / PDF"
-                >
-                  <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>A4 Rapor</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedFlatId(null)}
-                  aria-label="Detay panelini kapat"
-                  className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-                  title="Paneli Kapat"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
+              {/* Panel Gövdesi (Scrollable) */}
+              <div
+                className={`flex-1 overflow-y-auto p-5 space-y-5 ${
+                  isDark ? 'bg-slate-950/70' : 'bg-slate-50/50'
+                }`}
+              >
+                {(() => {
+                  const flatIndex = params.flats.findIndex((f) => f.id === selectedFlatId);
+                  const currentFlat = params.flats[flatIndex] || selectedFlatResult;
+                  const isShop = currentFlat.flatType === 'shop' || currentFlat.flatType === 'basement_shop';
+                  const applicableGrant = isShop
+                    ? (params.shopGrantAmountPerFlat !== undefined ? params.shopGrantAmountPerFlat : 350000)
+                    : (params.grantAmountPerFlat !== undefined ? params.grantAmountPerFlat : 700000);
+                  const applicableCredit = isShop
+                    ? (params.shopCreditAmountPerFlat !== undefined ? params.shopCreditAmountPerFlat : 350000)
+                    : (params.creditAmountPerFlat !== undefined ? params.creditAmountPerFlat : 700000);
 
-            {/* Panel Gövdesi (Scrollable) */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-5 bg-slate-50/50">
-              {(() => {
-                const flatIndex = params.flats.findIndex((f) => f.id === selectedFlatId);
-                const currentFlat = params.flats[flatIndex] || selectedFlatResult;
-                const isShop = currentFlat.flatType === 'shop' || currentFlat.flatType === 'basement_shop';
-                const applicableGrant = isShop
-                  ? (params.shopGrantAmountPerFlat !== undefined ? params.shopGrantAmountPerFlat : 350000)
-                  : (params.grantAmountPerFlat !== undefined ? params.grantAmountPerFlat : 700000);
-                const applicableCredit = isShop
-                  ? (params.shopCreditAmountPerFlat !== undefined ? params.shopCreditAmountPerFlat : 350000)
-                  : (params.creditAmountPerFlat !== undefined ? params.creditAmountPerFlat : 700000);
-
-                return (
-                  <>
-                    {/* 1. Canlı Malik ve Bölüm Bilgileri */}
-                    <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
-                      <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                        <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                          <UserCheck className="w-3.5 h-3.5 text-indigo-600" />
-                          Malik & Bağımsız Bölüm Bilgileri
-                        </span>
-                        <span className="text-[10px] text-slate-400 font-mono">Daire #{currentFlat.id}</span>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                            Hak Sahibi Adı Soyadı:
-                          </label>
-                          <input
-                            type="text"
-                            value={currentFlat.name || ''}
-                            onChange={(e) => handleFlatChange(flatIndex, 'name', e.target.value)}
-                            className="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-indigo-500 font-bold text-slate-800"
-                            placeholder="Malik Adı Soyadı"
-                            disabled={selectedFlatResult.isContractorShare}
-                          />
+                  return (
+                    <>
+                      {/* 1. Canlı Malik ve Bölüm Bilgileri */}
+                      <div className={`${drawerCardClass} space-y-3`}>
+                        <div className={`flex items-center justify-between border-b ${drawerDividerClass} pb-2`}>
+                          <span className={`text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 ${drawerSectionTitleClass}`}>
+                            <UserCheck className={`w-3.5 h-3.5 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+                            Malik & Bağımsız Bölüm Bilgileri
+                          </span>
+                          <span className={`text-[10px] font-mono ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                            Bölüm #{currentFlat.id}
+                          </span>
                         </div>
 
-                        <div>
-                          <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                            T.C. Kimlik No:
-                          </label>
-                          <input
-                            type="text"
-                            maxLength={11}
-                            value={currentFlat.tc || ''}
-                            onChange={(e) => handleFlatChange(flatIndex, 'tc', e.target.value)}
-                            className="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-indigo-500 font-mono font-bold text-slate-800"
-                            placeholder="11 Haneli TC"
-                            disabled={selectedFlatResult.isContractorShare}
-                          />
-                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {(() => {
+                            const drawerIsContractor = Boolean(
+                              params.contractorFlatIds?.includes(currentFlat.id) || currentFlat.isContractorShare
+                            );
+                            const drawerLinkedOwner = !drawerIsContractor && currentFlat.ownerId
+                              ? landowners.find((o) => o.id === currentFlat.ownerId)
+                              : undefined;
+                            return (
+                              <>
+                                <div className="sm:col-span-2 space-y-2">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <label className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                                      Tahsis Tarafı &amp; Kayıtlı Hak Sahibi (1. Aşama):
+                                    </label>
+                                    {onNavigateToLandowners && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedFlatId(null);
+                                          onNavigateToLandowners();
+                                        }}
+                                        className={`text-[10px] font-bold underline cursor-pointer ${
+                                          isDark ? 'text-indigo-300 hover:text-indigo-200' : 'text-indigo-700 hover:text-indigo-900'
+                                        }`}
+                                      >
+                                        1. Aşamada Malikleri Düzenle →
+                                      </button>
+                                    )}
+                                  </div>
+                                  <select
+                                    value={drawerIsContractor ? '__CONTRACTOR__' : (drawerLinkedOwner?.id || '')}
+                                    onChange={(e) => handleAssignFlatTarget(currentFlat.id, e.target.value)}
+                                    className={drawerInputClass}
+                                  >
+                                    <option value="">— Atanmamış —</option>
+                                    <option value="__CONTRACTOR__">Müteahhit Payı</option>
+                                    {landowners.map((owner) => (
+                                      <option key={owner.id} value={owner.id}>
+                                        {formatLandownerDisplayName(owner)} (%{getOwnerSharePercent(owner).toFixed(1)})
+                                      </option>
+                                    ))}
+                                  </select>
 
-                        <div>
-                          <div className="flex items-center justify-between mb-1">
-                            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                              Brüt Alan (m²):
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const flatsPerFloor = Math.max(1, params.flatsPerFloor || 2);
-                                const footprintCalc = calculateFootprint(params.footprintInputMode, params);
-                                const baseArea = footprintCalc.area;
-                                const cantileverInfo = calculateCantileverDetails(params, baseArea, footprintCalc);
-                                const upperFloorArea = cantileverInfo.upperFloorArea;
-                                const roofType = params.roofType || 'gable';
-                                const roofAtticArea = roofType === 'mansard' ? Math.round(upperFloorArea * 0.70 * 100) / 100 : 0;
-                                let equalVal = parseFloat((upperFloorArea / flatsPerFloor).toFixed(2));
-                                if (currentFlat.flatType === 'shop' || currentFlat.flatType === 'basement_shop') {
-                                  const shopCount = Math.max(1, params.shopCount || 1);
-                                  equalVal = parseFloat((baseArea / shopCount).toFixed(2));
-                                } else if (currentFlat.flatType === 'mansard') {
-                                  const mansardFlats = params.flats.filter(f => f.flatType === 'mansard');
-                                  const mCount = mansardFlats.length > 0 ? mansardFlats.length : (params.mansardFlatCount || flatsPerFloor);
-                                  equalVal = mCount > 0 && roofAtticArea > 0 ? parseFloat((roofAtticArea / mCount).toFixed(2)) : parseFloat(((upperFloorArea * 0.70) / flatsPerFloor).toFixed(2));
-                                }
-                                handleFlatChange(flatIndex, 'area', equalVal);
-                              }}
-                              className="text-[10px] text-emerald-700 hover:text-emerald-900 font-bold flex items-center gap-1 cursor-pointer bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200"
-                              title="Kat alanını kattaki daire sayısına bölerek eşit payı atar"
-                            >
-                              <Equal className="w-2.5 h-2.5" />
-                              <span>Eşit Payı Al</span>
-                            </button>
-                          </div>
-                          <input
-                            type="number"
-                            step="0.5"
-                            min="1"
-                            value={currentFlat.area || ''}
-                            onChange={(e) =>
-                              handleFlatChange(
-                                flatIndex,
-                                'area',
-                                Math.max(1, parseFloat(e.target.value) || 0)
-                              )
-                            }
-                            className={`w-full text-xs px-3 py-2 rounded-xl border font-mono font-bold ${
-                              !currentFlat.area || currentFlat.area <= 0
-                                ? 'bg-rose-50 border-rose-300 text-rose-800'
-                                : 'bg-slate-50 focus:bg-white border-slate-200 text-slate-800'
-                            }`}
-                          />
-                        </div>
+                                  {drawerLinkedOwner && !drawerIsContractor && (
+                                    <div
+                                      className={`rounded-xl border px-3 py-2 text-[11px] flex flex-wrap items-center gap-x-3 gap-y-1 ${
+                                        isDark
+                                          ? 'bg-slate-800/60 border-slate-700 text-slate-300'
+                                          : 'bg-slate-50 border-slate-200 text-slate-600'
+                                      }`}
+                                    >
+                                      <span>
+                                        T.C./VKN:{' '}
+                                        <strong className={`font-mono tabular-nums ${strongText}`}>
+                                          {drawerLinkedOwner.tcOrTaxNo?.trim() || 'Girilmedi'}
+                                        </strong>
+                                      </span>
+                                      {drawerLinkedOwner.phone && (
+                                        <>
+                                          <span aria-hidden="true">·</span>
+                                          <span>
+                                            Tel: <strong className={`font-mono tabular-nums ${strongText}`}>{drawerLinkedOwner.phone}</strong>
+                                          </span>
+                                        </>
+                                      )}
+                                      <span aria-hidden="true">·</span>
+                                      <span>
+                                        Hisse:{' '}
+                                        <strong className={`font-mono tabular-nums ${strongText}`}>
+                                          %{getOwnerSharePercent(drawerLinkedOwner).toFixed(1)}
+                                        </strong>
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              </>
+                            );
+                          })()}
 
-                        <div>
-                          <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                            Bağımsız Bölüm Tipi:
-                          </label>
-                          <select
-                            value={resolveFlatTypeSelectValue(currentFlat)}
-                            onChange={(e) =>
-                              handleFlatTypeSelectChange(
-                                flatIndex,
-                                currentFlat,
-                                e.target.value as FlatTypeSelectValue
-                              )
-                            }
-                            className={`w-full text-xs px-3 py-2 rounded-xl border font-bold ${
-                              isShop ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-slate-50 border-slate-200 text-slate-800'
-                            }`}
-                          >
-                            {FLAT_TYPE_SELECT_OPTIONS.map((opt) => (
-                              <option key={opt.value} value={opt.value}>
-                                {opt.value === 'mansard'
-                                  ? currentFlat.floorNumber === params.floorCount
-                                    ? '🏚️ Mansart Katı (En Üst Kat)'
-                                    : '🏚️ Mansart Katı (En Üst Kata Taşınır)'
-                                  : opt.detailedLabel}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                            Bulunduğu Kat:
-                          </label>
-                          {currentFlat.flatType === 'mansard' ? (
-                            <div className="w-full text-xs px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50/80 text-indigo-900 font-bold flex items-center justify-between">
-                              <span>{params.floorCount}. Kat (En Üst Kat - Çatı)</span>
-                              <span className="text-[9px] bg-indigo-200/70 text-indigo-800 px-1.5 py-0.5 rounded font-semibold">
-                                Mansart Kuralı
-                              </span>
+                          <div>
+                            <div className="flex items-center justify-between mb-1">
+                              <label className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                                Brüt Alan (m²):
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const flatsPerFloor = Math.max(1, params.flatsPerFloor || 2);
+                                  const footprintCalc = calculateFootprint(params.footprintInputMode, params);
+                                  const baseArea = footprintCalc.area;
+                                  const cantileverInfo = calculateCantileverDetails(params, baseArea, footprintCalc);
+                                  const upperFloorArea = cantileverInfo.upperFloorArea;
+                                  const roofType = params.roofType || 'gable';
+                                  const roofAtticArea = roofType === 'mansard' ? Math.round(upperFloorArea * 0.70 * 100) / 100 : 0;
+                                  let equalVal = parseFloat((upperFloorArea / flatsPerFloor).toFixed(2));
+                                  if (currentFlat.flatType === 'shop' || currentFlat.flatType === 'basement_shop') {
+                                    const shopCount = Math.max(1, params.shopCount || 1);
+                                    equalVal = parseFloat((baseArea / shopCount).toFixed(2));
+                                  } else if (currentFlat.flatType === 'mansard') {
+                                    const mansardFlats = params.flats.filter(f => f.flatType === 'mansard');
+                                    const mCount = mansardFlats.length > 0 ? mansardFlats.length : (params.mansardFlatCount || flatsPerFloor);
+                                    equalVal = mCount > 0 && roofAtticArea > 0 ? parseFloat((roofAtticArea / mCount).toFixed(2)) : parseFloat(((upperFloorArea * 0.70) / flatsPerFloor).toFixed(2));
+                                  }
+                                  handleFlatChange(flatIndex, 'area', equalVal);
+                                }}
+                                className={`text-[10px] font-bold flex items-center gap-1 cursor-pointer px-1.5 py-0.5 rounded border ${
+                                  isDark
+                                    ? 'text-emerald-300 hover:text-emerald-200 bg-emerald-950/50 border-emerald-800/70'
+                                    : 'text-emerald-700 hover:text-emerald-900 bg-emerald-50 border-emerald-200'
+                                }`}
+                                title="Kat alanını kattaki bölüm sayısına bölerek eşit payı atar"
+                              >
+                                <Equal className="w-2.5 h-2.5" />
+                                <span>Eşit Payı Al</span>
+                              </button>
                             </div>
-                          ) : (
-                            <select
-                              value={
-                                currentFlat.floorNumber !== undefined
-                                  ? currentFlat.floorNumber
-                                  : params.hasGroundFloorShop
-                                  ? flatIndex < (params.shopCount || 1)
-                                    ? 0
-                                    : 1 + Math.floor((flatIndex - (params.shopCount || 1)) / (params.flatsPerFloor || 2))
-                                  : 1 + Math.floor(flatIndex / (params.flatsPerFloor || 2))
+                            <input
+                              type="number"
+                              step="0.5"
+                              min="1"
+                              value={currentFlat.area || ''}
+                              onChange={(e) =>
+                                handleFlatChange(
+                                  flatIndex,
+                                  'area',
+                                  Math.max(1, parseFloat(e.target.value) || 0)
+                                )
                               }
-                              onChange={(e) => handleFlatChange(flatIndex, 'floorNumber', parseInt(e.target.value, 10))}
-                              className="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-slate-800 font-bold"
+                              className={`w-full text-xs px-3 py-2 rounded-xl border font-mono font-bold ${
+                                !currentFlat.area || currentFlat.area <= 0
+                                  ? isDark
+                                    ? 'bg-rose-950/50 border-rose-700 text-rose-200'
+                                    : 'bg-rose-50 border-rose-300 text-rose-800'
+                                  : isDark
+                                  ? 'bg-slate-800/80 focus:bg-slate-800 border-slate-700 text-slate-100'
+                                  : 'bg-slate-50 focus:bg-white border-slate-200 text-slate-800'
+                              }`}
+                            />
+                          </div>
+
+                          <div>
+                            <label className={drawerLabelClass}>
+                              Bağımsız Bölüm Tipi:
+                            </label>
+                            <select
+                              value={resolveFlatTypeSelectValue(currentFlat)}
+                              onChange={(e) =>
+                                handleFlatTypeSelectChange(
+                                  flatIndex,
+                                  currentFlat,
+                                  e.target.value as FlatTypeSelectValue
+                                )
+                              }
+                              className={`w-full text-xs px-3 py-2 rounded-xl border font-bold ${
+                                isShop
+                                  ? isDark
+                                    ? 'bg-amber-950/40 border-amber-700/60 text-amber-200'
+                                    : 'bg-amber-50 border-amber-300 text-amber-900'
+                                  : isDark
+                                  ? 'bg-slate-800/80 border-slate-700 text-slate-100'
+                                  : 'bg-slate-50 border-slate-200 text-slate-800'
+                              }`}
                             >
-                              {Array.from(
-                                {
-                                  length: Math.max(
-                                    1,
-                                    params.basementCount || 1,
-                                    currentFlat.floorNumber !== undefined && currentFlat.floorNumber < 0
-                                      ? Math.abs(currentFlat.floorNumber)
-                                      : 0
-                                  ),
-                                },
-                                (_, i) => -(i + 1)
-                              )
-                                .reverse()
-                                .map((bf) => (
-                                  <option key={bf} value={bf}>
-                                    {Math.abs(bf)}. Bodrum Kat
-                                  </option>
-                                ))}
-                              <option value={0}>
-                                {params.hasGroundFloorShop || currentFlat.flatType === 'shop'
-                                  ? 'Zemin Kat (Dükkan/Ticari)'
-                                  : 'Zemin Kat'}
-                              </option>
-                              {Array.from({ length: Math.max(1, params.floorCount || 1) }, (_, i) => i + 1).map((f) => (
-                                <option key={f} value={f}>
-                                  {f}. Kat {f === params.floorCount ? '(En Üst Kat)' : ''}
+                              {FLAT_TYPE_SELECT_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.value === 'mansard'
+                                    ? currentFlat.floorNumber === params.floorCount
+                                      ? '🏚️ Mansart Katı (En Üst Kat)'
+                                      : '🏚️ Mansart Katı (En Üst Kata Taşınır)'
+                                    : opt.detailedLabel}
                                 </option>
                               ))}
                             </select>
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <label className={drawerLabelClass}>
+                              Bulunduğu Kat:
+                            </label>
+                            {currentFlat.flatType === 'mansard' ? (
+                              <div
+                                className={`w-full text-xs px-3 py-2 rounded-xl border font-bold flex items-center justify-between ${
+                                  isDark
+                                    ? 'border-indigo-800/70 bg-indigo-950/40 text-indigo-200'
+                                    : 'border-indigo-200 bg-indigo-50/80 text-indigo-900'
+                                }`}
+                              >
+                                <span>{params.floorCount}. Kat (En Üst Kat - Çatı)</span>
+                                <span
+                                  className={`text-[9px] px-1.5 py-0.5 rounded font-semibold ${
+                                    isDark
+                                      ? 'bg-indigo-900/80 text-indigo-200'
+                                      : 'bg-indigo-200/70 text-indigo-800'
+                                  }`}
+                                >
+                                  Mansart Kuralı
+                                </span>
+                              </div>
+                            ) : (
+                              <select
+                                value={
+                                  currentFlat.floorNumber !== undefined
+                                    ? currentFlat.floorNumber
+                                    : params.hasGroundFloorShop
+                                    ? flatIndex < (params.shopCount || 1)
+                                      ? 0
+                                      : 1 + Math.floor((flatIndex - (params.shopCount || 1)) / (params.flatsPerFloor || 2))
+                                    : 1 + Math.floor(flatIndex / (params.flatsPerFloor || 2))
+                                }
+                                onChange={(e) => handleFlatChange(flatIndex, 'floorNumber', parseInt(e.target.value, 10))}
+                                className={drawerInputClass}
+                              >
+                                {Array.from(
+                                  {
+                                    length: Math.max(
+                                      1,
+                                      params.basementCount || 1,
+                                      currentFlat.floorNumber !== undefined && currentFlat.floorNumber < 0
+                                        ? Math.abs(currentFlat.floorNumber)
+                                        : 0
+                                    ),
+                                  },
+                                  (_, i) => -(i + 1)
+                                )
+                                  .reverse()
+                                  .map((bf) => (
+                                    <option key={bf} value={bf}>
+                                      {Math.abs(bf)}. Bodrum Kat
+                                    </option>
+                                  ))}
+                                <option value={0}>
+                                  {params.hasGroundFloorShop || currentFlat.flatType === 'shop'
+                                    ? 'Zemin Kat (Dükkan/Ticari)'
+                                    : 'Zemin Kat'}
+                                </option>
+                                {Array.from({ length: Math.max(1, params.floorCount || 1) }, (_, i) => i + 1).map((f) => (
+                                  <option key={f} value={f}>
+                                    {f}. Kat {f === params.floorCount ? '(En Üst Kat)' : ''}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Şerefiye ve Arsa Payı (Açıksa) */}
+                        {(params.enableSerefiye || params.enableLandShareBalancing) && (
+                          <div className={`grid grid-cols-2 gap-3 pt-2 border-t ${drawerDividerClass}`}>
+                            {params.enableSerefiye && (
+                              <div>
+                                <div className="flex items-center justify-between mb-1">
+                                  <label className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                                    Şerefiye Çarpanı:
+                                  </label>
+                                  <span className={`text-[9px] font-mono font-bold ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                                    {Math.round(((currentFlat.serefiyeMultiplier || 1.0) - 1.0) * 100) > 0
+                                      ? `+${Math.round(((currentFlat.serefiyeMultiplier || 1.0) - 1.0) * 100)}%`
+                                      : `${Math.round(((currentFlat.serefiyeMultiplier || 1.0) - 1.0) * 100)}%`}
+                                  </span>
+                                </div>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0.5"
+                                  max="2.5"
+                                  value={currentFlat.serefiyeMultiplier !== undefined ? currentFlat.serefiyeMultiplier : 1.0}
+                                  onChange={(e) =>
+                                    handleFlatChange(
+                                      flatIndex,
+                                      'serefiyeMultiplier',
+                                      Math.max(0.5, parseFloat(e.target.value) || 1.0)
+                                    )
+                                  }
+                                  className={`w-full text-xs px-3 py-1.5 rounded-xl border font-mono font-bold ${
+                                    isDark
+                                      ? 'border-amber-700/60 bg-amber-950/30 text-amber-200'
+                                      : 'border-amber-300 bg-amber-50/50 text-amber-900'
+                                  }`}
+                                />
+                              </div>
+                            )}
+
+                            {params.enableLandShareBalancing && (
+                              <div>
+                                <label className={drawerLabelClass}>
+                                  Arsa Payı (Hisse / Payda):
+                                </label>
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    value={currentFlat.landShareNumerator !== undefined ? currentFlat.landShareNumerator : ''}
+                                    onChange={(e) =>
+                                      handleFlatChange(
+                                        flatIndex,
+                                        'landShareNumerator',
+                                        Math.max(0, parseInt(e.target.value) || 0)
+                                      )
+                                    }
+                                    placeholder="0"
+                                    className={`w-full text-xs px-2.5 py-1.5 rounded-xl border font-mono font-bold text-center ${
+                                      isDark
+                                        ? 'border-emerald-700/60 bg-emerald-950/30 text-emerald-200'
+                                        : 'border-emerald-300 bg-emerald-50/50 text-emerald-900'
+                                    }`}
+                                  />
+                                  <span className={`text-[10px] font-mono ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                                    /{currentFlat.landShareDenominator || params.totalLandShareDenominator || 1000}
+                                  </span>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 2. Fiziki Mimari Metraj Dağılımı */}
+                      <div className={`${drawerCardClass} space-y-2 text-xs`}>
+                        <div className={`flex items-center justify-between border-b ${drawerDividerClass} pb-2`}>
+                          <span className={`text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 ${drawerSectionTitleClass}`}>
+                            <Layers className={`w-3.5 h-3.5 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+                            Fiziki Metraj Dağılımı
+                          </span>
+                          <span className={`text-[10px] font-mono ${mutedText}`}>
+                            Net / Brüt Oranı: %{((selectedFlatResult.netArea / Math.max(1, selectedFlatResult.totalGrossArea)) * 100).toFixed(0)}
+                          </span>
+                        </div>
+
+                        <div className="space-y-1.5 text-[11px] pt-1">
+                          <div className="flex justify-between">
+                            <span className={mutedText}>İç Net Alan (Süpürülebilir):</span>
+                            <strong className={`font-mono ${isDark ? 'text-emerald-300' : 'text-emerald-800'}`}>
+                              {selectedFlatResult.netArea} m²
+                            </strong>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className={mutedText}>Ortak Alan & Duvar Payı:</span>
+                            <strong className={`font-mono ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                              +{selectedFlatResult.commonAreaShare} m²
+                            </strong>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className={mutedText}>Balkon / Teras Alanı:</span>
+                            <strong className={`font-mono ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                              {selectedFlatResult.balconyAreaShare > 0 ? `+${selectedFlatResult.balconyAreaShare} m²` : 'Yok'}
+                            </strong>
+                          </div>
+                          <div
+                            className={`flex justify-between pt-1.5 border-t border-dashed font-bold text-xs ${
+                              isDark ? 'border-slate-700 text-slate-100' : 'border-slate-200 text-slate-900'
+                            }`}
+                          >
+                            <span>Toplam Brüt Alan:</span>
+                            <strong className={`font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-900'}`}>
+                              {selectedFlatResult.totalGrossArea} m²
+                            </strong>
+                          </div>
+                          {selectedFlatResult.cantileverAreaShare > 0 && (
+                            <div className={`flex justify-between text-[10px] pt-0.5 ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                              <span>Çıkma Payı (Toplam Brüte Dahil):</span>
+                              <strong className="font-mono">{selectedFlatResult.cantileverAreaShare} m²</strong>
+                            </div>
                           )}
                         </div>
                       </div>
 
-                      {/* Şerefiye ve Arsa Payı (Açıksa) */}
-                      {(params.enableSerefiye || params.enableLandShareBalancing) && (
-                        <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
-                          {params.enableSerefiye && (
-                            <div>
-                              <div className="flex items-center justify-between mb-1">
-                                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                                  Şerefiye Çarpanı:
-                                </label>
-                                <span className="text-[9px] font-mono font-bold text-amber-700">
-                                  {Math.round(((currentFlat.serefiyeMultiplier || 1.0) - 1.0) * 100) > 0
-                                    ? `+${Math.round(((currentFlat.serefiyeMultiplier || 1.0) - 1.0) * 100)}%`
-                                    : `${Math.round(((currentFlat.serefiyeMultiplier || 1.0) - 1.0) * 100)}%`}
-                                </span>
-                              </div>
+                      {/* 3. Ödeme Önceliği & Destek Mahsubu (1. Peşinat -> 2. Hibe -> 3. Kredi) */}
+                      <div className={`${drawerCardClass} space-y-3`}>
+                        <div className={`flex items-center justify-between border-b ${drawerDividerClass} pb-2`}>
+                          <span className={`text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 ${drawerSectionTitleClass}`}>
+                            <CreditCard className={`w-3.5 h-3.5 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} aria-hidden="true" />
+                            3 Aşamalı Ödeme Önceliği & Mahsup
+                          </span>
+                          <span className={`text-[10px] font-semibold ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                            1. Peşinat → 2. Hibe → 3. Kredi
+                          </span>
+                        </div>
+
+                        <div className="space-y-2.5 text-xs">
+                          <div
+                            className={`flex justify-between items-center p-2.5 rounded-xl border ${
+                              isDark
+                                ? 'bg-slate-800/70 border-slate-700/80'
+                                : 'bg-slate-50 border-slate-200/80'
+                            }`}
+                          >
+                            <span className={`font-semibold ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                              Toplam İnşaat Katkı Payı:
+                            </span>
+                            <strong className={`font-mono text-sm ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
+                              {selectedFlatResult.grossPay.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                            </strong>
+                          </div>
+
+                          {/* 1. Öncelik: Peşinat */}
+                          <div
+                            className={`p-3 rounded-xl border space-y-1.5 ${
+                              isDark
+                                ? 'bg-indigo-950/30 border-indigo-800/60'
+                                : 'bg-indigo-50/40 border-indigo-200/80'
+                            }`}
+                          >
+                            <label
+                              className={`block text-[10px] font-bold uppercase tracking-wider ${
+                                isDark ? 'text-indigo-300' : 'text-indigo-900'
+                              }`}
+                            >
+                              1. Öncelik: Peşinat Tutarı (TL):
+                            </label>
+                            <div className="flex items-center gap-2">
                               <input
                                 type="number"
-                                step="0.01"
-                                min="0.5"
-                                max="2.5"
-                                value={currentFlat.serefiyeMultiplier !== undefined ? currentFlat.serefiyeMultiplier : 1.0}
+                                step="5000"
+                                min="0"
+                                value={currentFlat.downPayment || ''}
                                 onChange={(e) =>
                                   handleFlatChange(
                                     flatIndex,
-                                    'serefiyeMultiplier',
-                                    Math.max(0.5, parseFloat(e.target.value) || 1.0)
+                                    'downPayment',
+                                    Math.max(0, parseFloat(e.target.value) || 0)
                                   )
                                 }
-                                className="w-full text-xs px-3 py-1.5 rounded-xl border border-amber-300 bg-amber-50/50 font-mono font-bold"
+                                className={`w-full text-xs px-3 py-1.5 rounded-lg border font-mono font-bold ${
+                                  isDark
+                                    ? 'border-indigo-700/70 bg-slate-900 text-indigo-200'
+                                    : 'border-indigo-300 bg-white text-indigo-800'
+                                }`}
+                                disabled={selectedFlatResult.isContractorShare}
+                                placeholder="0 TL"
                               />
+                              <span
+                                className={`text-xs font-mono font-bold whitespace-nowrap ${
+                                  isDark ? 'text-indigo-300' : 'text-indigo-700'
+                                }`}
+                              >
+                                -{selectedFlatResult.downPayment.toLocaleString('tr-TR')} TL
+                              </span>
                             </div>
-                          )}
+                          </div>
 
-                          {params.enableLandShareBalancing && (
-                            <div>
-                              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                                Arsa Payı (Hisse / Payda):
-                              </label>
-                              <div className="flex items-center gap-1">
+                          {/* 2. Öncelik: Hibe & 3. Öncelik: Kredi */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            {/* 2. Hibe */}
+                            <div
+                              className={`p-3 rounded-xl border space-y-1.5 ${
+                                isDark
+                                  ? 'bg-emerald-950/30 border-emerald-800/60'
+                                  : 'bg-emerald-50/50 border-emerald-200'
+                              }`}
+                            >
+                              <label
+                                className={`flex items-center gap-2 text-[10px] font-bold cursor-pointer select-none ${
+                                  isDark ? 'text-emerald-200' : 'text-emerald-950'
+                                }`}
+                              >
                                 <input
-                                  type="number"
-                                  min="0"
-                                  value={currentFlat.landShareNumerator !== undefined ? currentFlat.landShareNumerator : ''}
-                                  onChange={(e) =>
-                                    handleFlatChange(
-                                      flatIndex,
-                                      'landShareNumerator',
-                                      Math.max(0, parseInt(e.target.value) || 0)
-                                    )
+                                  type="checkbox"
+                                  checked={
+                                    !selectedFlatResult.grantBlockedByOwnerLimit &&
+                                    (currentFlat.useGrant !== undefined ? currentFlat.useGrant : (currentFlat.useTransformationCredit ?? false))
                                   }
-                                  placeholder="0"
-                                  className="w-full text-xs px-2.5 py-1.5 rounded-xl border border-emerald-300 bg-emerald-50/50 font-mono font-bold text-center"
+                                  onChange={(e) => handleToggleFlatGrant(flatIndex, e.target.checked)}
+                                  className="rounded text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer"
+                                  disabled={selectedFlatResult.isContractorShare}
                                 />
-                                <span className="text-[10px] text-slate-400 font-mono">
-                                  /{currentFlat.landShareDenominator || params.totalLandShareDenominator || 1000}
+                                <span>2. Hibe ({(applicableGrant / 1000).toFixed(0)}k TL)</span>
+                              </label>
+                              {(selectedFlatResult.usedGrant || 0) > 0 ? (
+                                <div
+                                  className={`text-[10px] font-mono font-bold pt-1 border-t ${
+                                    isDark
+                                      ? 'text-emerald-300 border-emerald-800/60'
+                                      : 'text-emerald-800 border-emerald-200/60'
+                                  }`}
+                                >
+                                  Mahsup: -{(selectedFlatResult.usedGrant || 0).toLocaleString('tr-TR')} TL
+                                </div>
+                              ) : selectedFlatResult.grantBlockedByOwnerLimit ? (
+                                <div
+                                  className={`pt-1 border-t space-y-1 ${
+                                    isDark ? 'border-amber-800/60' : 'border-amber-200/80'
+                                  }`}
+                                >
+                                  <div
+                                    className={`text-[10px] font-semibold ${
+                                      isDark ? 'text-amber-300' : 'text-amber-900'
+                                    }`}
+                                  >
+                                    6306 Tek Hibe Kuralı: Bu malikin hibesi Bölüm No {selectedFlatResult.grantUsedOnFlatId}’de kullanılıyor.
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleTransferGrantToFlat(currentFlat.id)}
+                                    className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold cursor-pointer"
+                                  >
+                                    Hibeyi Bu Bölüme Taşı
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className={`text-[10px] font-mono pt-1 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
+                                  Uygulanmadı
+                                </div>
+                              )}
+                            </div>
+
+                            {/* 3. Kredi */}
+                            <div
+                              className={`p-3 rounded-xl border space-y-1.5 ${
+                                isDark
+                                  ? 'bg-sky-950/30 border-sky-800/60'
+                                  : 'bg-sky-50/50 border-sky-200'
+                              }`}
+                            >
+                              <label
+                                className={`flex items-center gap-2 text-[10px] font-bold cursor-pointer select-none ${
+                                  isDark ? 'text-sky-200' : 'text-sky-950'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={!!currentFlat.useCredit}
+                                  onChange={(e) => handleToggleFlatCredit(flatIndex, e.target.checked)}
+                                  className="rounded text-sky-600 focus:ring-sky-500 w-4 h-4 cursor-pointer"
+                                  disabled={selectedFlatResult.isContractorShare}
+                                />
+                                <span>3. Kredi ({(applicableCredit / 1000).toFixed(0)}k TL)</span>
+                              </label>
+                              {(selectedFlatResult.usedCredit || 0) > 0 ? (
+                                <div
+                                  className={`text-[10px] font-mono font-bold pt-1 border-t ${
+                                    isDark
+                                      ? 'text-sky-300 border-sky-800/60'
+                                      : 'text-sky-800 border-sky-200/60'
+                                  }`}
+                                >
+                                  Mahsup: -{(selectedFlatResult.usedCredit || 0).toLocaleString('tr-TR')} TL
+                                </div>
+                              ) : (
+                                <div className={`text-[10px] font-mono pt-1 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
+                                  Uygulanmadı
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Net Kalan Borç Kutusu */}
+                          <div
+                            className={`p-3 rounded-xl border flex items-center justify-between ${
+                              selectedFlatResult.netRemainingDebt <= 0
+                                ? isDark
+                                  ? 'bg-emerald-950/50 border-emerald-700/70 text-emerald-200'
+                                  : 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                                : isDark
+                                ? 'bg-slate-800 text-white border-slate-700'
+                                : 'bg-slate-900 text-white border-slate-800'
+                            }`}
+                          >
+                            <span className="text-xs font-bold uppercase tracking-wider">
+                              Kalan Net Borç (Taksit):
+                            </span>
+                            <span className="font-mono text-base font-bold">
+                              {selectedFlatResult.netRemainingDebt <= 0
+                                ? 'Tamamı Karşılandı'
+                                : `${selectedFlatResult.netRemainingDebt.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL`}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 4. Bireysel Taksit & Hakediş Takvimi */}
+                      {selectedFlatResult.netRemainingDebt > 0 && (
+                        <div className={`${drawerCardClass} space-y-3`}>
+                          <div className={`flex items-center justify-between border-b ${drawerDividerClass} pb-2`}>
+                            <span className={`text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 ${drawerSectionTitleClass}`}>
+                              <Calendar className={`w-3.5 h-3.5 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+                              {params.paymentPlanType === 'installments'
+                                ? `Aylık Eşit Taksit Takvimi (${params.installmentCount || 12} Ay)`
+                                : params.paymentPlanType === 'hybrid'
+                                ? 'Karma Ödeme Takvimi'
+                                : '5 Aşamalı İnşaat Hakediş Takvimi'}
+                            </span>
+                          </div>
+
+                          {params.paymentPlanType === 'installments' ? (
+                            <div className="space-y-1.5 font-mono text-[11px]">
+                              {Array.from({ length: Math.min(12, params.installmentCount || 12) }).map((_, idx) => (
+                                <div key={idx} className={drawerScheduleRowClass}>
+                                  <span>{idx + 1}. Ay Taksiti:</span>
+                                  <strong className={`font-bold ${isDark ? 'text-emerald-300' : 'text-emerald-800'}`}>
+                                    {selectedFlatResult.monthlyInstallment.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                                  </strong>
+                                </div>
+                              ))}
+                            </div>
+                          ) : params.paymentPlanType === 'hybrid' ? (
+                            <div className="space-y-1.5 font-mono text-[11px]">
+                              <div className={drawerScheduleRowClass}>
+                                <span>1. Ara Ödeme (%25 Kaba):</span>
+                                <strong className={isDark ? 'text-indigo-300' : 'text-indigo-900'}>
+                                  {Math.round(selectedFlatResult.netRemainingDebt * 0.25).toLocaleString('tr-TR')} TL
+                                </strong>
+                              </div>
+                              <div className={drawerScheduleRowClass}>
+                                <span>2. Ara Ödeme (%15 İskân):</span>
+                                <strong className={isDark ? 'text-purple-300' : 'text-purple-900'}>
+                                  {Math.round(selectedFlatResult.netRemainingDebt * 0.15).toLocaleString('tr-TR')} TL
+                                </strong>
+                              </div>
+                              <div
+                                className={`flex justify-between p-2 rounded-lg border font-bold ${
+                                  isDark
+                                    ? 'bg-emerald-950/40 border-emerald-800/70 text-emerald-200'
+                                    : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                                }`}
+                              >
+                                <span>Aylık Taksit ({params.installmentCount || 12} Ay):</span>
+                                <span>
+                                  {Math.round(
+                                    (selectedFlatResult.netRemainingDebt * 0.6) / Math.max(1, params.installmentCount || 12)
+                                  ).toLocaleString('tr-TR')}{' '}
+                                  TL / Ay
                                 </span>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="space-y-1.5 font-mono text-[11px]">
+                              <div className={drawerScheduleRowClass}>
+                                <span>Aşama 1 (Sözleşme - %{params.stage1Pay}):</span>
+                                <strong className={isDark ? 'text-slate-100' : 'text-slate-900'}>
+                                  {selectedFlatResult.stagePayments[0].toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                                </strong>
+                              </div>
+                              <div className={drawerScheduleRowClass}>
+                                <span>Aşama 2 (Temel - %{params.stage2Pay}):</span>
+                                <strong className={isDark ? 'text-slate-100' : 'text-slate-900'}>
+                                  {selectedFlatResult.stagePayments[1].toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                                </strong>
+                              </div>
+                              <div className={drawerScheduleRowClass}>
+                                <span>Aşama 3 (Kaba - %{params.stage3Pay}):</span>
+                                <strong className={isDark ? 'text-slate-100' : 'text-slate-900'}>
+                                  {selectedFlatResult.stagePayments[2].toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                                </strong>
+                              </div>
+                              <div className={drawerScheduleRowClass}>
+                                <span>Aşama 4 (İnce - %{params.stage4Pay}):</span>
+                                <strong className={isDark ? 'text-slate-100' : 'text-slate-900'}>
+                                  {selectedFlatResult.stagePayments[3].toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                                </strong>
+                              </div>
+                              <div className={drawerScheduleRowClass}>
+                                <span>Aşama 5 (Anahtar - %{params.stage5Pay}):</span>
+                                <strong className={isDark ? 'text-slate-100' : 'text-slate-900'}>
+                                  {selectedFlatResult.stagePayments[4].toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                                </strong>
                               </div>
                             </div>
                           )}
                         </div>
                       )}
-                    </div>
+                    </>
+                  );
+                })()}
+              </div>
 
-                    {/* 2. Fiziki Mimari Metraj Dağılımı */}
-                    <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-2 text-xs">
-                      <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                        <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                          <Layers className="w-3.5 h-3.5 text-indigo-600" />
-                          Fiziki Metraj Dağılımı
-                        </span>
-                        <span className="text-[10px] text-slate-500 font-mono">Net / Brüt Oranı: %{((selectedFlatResult.netArea / Math.max(1, selectedFlatResult.totalGrossArea)) * 100).toFixed(0)}</span>
-                      </div>
-
-                      <div className="space-y-1.5 text-[11px] pt-1">
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">İç Net Alan (Süpürülebilir):</span>
-                          <strong className="font-mono text-emerald-800">{selectedFlatResult.netArea} m²</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Ortak Alan & Duvar Payı:</span>
-                          <strong className="font-mono text-slate-800">+{selectedFlatResult.commonAreaShare} m²</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Balkon / Teras Alanı:</span>
-                          <strong className="font-mono text-slate-800">
-                            {selectedFlatResult.balconyAreaShare > 0 ? `+${selectedFlatResult.balconyAreaShare} m²` : 'Yok'}
-                          </strong>
-                        </div>
-                        <div className="flex justify-between pt-1.5 border-t border-dashed border-slate-200 font-bold text-slate-900 text-xs">
-                          <span>Toplam Brüt Alan:</span>
-                          <strong className="font-mono text-indigo-900">{selectedFlatResult.totalGrossArea} m²</strong>
-                        </div>
-                        {selectedFlatResult.cantileverAreaShare > 0 && (
-                          <div className="flex justify-between text-[10px] text-amber-700 pt-0.5">
-                            <span>Çıkma Payı (Toplam Brüte Dahil):</span>
-                            <strong className="font-mono">{selectedFlatResult.cantileverAreaShare} m²</strong>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* 3. Ödeme Önceliği & Destek Mahsubu (1. Peşinat -> 2. Hibe -> 3. Kredi) */}
-                    <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
-                      <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                        <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                          <CreditCard className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
-                          3 Aşamalı Ödeme Önceliği & Mahsup
-                        </span>
-                        <span className="text-[10px] text-indigo-700 font-semibold">
-                          1. Peşinat → 2. Hibe → 3. Kredi
-                        </span>
-                      </div>
-
-                      <div className="space-y-2.5 text-xs">
-                        <div className="flex justify-between items-center bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
-                          <span className="text-slate-600 font-semibold">Toplam İnşaat Katkı Payı:</span>
-                          <strong className="font-mono text-sm text-slate-900">
-                            {selectedFlatResult.grossPay.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                          </strong>
-                        </div>
-
-                        {/* 1. Öncelik: Peşinat */}
-                        <div className="p-3 bg-indigo-50/40 rounded-xl border border-indigo-200/80 space-y-1.5">
-                          <label className="block text-[10px] font-bold text-indigo-900 uppercase tracking-wider">
-                            1. Öncelik: Peşinat Tutarı (TL):
-                          </label>
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="number"
-                              step="5000"
-                              min="0"
-                              value={currentFlat.downPayment || ''}
-                              onChange={(e) =>
-                                handleFlatChange(
-                                  flatIndex,
-                                  'downPayment',
-                                  Math.max(0, parseFloat(e.target.value) || 0)
-                                )
-                              }
-                              className="w-full text-xs px-3 py-1.5 rounded-lg border border-indigo-300 bg-white font-mono font-bold text-indigo-800"
-                              disabled={selectedFlatResult.isContractorShare}
-                              placeholder="0 TL"
-                            />
-                            <span className="text-xs font-mono font-bold text-indigo-700 whitespace-nowrap">
-                              -{selectedFlatResult.downPayment.toLocaleString('tr-TR')} TL
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* 2. Öncelik: Hibe & 3. Öncelik: Kredi */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          {/* 2. Hibe */}
-                          <div className="p-3 bg-emerald-50/50 rounded-xl border border-emerald-200 space-y-1.5">
-                            <label className="flex items-center gap-2 text-[10px] font-bold text-emerald-950 cursor-pointer select-none">
-                              <input
-                                type="checkbox"
-                                checked={
-                                  !selectedFlatResult.grantBlockedByOwnerLimit &&
-                                  (currentFlat.useGrant !== undefined ? currentFlat.useGrant : (currentFlat.useTransformationCredit ?? false))
-                                }
-                                onChange={(e) => handleToggleFlatGrant(flatIndex, e.target.checked)}
-                                className="rounded text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer"
-                                disabled={selectedFlatResult.isContractorShare}
-                              />
-                              <span>2. Hibe ({(applicableGrant / 1000).toFixed(0)}k TL)</span>
-                            </label>
-                            {(selectedFlatResult.usedGrant || 0) > 0 ? (
-                              <div className="text-[10px] font-mono font-bold text-emerald-800 pt-1 border-t border-emerald-200/60">
-                                Mahsup: -{(selectedFlatResult.usedGrant || 0).toLocaleString('tr-TR')} TL
-                              </div>
-                            ) : selectedFlatResult.grantBlockedByOwnerLimit ? (
-                              <div className="pt-1 border-t border-amber-200/80 space-y-1">
-                                <div className="text-[10px] text-amber-900 font-semibold">
-                                  6306 Tek Hibe Kuralı: Bu malikin hibesi Bölüm No {selectedFlatResult.grantUsedOnFlatId}’de kullanılıyor.
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => handleTransferGrantToFlat(currentFlat.id)}
-                                  className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold cursor-pointer"
-                                >
-                                  Hibeyi Bu Bölüme Taşı
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="text-[10px] text-slate-400 font-mono pt-1">Uygulanmadı</div>
-                            )}
-                          </div>
-
-                          {/* 3. Kredi */}
-                          <div className="p-3 bg-sky-50/50 rounded-xl border border-sky-200 space-y-1.5">
-                            <label className="flex items-center gap-2 text-[10px] font-bold text-sky-950 cursor-pointer select-none">
-                              <input
-                                type="checkbox"
-                                checked={!!currentFlat.useCredit}
-                                onChange={(e) => handleToggleFlatCredit(flatIndex, e.target.checked)}
-                                className="rounded text-sky-600 focus:ring-sky-500 w-4 h-4 cursor-pointer"
-                                disabled={selectedFlatResult.isContractorShare}
-                              />
-                              <span>3. Kredi ({(applicableCredit / 1000).toFixed(0)}k TL)</span>
-                            </label>
-                            {(selectedFlatResult.usedCredit || 0) > 0 ? (
-                              <div className="text-[10px] font-mono font-bold text-sky-800 pt-1 border-t border-sky-200/60">
-                                Mahsup: -{(selectedFlatResult.usedCredit || 0).toLocaleString('tr-TR')} TL
-                              </div>
-                            ) : (
-                              <div className="text-[10px] text-slate-400 font-mono pt-1">Uygulanmadı</div>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Net Kalan Borç Kutusu */}
-                        <div
-                          className={`p-3 rounded-xl border flex items-center justify-between ${
-                            selectedFlatResult.netRemainingDebt <= 0
-                              ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
-                              : 'bg-slate-900 text-white border-slate-800'
-                          }`}
-                        >
-                          <span className="text-xs font-bold uppercase tracking-wider">
-                            Kalan Net Borç (Taksit):
-                          </span>
-                          <span className="font-mono text-base font-bold">
-                            {selectedFlatResult.netRemainingDebt <= 0
-                              ? 'Tamamı Karşılandı'
-                              : `${selectedFlatResult.netRemainingDebt.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL`}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* 4. Bireysel Taksit & Hakediş Takvimi */}
-                    {selectedFlatResult.netRemainingDebt > 0 && (
-                      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
-                        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                          <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                            <Calendar className="w-3.5 h-3.5 text-indigo-600" />
-                            {params.paymentPlanType === 'installments'
-                              ? `Aylık Eşit Taksit Takvimi (${params.installmentCount || 12} Ay)`
-                              : params.paymentPlanType === 'hybrid'
-                              ? 'Karma Ödeme Takvimi'
-                              : '5 Aşamalı İnşaat Hakediş Takvimi'}
-                          </span>
-                        </div>
-
-                        {params.paymentPlanType === 'installments' ? (
-                          <div className="space-y-1.5 font-mono text-[11px]">
-                            {Array.from({ length: Math.min(12, params.installmentCount || 12) }).map((_, idx) => (
-                              <div key={idx} className="flex justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/60 text-slate-700">
-                                <span>{idx + 1}. Ay Taksiti:</span>
-                                <strong className="text-emerald-800 font-bold">
-                                  {selectedFlatResult.monthlyInstallment.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                                </strong>
-                              </div>
-                            ))}
-                          </div>
-                        ) : params.paymentPlanType === 'hybrid' ? (
-                          <div className="space-y-1.5 font-mono text-[11px]">
-                            <div className="flex justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/60 text-slate-700">
-                              <span>1. Ara Ödeme (%25 Kaba):</span>
-                              <strong className="text-indigo-900">
-                                {Math.round(selectedFlatResult.netRemainingDebt * 0.25).toLocaleString('tr-TR')} TL
-                              </strong>
-                            </div>
-                            <div className="flex justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/60 text-slate-700">
-                              <span>2. Ara Ödeme (%15 İskân):</span>
-                              <strong className="text-purple-900">
-                                {Math.round(selectedFlatResult.netRemainingDebt * 0.15).toLocaleString('tr-TR')} TL
-                              </strong>
-                            </div>
-                            <div className="flex justify-between p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950 font-bold">
-                              <span>Aylık Taksit ({params.installmentCount || 12} Ay):</span>
-                              <span>
-                                {Math.round(
-                                  (selectedFlatResult.netRemainingDebt * 0.6) / Math.max(1, params.installmentCount || 12)
-                                ).toLocaleString('tr-TR')}{' '}
-                                TL / Ay
-                              </span>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="space-y-1.5 font-mono text-[11px]">
-                            <div className="flex justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/60 text-slate-700">
-                              <span>Aşama 1 (Sözleşme - %{params.stage1Pay}):</span>
-                              <strong className="text-slate-900">
-                                {selectedFlatResult.stagePayments[0].toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                              </strong>
-                            </div>
-                            <div className="flex justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/60 text-slate-700">
-                              <span>Aşama 2 (Temel - %{params.stage2Pay}):</span>
-                              <strong className="text-slate-900">
-                                {selectedFlatResult.stagePayments[1].toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                              </strong>
-                            </div>
-                            <div className="flex justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/60 text-slate-700">
-                              <span>Aşama 3 (Kaba - %{params.stage3Pay}):</span>
-                              <strong className="text-slate-900">
-                                {selectedFlatResult.stagePayments[2].toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                              </strong>
-                            </div>
-                            <div className="flex justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/60 text-slate-700">
-                              <span>Aşama 4 (İnce - %{params.stage4Pay}):</span>
-                              <strong className="text-slate-900">
-                                {selectedFlatResult.stagePayments[3].toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                              </strong>
-                            </div>
-                            <div className="flex justify-between p-2 rounded-lg bg-slate-50 border border-slate-200/60 text-slate-700">
-                              <span>Aşama 5 (Anahtar - %{params.stage5Pay}):</span>
-                              <strong className="text-slate-900">
-                                {selectedFlatResult.stagePayments[4].toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                              </strong>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </>
-                );
-              })()}
-            </div>
-
-            {/* Panel Alt Eylemler (Sticky Footer) */}
-            <div className="p-4 bg-white border-t border-slate-200 flex items-center justify-between gap-3 shrink-0 shadow-lg">
-              <button
-                type="button"
-                onClick={() => setSelectedFlatId(null)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer"
+              {/* Panel Alt Eylemler (Sticky Footer) */}
+              <div
+                className={`p-4 border-t flex items-center justify-between gap-3 shrink-0 shadow-lg ${
+                  isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+                }`}
               >
-                Kapat
-              </button>
-
-              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => handleOpenReport(selectedFlatResult.id)}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs rounded-xl border border-indigo-200 transition-all cursor-pointer"
+                  onClick={() => setSelectedFlatId(null)}
+                  className={`px-4 py-2 font-bold text-xs rounded-xl transition-all cursor-pointer ${
+                    isDark
+                      ? 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                  }`}
                 >
-                  <Printer className="w-4 h-4" />
-                  <span>Resmi Taahhütname</span>
+                  Kapat
                 </button>
 
-                {onCalculate && (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={onCalculate}
-                    className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all active:scale-95 cursor-pointer"
+                    onClick={() => handleOpenReport(selectedFlatResult.id)}
+                    className={`flex items-center gap-1.5 px-4 py-2 font-bold text-xs rounded-xl border transition-all cursor-pointer ${
+                      isDark
+                        ? 'bg-indigo-950/60 hover:bg-indigo-900/60 text-indigo-300 border-indigo-800/70'
+                        : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                    }`}
                   >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Değişiklikleri Kaydet</span>
+                    <Printer className="w-4 h-4" />
+                    <span>Resmi Taahhütname</span>
                   </button>
-                )}
+
+                  {onCalculate && (
+                    <button
+                      type="button"
+                      onClick={onCalculate}
+                      className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all active:scale-95 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Değişiklikleri Kaydet</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Resmi A4 Kat Maliki Rapor ve Taahhütname Modalı */}
       <OfficialOwnerReportModal
@@ -6431,22 +6759,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           });
         }}
         theme={theme}
-      />
-
-      <ConfirmModal
-        isOpen={pendingDeleteOwner !== null}
-        title="Malik Kaydını Sil"
-        message={
-          pendingDeleteOwner
-            ? `"${pendingDeleteOwner.name}" kaydını silmek istediğinize emin misiniz? Bu malike atanmış bağımsız bölümler "Atanmamış" durumuna döndürülecektir.`
-            : ''
-        }
-        confirmLabel="Kaydı Sil"
-        cancelLabel="Vazgeç"
-        isDestructive
-        theme={theme}
-        onConfirm={handleConfirmDeleteLandowner}
-        onCancel={() => setPendingDeleteOwner(null)}
       />
     </div>
   );

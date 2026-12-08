@@ -2073,6 +2073,10 @@ const handleQuickSave = () => {
                 setRequestedSetupStep(3);
                 setActiveTab('kurulum');
               }}
+              onNavigateToLandowners={() => {
+                setRequestedSetupStep(1);
+                setActiveTab('kurulum');
+              }}
               onNavigateToCost={() => setActiveTab('maliyet')}
               onNavigateToOffer={() => setActiveTab('teklif')}
               theme={theme}

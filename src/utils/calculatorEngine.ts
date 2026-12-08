@@ -16,14 +16,19 @@ export function resolveCanonicalFlatOwnerIdentity(
   landowners?: readonly LandownerItem[]
 ): { ownerKey: string; ownerId?: string; displayName: string; tcOrTaxNo?: string; sharePercent?: number; primaryGrantFlatId?: number } {
   const ownersList = Array.isArray(landowners) ? landowners : [];
+  const trimmedTc = (flat.tc || '').trim();
+  const isDefaultTc = !trimmedTc || trimmedTc === '-' || /^1000000000\d+$/.test(trimmedTc);
   if (flat.ownerId && flat.ownerId.trim()) {
     const matched = ownersList.find((o) => o.id === flat.ownerId);
     if (matched) {
+      const displayName = matched.companyName?.trim()
+        ? `${matched.name} (${matched.companyName.trim()})`
+        : matched.name || flat.name || 'Malik';
       return {
         ownerKey: `ownerId:${matched.id}`,
         ownerId: matched.id,
-        displayName: matched.name || flat.name || `Malik`,
-        tcOrTaxNo: matched.tcOrTaxNo || flat.tc,
+        displayName,
+        tcOrTaxNo: matched.tcOrTaxNo?.trim() || (!isDefaultTc ? trimmedTc : undefined),
         sharePercent: matched.sharePercent,
         primaryGrantFlatId: matched.primaryGrantFlatId,
       };
@@ -32,12 +37,9 @@ export function resolveCanonicalFlatOwnerIdentity(
       ownerKey: `ownerId:${flat.ownerId.trim()}`,
       ownerId: flat.ownerId.trim(),
       displayName: flat.name || `Kat Maliki ${flat.id}`,
-      tcOrTaxNo: flat.tc,
+      tcOrTaxNo: !isDefaultTc ? trimmedTc : undefined,
     };
   }
-
-  const trimmedTc = (flat.tc || '').trim();
-  const isDefaultTc = !trimmedTc || trimmedTc === '-' || /^1000000000\d+$/.test(trimmedTc);
   if (!isDefaultTc) {
     const matchedByTc = ownersList.find((o) => (o.tcOrTaxNo || '').trim() === trimmedTc);
     if (matchedByTc) {
@@ -414,17 +416,29 @@ export const DEFAULT_PARAMS: ProjectParams = {
   stage4Pay: 25,
   stage5Pay: 10,
 
+  landownerCount: 10,
+  landowners: Array.from({ length: 10 }, (_, i) => ({
+    id: `owner_auto_${i + 1}`,
+    name: `Malik ${i + 1}`,
+    tcOrTaxNo: '',
+    phone: '',
+    landShareNumerator: 100,
+    landShareDenominator: 1000,
+    sharePercent: 10,
+    existingUnitInfo: `${i + 1}. Hak Sahibi`,
+    specialAgreement: '',
+  })),
   flats: [
-    { id: 1, name: 'Malik 1', tc: '10000000001', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 2, name: 'Malik 2', tc: '10000000002', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 3, name: 'Malik 3', tc: '10000000003', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 4, name: 'Malik 4', tc: '10000000004', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 5, name: 'Malik 5', tc: '10000000005', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 6, name: 'Malik 6', tc: '10000000006', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 7, name: 'Malik 7', tc: '10000000007', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 8, name: 'Malik 8', tc: '10000000008', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 9, name: 'Malik 9', tc: '10000000009', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 10, name: 'Malik 10', tc: '10000000010', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 1, ownerId: 'owner_auto_1', name: 'Malik 1', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 2, ownerId: 'owner_auto_2', name: 'Malik 2', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 3, ownerId: 'owner_auto_3', name: 'Malik 3', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 4, ownerId: 'owner_auto_4', name: 'Malik 4', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 5, ownerId: 'owner_auto_5', name: 'Malik 5', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 6, ownerId: 'owner_auto_6', name: 'Malik 6', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 7, ownerId: 'owner_auto_7', name: 'Malik 7', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 8, ownerId: 'owner_auto_8', name: 'Malik 8', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 9, ownerId: 'owner_auto_9', name: 'Malik 9', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 10, ownerId: 'owner_auto_10', name: 'Malik 10', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
   ],
   companyCompletedProjects: getCompletedProjectsText(),
 };
@@ -433,6 +447,21 @@ export const DEFAULT_PARAMS: ProjectParams = {
  * Sıfırdan yeni bir proje oluşturulurken kullanılacak fabrika ayarları
  */
 export function getInitialProjectParams(customAddress = 'Yeni Kentsel Dönüşüm Projesi'): ProjectParams {
+  const initialCount = 10;
+  const equalShare = parseFloat((100 / initialCount).toFixed(2));
+  const equalNum = Math.round(1000 / initialCount);
+  const initialLandowners: LandownerItem[] = Array.from({ length: initialCount }, (_, i) => ({
+    id: `owner_auto_${i + 1}`,
+    name: `Malik ${i + 1}`,
+    tcOrTaxNo: '',
+    phone: '',
+    landShareNumerator: equalNum,
+    landShareDenominator: 1000,
+    sharePercent: equalShare,
+    existingUnitInfo: `${i + 1}. Hak Sahibi`,
+    specialAgreement: '',
+  }));
+
   return {
     ...DEFAULT_PARAMS,
     projectName: '',
@@ -445,13 +474,15 @@ export function getInitialProjectParams(customAddress = 'Yeni Kentsel Dönüşü
     leftFacadeLength: 10.0,
     floorCount: 5,
     flatsPerFloor: 2,
-    flatCount: 10,
+    flatCount: initialCount,
     hasGroundFloorShop: false,
     shopCount: 0,
     basementCount: 1,
     isOfferAccepted: false,
     proposalStatus: 'draft',
-    flats: generateInitialFlats(100, 5, 10, 'currentSupport'),
+    landownerCount: initialCount,
+    landowners: initialLandowners,
+    flats: generateInitialFlats(100, 5, initialCount, 'currentSupport'),
     existingBuildings: [],
   };
 }
@@ -461,8 +492,9 @@ export function generateInitialFlats(baseArea: number, floorCount: number, flatC
   const avg = flatCount > 0 ? parseFloat((total / flatCount).toFixed(1)) : 100;
   return Array.from({ length: flatCount }, (_, i) => ({
     id: i + 1,
+    ownerId: `owner_auto_${i + 1}`,
     name: `Malik ${i + 1}`,
-    tc: `1000000000${i + 1}`,
+    tc: '',
     area: avg,
     downPayment: 0,
     useTransformationCredit: transStatus !== 'none',
@@ -783,7 +815,7 @@ export function synchronizeFlats(
     return {
       id: i + 1,
       name: defaultName,
-      tc: `1000000000${i + 1}`,
+      tc: '',
       area: defaultArea,
       downPayment: 0,
       useTransformationCredit: transStatus !== 'none',

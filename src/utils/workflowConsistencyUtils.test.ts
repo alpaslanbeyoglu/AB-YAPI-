@@ -43,6 +43,14 @@ import {
   transferOwnerGrantToFlat,
   resolveFlatTypeSelectValue,
   buildFlatTypeTransitionUpdate,
+  formatLandownerDisplayName,
+  syncFlatsWithLandownerRegistry,
+  normalizeLandownerSharesTo100,
+  resolveLandownerSharePercent,
+  computeBalancedLandownerLandAreas,
+  syncFlatLandSharesFromLandowners,
+  resizeLandownerRegistryPreservingShares,
+  formatIndependentUnitTitle,
 } from './workflowConsistencyUtils';
 import { buildCustomerOfferPayload, findForbiddenCustomerKeys } from './customerOfferBoundary';
 import { generateContractHtml } from './reportExport';
@@ -1705,6 +1713,243 @@ describe('Bölüm Tipi (flatType) Açılır Menü Tutarlılığı ve Regresyon K
     // 100 m² için %35 çatı piyesi -> alt 65 m² (%8 balkon + %80 net), üst 35 m² (%15 teras + %70 net)
     expect(duplexResult.balconyAreaShare).toBeCloseTo(10.45, 2);
     expect(duplexResult.netArea).toBeCloseTo(76.5, 2);
+  });
+});
+
+describe('1. Aşama Merkezi Malik Kayıt Defteri (Single Source of Truth) Senkronizasyonu', () => {
+  it('formatLandownerDisplayName şirket ve yetkili adını tek biçimde oluşturur', () => {
+    expect(formatLandownerDisplayName({ name: 'Ahmet Yılmaz' })).toBe('Ahmet Yılmaz');
+    expect(formatLandownerDisplayName({ name: 'Ahmet Yılmaz', companyName: 'Yılmaz A.Ş.' })).toBe(
+      'Ahmet Yılmaz (Yılmaz A.Ş.)'
+    );
+    expect(formatLandownerDisplayName({ name: '', companyName: 'Yılmaz A.Ş.' })).toBe('Yılmaz A.Ş.');
+  });
+
+  it('syncFlatsWithLandownerRegistry 1. aşamadaki ad/şirket/TC değişimini bağlı bölümlere yansıtır ve silinen malikin bölümlerini sıfırlar', () => {
+    const project = createSampleProject({
+      floorCount: 2,
+      flatsPerFloor: 2,
+      projectModel: 'contractorShare',
+      contractorShareRate: 25,
+      contractorFlatIds: [4],
+      landownerCount: 2,
+      landowners: [
+        { id: 'lo_1', name: 'Ali Kaya', tcOrTaxNo: '11111111111', sharePercent: 60 },
+        { id: 'lo_2', name: 'Ayşe Demir', tcOrTaxNo: '22222222222', sharePercent: 40 },
+      ],
+    });
+
+    // Bölümleri maliklere bağla (satır 1'de eski/sahte TC kalıntısı olsun)
+    const linkedProject: ProjectParams = {
+      ...project,
+      flats: project.flats.map((f, idx) => {
+        if (idx === 0) return { ...f, ownerId: 'lo_1', name: 'Eski İsim', tc: '10000000001' };
+        if (idx === 1) return { ...f, ownerId: 'lo_2', name: 'Ayşe Demir', tc: '22222222222' };
+        if (idx === 2) return { ...f, ownerId: undefined, name: 'Atanmamış', tc: '10000000003' };
+        return { ...f, ownerId: undefined, name: 'Müteahhit', tc: '10000000004' };
+      }),
+    };
+
+    // 1. Aşamada Ali Kaya güncelleniyor ve Ayşe Demir siliniyor
+    const updatedLandowners = [
+      {
+        id: 'lo_1',
+        name: 'Ali Kaya',
+        companyName: 'Kaya İnşaat',
+        tcOrTaxNo: '33333333333',
+        sharePercent: 100,
+      },
+    ];
+
+    const synced = syncFlatsWithLandownerRegistry(linkedProject, updatedLandowners);
+
+    expect(synced.landownerCount).toBe(1);
+    expect(synced.landowners).toHaveLength(1);
+    expect(synced.flats[0].ownerId).toBe('lo_1');
+    expect(synced.flats[0].name).toBe('Ali Kaya (Kaya İnşaat)');
+    expect(synced.flats[0].tc).toBe('33333333333');
+    expect(synced.flats[1].ownerId).toBeUndefined();
+    expect(synced.flats[1].name).toBe('Atanmamış');
+    expect(synced.flats[1].tc).toBe('');
+    expect(synced.flats[2].tc).toBe('');
+    expect(synced.flats[3].name).toBe('Müteahhit');
+    expect(synced.flats[3].tc).toBe('');
+  });
+
+  it('syncLandownersAndDistributeFlats TC numarası boş olan malike eski/placeholder TC sızdırmaz', () => {
+    const project = createSampleProject({
+      floorCount: 2,
+      flatsPerFloor: 2,
+      projectModel: 'cash',
+      contractorShareRate: 0,
+      contractorFlatIds: [],
+      landownerCount: 2,
+      landowners: [
+        { id: 'lo_empty', name: 'TC Girilmemiş Malik', tcOrTaxNo: '', sharePercent: 50 },
+        { id: 'lo_valid', name: 'TC Girilmiş Malik', tcOrTaxNo: '55544433322', sharePercent: 50 },
+      ],
+    });
+
+    const dirtyFlats = project.flats.map((f, idx) => ({
+      ...f,
+      tc: `1000000000${idx + 1}`,
+    }));
+    const distributed = syncLandownersAndDistributeFlats({
+      ...project,
+      flats: dirtyFlats,
+    });
+
+    const emptyOwnerFlats = distributed.flats.filter((f) => f.ownerId === 'lo_empty');
+    const validOwnerFlats = distributed.flats.filter((f) => f.ownerId === 'lo_valid');
+
+    expect(emptyOwnerFlats.length).toBeGreaterThan(0);
+    expect(validOwnerFlats.length).toBeGreaterThan(0);
+    emptyOwnerFlats.forEach((f) => {
+      expect(f.tc).toBe('');
+      expect(f.name).toBe('TC Girilmemiş Malik');
+    });
+    validOwnerFlats.forEach((f) => {
+      expect(f.tc).toBe('55544433322');
+      expect(f.name).toBe('TC Girilmiş Malik');
+    });
+  });
+
+  it('normalizeLandownerSharesTo100 eşit ve orantılı modlarda toplamı tam %100 ve hedef paydaya tamamlar', () => {
+    const sample = [
+      { id: 'a', name: 'A', sharePercent: 20 },
+      { id: 'b', name: 'B', sharePercent: 30 },
+      { id: 'c', name: 'C', sharePercent: 10 },
+    ];
+
+    const equalized = normalizeLandownerSharesTo100(sample, 1000, 'equal');
+    const eqSum = equalized.reduce((acc, o) => acc + (o.sharePercent || 0), 0);
+    const eqNumSum = equalized.reduce((acc, o) => acc + (o.landShareNumerator || 0), 0);
+    expect(eqSum).toBeCloseTo(100, 2);
+    expect(eqNumSum).toBe(1000);
+
+    const proportional = normalizeLandownerSharesTo100(sample, 1000, 'proportional');
+    const propSum = proportional.reduce((acc, o) => acc + (o.sharePercent || 0), 0);
+    const propNumSum = proportional.reduce((acc, o) => acc + (o.landShareNumerator || 0), 0);
+    expect(propSum).toBeCloseTo(100, 2);
+    expect(propNumSum).toBe(1000);
+    expect(proportional[1].sharePercent).toBeCloseTo(50, 1);
+  });
+
+  it('DEFAULT_PARAMS başlangıç malikleri ile bölümleri ownerId üzerinden bağlar ve sahte 1000000000x TC içermez', () => {
+    expect((DEFAULT_PARAMS.landowners || []).length).toBeGreaterThan(0);
+    DEFAULT_PARAMS.flats.forEach((flat) => {
+      expect(flat.tc).toBe('');
+      expect(flat.ownerId).toBeTruthy();
+      expect(DEFAULT_PARAMS.landowners?.some((lo) => lo.id === flat.ownerId)).toBe(true);
+    });
+  });
+
+  it('resolveLandownerSharePercent ve computeBalancedLandownerLandAreas parsel alanını tam m² toplamıyla dengeler', () => {
+    const owners = [
+      { id: 'o1', name: 'M1', sharePercent: 33.33 },
+      { id: 'o2', name: 'M2', sharePercent: 33.33 },
+      { id: 'o3', name: 'M3', sharePercent: 0, landShareNumerator: 333.4, landShareDenominator: 1000 },
+    ];
+    expect(resolveLandownerSharePercent(owners[2], 1000)).toBeCloseTo(33.34, 2);
+
+    const areas = computeBalancedLandownerLandAreas(owners, 74, 1000);
+    const totalSqm = Array.from(areas.values()).reduce((s, v) => s + v, 0);
+    expect(totalSqm).toBeCloseTo(74, 2);
+    expect(areas.get('o1')).toBeCloseTo(24.66, 2);
+    expect(areas.get('o2')).toBeCloseTo(24.66, 2);
+    expect(areas.get('o3')).toBeCloseTo(24.68, 2);
+  });
+
+  it('syncFlatLandSharesFromLandowners 1. aşamadaki hisse değişimini 4. aşamadaki bağlı daire arsa paylarına yansıtır', () => {
+    const project = createSampleProject({
+      floorCount: 2,
+      flatsPerFloor: 2,
+      projectModel: 'cash',
+      contractorShareRate: 0,
+      contractorFlatIds: [],
+      totalLandShareDenominator: 1000,
+      landownerCount: 2,
+      landowners: [
+        { id: 'lo_1', name: 'Malik 1', sharePercent: 60 },
+        { id: 'lo_2', name: 'Malik 2', sharePercent: 40 },
+      ],
+    });
+    const assignedFlats = project.flats.map((f, idx) => ({
+      ...f,
+      area: 100,
+      ownerId: idx < 2 ? 'lo_1' : 'lo_2',
+      landShareNumerator: 250,
+    }));
+
+    const synced = syncFlatLandSharesFromLandowners(
+      { ...project, flats: assignedFlats },
+      project.landowners!
+    );
+    const owner1Sum = synced.flats
+      .filter((f) => f.ownerId === 'lo_1')
+      .reduce((s, f) => s + (f.landShareNumerator || 0), 0);
+    const owner2Sum = synced.flats
+      .filter((f) => f.ownerId === 'lo_2')
+      .reduce((s, f) => s + (f.landShareNumerator || 0), 0);
+    expect(owner1Sum).toBe(600);
+    expect(owner2Sum).toBe(400);
+  });
+
+  it('resizeLandownerRegistryPreservingShares malik sayısını değiştirirken mevcut maliklerin özel hisselerini ve tahsislerini ezmez', () => {
+    const project = createSampleProject({
+      floorCount: 2,
+      flatsPerFloor: 2,
+      projectModel: 'cash',
+      contractorShareRate: 0,
+      contractorFlatIds: [],
+      landownerCount: 2,
+      landowners: [
+        { id: 'lo_1', name: 'Ahmet', tcOrTaxNo: '11111111111', sharePercent: 60 },
+        { id: 'lo_2', name: 'Ayşe', tcOrTaxNo: '22222222222', sharePercent: 25 },
+      ],
+    });
+    const baseFlats = project.flats.map((f, idx) =>
+      idx === 0
+        ? { ...f, ownerId: 'lo_1', name: 'Ahmet', tc: '11111111111' }
+        : idx === 1
+        ? { ...f, ownerId: 'lo_2', name: 'Ayşe', tc: '22222222222' }
+        : { ...f, ownerId: undefined, name: 'Atanmamış', tc: '' }
+    );
+
+    const grew = resizeLandownerRegistryPreservingShares(
+      { ...project, flats: baseFlats },
+      3
+    );
+    expect(grew.landowners).toHaveLength(3);
+    expect(grew.landowners[0].name).toBe('Ahmet');
+    expect(grew.landowners[0].sharePercent).toBe(60);
+    expect(grew.landowners[1].name).toBe('Ayşe');
+    expect(grew.landowners[1].sharePercent).toBe(25);
+    // Yeni eklenen 3. malik kalan %15 hisseyi alır
+    expect(grew.landowners[2].sharePercent).toBe(15);
+    expect(grew.flats[0].ownerId).toBe('lo_1');
+    expect(grew.flats[1].ownerId).toBe('lo_2');
+
+    // Tüm malikler silindiğinde (0) sayaç 0 olur ve tüm daireler Atanmamış'a döner
+    const cleared = resizeLandownerRegistryPreservingShares(
+      { ...project, landowners: grew.landowners, flats: grew.flats },
+      0
+    );
+    expect(cleared.landownerCount).toBe(0);
+    expect(cleared.landowners).toHaveLength(0);
+    cleared.flats.forEach((f) => {
+      expect(f.ownerId).toBeUndefined();
+      expect(f.name).toBe('Atanmamış');
+    });
+  });
+
+  it('formatIndependentUnitTitle dükkan ve diğer bağımsız bölüm tiplerini Daire olarak etiketlemez', () => {
+    expect(formatIndependentUnitTitle({ id: 1, flatType: 'shop' })).toBe('Dükkan 1');
+    expect(formatIndependentUnitTitle({ id: 1, flatType: 'basement_shop' })).toBe('Bodrum İşyeri 1');
+    expect(formatIndependentUnitTitle({ id: 2, flatType: 'basement_flat' })).toBe('Bodrum Daire 2');
+    expect(formatIndependentUnitTitle({ id: 5, flatType: 'mansard' })).toBe('Mansart 5');
+    expect(formatIndependentUnitTitle({ id: 6, flatType: 'duplex' })).toBe('Dubleks 6');
+    expect(formatIndependentUnitTitle({ id: 3, flatType: 'standard' })).toBe('Daire 3');
   });
 });
 

@@ -1921,6 +1921,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
             onNavigateToCost={() => goToStage(7)}
             onNavigateToOffer={() => goToStage(8, undefined, { stage8SubView: 'offer' })}
             onNavigateToPricing={() => goToStage(1, 'stage2OfferUnitPriceInput')}
+            onNavigateToLandowners={() => goToStage(1, 'stage1LandownersSection')}
             theme={theme}
           />
 

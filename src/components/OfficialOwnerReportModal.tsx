@@ -13,6 +13,7 @@ import {
   Share2,
 } from 'lucide-react';
 import { ProjectParams, CalculationResult, FlatItem, FlatCalcResult } from '../types';
+import { formatIndependentUnitTitle } from '../utils/workflowConsistencyUtils';
 
 interface OfficialOwnerReportModalProps {
   isOpen: boolean;
@@ -54,7 +55,7 @@ export const OfficialOwnerReportModal: React.FC<OfficialOwnerReportModalProps> =
     const text = `KAT MALİKİ BİLGİLENDİRME VE ÖDEME TAAHHÜTNAMESİ
 --------------------------------------------------
 Proje: ${params.projectName || 'Kentsel Dönüşüm ve Konut Projesi'}
-Bağımsız Bölüm: Daire No ${selectedFlat.id} (${selectedFlat.area} m²)
+Bağımsız Bölüm: ${formatIndependentUnitTitle(selectedFlat)} (${selectedFlat.area} m²)
 Hak Sahibi: ${selectedFlat.name || 'Belirtilmedi'} (TC: ${selectedFlat.tc || '-'})
 Toplam İnşaat Maliyeti Katkı Payı: ${selectedCalc.grossPay.toLocaleString('tr-TR')} TL
 Tahsil Edilen Peşinat: ${selectedCalc.downPayment.toLocaleString('tr-TR')} TL
@@ -119,7 +120,7 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
               >
                 {params.flats.map((f) => (
                   <option key={f.id} value={f.id}>
-                    Daire {f.id} {f.name ? `- ${f.name}` : ''}
+                    {formatIndependentUnitTitle(f)} {f.name ? `- ${f.name}` : ''}
                   </option>
                 ))}
               </select>
