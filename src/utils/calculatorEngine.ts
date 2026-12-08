@@ -1252,11 +1252,13 @@ export function calculateProject(params: ProjectParams): CalculationResult {
   const localFlatArea = Math.max(0, totalArea - localShopArea);
 
   const localGroundShopCount = params.hasGroundFloorShop ? Math.max(1, params.shopCount || 1) : 0;
-  let explicitShopCount = 0;
-  if (params.flats && params.flats.length > 0) {
-    explicitShopCount = params.flats.filter((f) => f.flatType === 'shop' || f.flatType === 'basement_shop').length;
-  }
-  const totalShopUnits = Math.max(localActiveBasementShopCount + localGroundShopCount, explicitShopCount);
+  const explicitShopCount = synchronizedFlats.filter(
+    (f) => f.flatType === 'shop' || f.flatType === 'basement_shop'
+  ).length;
+  const totalShopUnits =
+    synchronizedFlats.length > 0
+      ? explicitShopCount
+      : localActiveBasementShopCount + localGroundShopCount;
   const residentialUnitsCount = Math.max(0, effectiveFlatCount - totalShopUnits);
 
   const underfloorHeatingUnitPrice =
@@ -1461,7 +1463,24 @@ export function calculateProject(params: ProjectParams): CalculationResult {
 
   const basementShopTotalArea = activeBasementShopCount > 0 ? activeBaseArea : 0;
   const groundShopTotalArea = params.hasGroundFloorShop ? activeBaseArea : 0;
-  const shopArea = groundShopTotalArea + basementShopTotalArea;
+  const structuralShopArea = groundShopTotalArea + basementShopTotalArea;
+  const structuralCommercialCount =
+    (params.hasGroundFloorShop ? Math.max(1, params.shopCount || 1) : 0) +
+    (hasBasementCommercial ? activeBasementShopCount : 0);
+  const explicitCommercialFlats = synchronizedFlats.filter(
+    (f) => f.flatType === 'shop' || f.flatType === 'basement_shop'
+  );
+  const explicitCommercialDiverged =
+    synchronizedFlats.length > 0 &&
+    explicitCommercialFlats.length !== structuralCommercialCount;
+  const shopArea = explicitCommercialDiverged
+    ? Math.min(
+        totalArea,
+        Math.round(
+          explicitCommercialFlats.reduce((sum, f) => sum + Math.max(0, f.area || 0), 0) * 100
+        ) / 100
+      )
+    : structuralShopArea;
   const flatArea = Math.max(0, totalArea - shopArea);
 
   const hasManualFlatPrice = !!(params.manualFlatUnitPrice && params.manualFlatUnitPrice > 0);
@@ -1750,15 +1769,22 @@ export function calculateProject(params: ProjectParams): CalculationResult {
     // Bodrum katlar ve bodrum tipi bağımsız bölümler (konut dahil) genelde çıkma balkon almaz
     const isBasement = (floorNumber !== undefined && floorNumber < 0) || flatType === 'basement_flat' || flatType === 'basement_shop';
 
+    const effectiveDuplexAddArea =
+      flatType === 'duplex'
+        ? duplexAddArea > 0
+          ? Math.min(duplexAddArea, Math.round(totalGrossArea * 0.65 * 100) / 100)
+          : Math.round(totalGrossArea * 0.35 * 100) / 100
+        : 0;
+
     if (isCommercial || isCommonArea || isBasement) {
       balconyAreaShare = 0;
     } else if (flatType === 'mansard') {
       // Mansart katlarda (çatı katı) balkon payı
       balconyAreaShare = Math.round(totalGrossArea * 0.12 * 100) / 100;
     } else if (flatType === 'duplex') {
-      const lowerBase = Math.max(0, totalGrossArea - duplexAddArea);
+      const lowerBase = Math.max(0, totalGrossArea - effectiveDuplexAddArea);
       const lowerBalcony = Math.round(lowerBase * 0.08 * 100) / 100;
-      const roofTerrace = Math.round(duplexAddArea * 0.15 * 100) / 100;
+      const roofTerrace = Math.round(effectiveDuplexAddArea * 0.15 * 100) / 100;
       balconyAreaShare = Math.round((lowerBalcony + roofTerrace) * 100) / 100;
     } else {
       // Standart Konut / Daire (Zemin veya Üst Katlar)
@@ -1776,9 +1802,9 @@ export function calculateProject(params: ProjectParams): CalculationResult {
     } else if (flatType === 'mansard') {
       netArea = Math.round(totalGrossArea * 0.72 * 100) / 100;
     } else if (flatType === 'duplex') {
-      const lowerBase = Math.max(0, totalGrossArea - duplexAddArea);
+      const lowerBase = Math.max(0, totalGrossArea - effectiveDuplexAddArea);
       const lowerNet = lowerBase * 0.80;
-      const upperNet = duplexAddArea * 0.70;
+      const upperNet = effectiveDuplexAddArea * 0.70;
       netArea = Math.round((lowerNet + upperNet) * 100) / 100;
     } else {
       netArea = Math.round(totalGrossArea * 0.81 * 100) / 100;

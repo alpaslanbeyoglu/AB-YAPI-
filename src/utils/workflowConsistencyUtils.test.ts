@@ -41,6 +41,8 @@ import {
   updateUnifiedOwnerFieldOnFlat,
   syncProjectParamsToBuildingModel,
   transferOwnerGrantToFlat,
+  resolveFlatTypeSelectValue,
+  buildFlatTypeTransitionUpdate,
 } from './workflowConsistencyUtils';
 import { buildCustomerOfferPayload, findForbiddenCustomerKeys } from './customerOfferBoundary';
 import { generateContractHtml } from './reportExport';
@@ -1527,5 +1529,184 @@ describe('Çok Katlı Bağımsız Bölümler (Zemin + Bodrum Eklentili Dükkan &
     expect(syncCheck.landownerCount).toBe(2);
   });
 });
+
+describe('Bölüm Tipi (flatType) Açılır Menü Tutarlılığı ve Regresyon Koruması', () => {
+  it('applyCalculatorParamsUpdate ile bölüm tipi değiştirildiğinde geri dönmez ve diğer satırların malik/alan/peşinat verileri kaymaz', () => {
+    let state = createSampleProject({
+      floorCount: 3,
+      flatsPerFloor: 2,
+      baseBuildArea: 120,
+      hasGroundFloorShop: false,
+      projectModel: 'cash',
+      contractorShareRate: 0,
+      contractorFlatIds: [],
+      landownerCount: 0,
+      landowners: [],
+    });
+
+    // Her bağımsız bölüme benzersiz malik, TC, alan, arsa payı ve peşinat ata
+    const seededFlats = state.flats.map((f, idx) => ({
+      ...f,
+      name: `Malik Özel ${idx + 1}`,
+      tc: `1000000000${idx + 1}`,
+      area: 50 + idx * 5,
+      landShareNumerator: 150 + idx * 10,
+      downPayment: (idx + 1) * 100000,
+    }));
+    state = applyCalculatorParamsUpdate(state, { ...state, flats: seededFlats });
+
+    // 2. satırı (No 2) Zemin Dükkan'a çevir (OwnersTab'ın yaptığı gibi tüm params objesini yayarak)
+    const shopPatch = buildFlatTypeTransitionUpdate(state.flats[1], 'shop', state);
+    const updatedToShop = state.flats.map((f, idx) =>
+      idx === 1 ? { ...f, ...shopPatch } : f
+    );
+    state = applyCalculatorParamsUpdate(state, { ...state, flats: updatedToShop });
+
+    // No 2 kesinlikle 'shop' ve Zemin Kat olarak kalmalı (geri dönmemeli!)
+    expect(state.flats[1].flatType).toBe('shop');
+    expect(state.flats[1].floorNumber).toBe(0);
+    expect(state.flats[1].name).toBe('Malik Özel 2');
+
+    // Diğer TÜM satırların malik adı, TC, alan, arsa payı ve peşinatı milimetrik korunmalı (kayma yok!)
+    [0, 2, 3, 4, 5].forEach((idx) => {
+      expect(state.flats[idx].name).toBe(`Malik Özel ${idx + 1}`);
+      expect(state.flats[idx].tc).toBe(`1000000000${idx + 1}`);
+      expect(state.flats[idx].area).toBe(50 + idx * 5);
+      expect(state.flats[idx].landShareNumerator).toBe(150 + idx * 10);
+      expect(state.flats[idx].downPayment).toBe((idx + 1) * 100000);
+      expect(state.flats[idx].flatType).toBe('standard');
+    });
+
+    // Sonrasında alakasız bir alan (kâr oranı veya proje adı) güncellense bile özel flatType korunmalı
+    state = applyCalculatorParamsUpdate(state, { profitRate: 28, projectName: 'Güncel Proje' });
+    expect(state.flats[1].flatType).toBe('shop');
+    expect(state.flats[1].floorNumber).toBe(0);
+    expect(state.flats[5].name).toBe('Malik Özel 6');
+  });
+
+  it('buildFlatTypeTransitionUpdate tüm bölüm tipi geçişlerinde kat, açıklama ve bağımlı eklenti alanlarını eksiksiz temizler/günceller', () => {
+    const project = createSampleProject({
+      floorCount: 4,
+      flatsPerFloor: 2,
+      hasGroundFloorShop: true,
+      shopCount: 1,
+      shopLocation: 'both',
+      shopBasementAnnexArea: 30,
+    });
+
+    // 1. Zemin + Bodrum Eklentili Dükkan seçeneği doğru tanınmalı
+    const annexFlat = project.flats.find((f) => f.flatType === 'shop' && f.hasBasementAnnex)!;
+    expect(resolveFlatTypeSelectValue(annexFlat)).toBe('shop_with_basement_annex');
+
+    // 2. Eklentili Dükkandan Konut'a geçince eklenti alanları temizlenmeli
+    const toStd = {
+      ...annexFlat,
+      ...buildFlatTypeTransitionUpdate(annexFlat, 'standard', project),
+    };
+    expect(toStd.flatType).toBe('standard');
+    expect(toStd.hasBasementAnnex).toBe(false);
+    expect(toStd.groundFloorArea).toBeUndefined();
+    expect(toStd.basementAnnexArea).toBeUndefined();
+    expect(toStd.multiFloorLabel).toBeUndefined();
+    expect(resolveFlatTypeSelectValue(toStd)).toBe('standard');
+
+    // 3. Konuttan Bodrum İşyeri'ne geçince -1. kata taşınmalı; sonra tekrar Konut'a dönünce bodrumdan çıkmalı
+    const toBasementShop = {
+      ...toStd,
+      ...buildFlatTypeTransitionUpdate(toStd, 'basement_shop', project),
+    };
+    expect(toBasementShop.flatType).toBe('basement_shop');
+    expect(toBasementShop.floorNumber).toBe(-1);
+    expect(toBasementShop.description).toContain('Bodrum');
+
+    const backToStd = {
+      ...toBasementShop,
+      ...buildFlatTypeTransitionUpdate(toBasementShop, 'standard', project),
+    };
+    expect(backToStd.flatType).toBe('standard');
+    expect(backToStd.floorNumber).toBeGreaterThanOrEqual(0);
+    expect(backToStd.description).not.toContain('Bodrum');
+
+    // 4. Bodrum Daire geçişi
+    const toBasementFlat = {
+      ...backToStd,
+      ...buildFlatTypeTransitionUpdate(backToStd, 'basement_flat', project),
+    };
+    expect(toBasementFlat.flatType).toBe('basement_flat');
+    expect(toBasementFlat.floorNumber).toBe(-1);
+
+    // 5. Mansart -> Dubleks -> Zemin+Bodrum Eklentili Dükkan geçişleri
+    const toMansard = {
+      ...toBasementFlat,
+      ...buildFlatTypeTransitionUpdate(toBasementFlat, 'mansard', project),
+    };
+    expect(toMansard.flatType).toBe('mansard');
+    expect(toMansard.floorNumber).toBe(project.floorCount);
+
+    const toDuplex = {
+      ...toMansard,
+      ...buildFlatTypeTransitionUpdate(toMansard, 'duplex', project),
+    };
+    expect(toDuplex.flatType).toBe('duplex');
+    expect(toDuplex.floorNumber).toBe(project.floorCount - 1);
+
+    const toAnnexAgain = {
+      ...toDuplex,
+      ...buildFlatTypeTransitionUpdate(toDuplex, 'shop_with_basement_annex', project),
+    };
+    expect(toAnnexAgain.flatType).toBe('shop');
+    expect(toAnnexAgain.floorNumber).toBe(0);
+    expect(toAnnexAgain.hasBasementAnnex).toBe(true);
+    expect((toAnnexAgain.groundFloorArea || 0) + (toAnnexAgain.basementAnnexArea || 0)).toBeCloseTo(
+      toAnnexAgain.area,
+      1
+    );
+    expect(resolveFlatTypeSelectValue(toAnnexAgain)).toBe('shop_with_basement_annex');
+  });
+
+  it('calculateProject bireysel flatType (shop ve duplex) değişikliklerini manuel fiyat ve alan kırılımına tutarlı yansıtır', () => {
+    let state = createSampleProject({
+      floorCount: 3,
+      flatsPerFloor: 2,
+      baseBuildArea: 120,
+      hasGroundFloorShop: false,
+      roofType: 'gable',
+      manualFlatUnitPrice: 30000,
+      manualShopUnitPrice: 60000,
+      projectModel: 'cash',
+      contractorShareRate: 0,
+      contractorFlatIds: [],
+      landownerCount: 0,
+      landowners: [],
+    });
+
+    const baselineCalc = calculateProject(state);
+
+    // 1. satırı Zemin Dükkan, son satırı Çatı Dubleksi yap
+    const editedFlats = state.flats.map((f, idx) => {
+      if (idx === 0) {
+        return { ...f, area: 60, ...buildFlatTypeTransitionUpdate(f, 'shop', state) };
+      }
+      if (idx === state.flats.length - 1) {
+        return { ...f, area: 100, ...buildFlatTypeTransitionUpdate(f, 'duplex', state) };
+      }
+      return f;
+    });
+    state = applyCalculatorParamsUpdate(state, { ...state, flats: editedFlats });
+
+    const nextCalc = calculateProject(state);
+    // Manuel birim fiyat farkı (60.000 - 30.000) * 60 m² = +1.800.000 TL grandTotal'a yansımalı
+    expect(nextCalc.grandTotal - baselineCalc.grandTotal).toBeCloseTo(1800000, 0);
+    expect(nextCalc.flatResults[0].effectiveUnitPrice).toBe(60000);
+    expect(nextCalc.unitBreakdown?.commercialCount).toBe(1);
+
+    // Bireysel Dubleks bölüm (roofType='gable' olsa dahi) dubleks net/teras oranıyla hesaplanmalı
+    const duplexResult = nextCalc.flatResults[nextCalc.flatResults.length - 1];
+    // 100 m² için %35 çatı piyesi -> alt 65 m² (%8 balkon + %80 net), üst 35 m² (%15 teras + %70 net)
+    expect(duplexResult.balconyAreaShare).toBeCloseTo(10.45, 2);
+    expect(duplexResult.netArea).toBeCloseTo(76.5, 2);
+  });
+});
+
 
 

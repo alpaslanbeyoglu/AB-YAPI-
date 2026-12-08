@@ -140,13 +140,13 @@ export function evaluateWorkbenchProject(
     });
   }
 
-  // 3. Aşama: Arsa ve İmar Analizi (Zorunlu)
+  // 1. Aşama: Parsel Alanı & Taban Oturumu (Zorunlu)
   if (!hasLandArea) {
     issues.push({
       id: 'missing-land',
       severity: 'critical',
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 1,
+      stageLabel: '1. Aşama',
       focusFieldId: 'projectLandAreaInput',
       message: 'Arsa alanı girilmedi (TAKS/KAKS hesaplanamıyor)',
     });
@@ -155,8 +155,8 @@ export function evaluateWorkbenchProject(
     issues.push({
       id: 'missing-base',
       severity: 'critical',
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 1,
+      stageLabel: '1. Aşama',
       focusFieldId: 'projectBaseAreaInput',
       message: 'Taban oturum alanı girilmedi',
     });
@@ -164,8 +164,8 @@ export function evaluateWorkbenchProject(
     issues.push({
       id: 'base-exceeds-land',
       severity: 'critical',
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 1,
+      stageLabel: '1. Aşama',
       focusFieldId: 'projectBaseAreaInput',
       message: `Taban oturumu (${Math.round(baseArea)} m²) arsa alanından (${Math.round(landArea)} m²) büyük`,
     });
@@ -173,8 +173,8 @@ export function evaluateWorkbenchProject(
     issues.push({
       id: 'high-taks',
       severity: 'warning',
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 1,
+      stageLabel: '1. Aşama',
       focusFieldId: 'projectBaseAreaInput',
       message: `TAKS oranı (%${taksPercent.toFixed(1)}) yüksek — imar sınırını doğrulayın`,
     });
@@ -269,20 +269,20 @@ export function evaluateWorkbenchProject(
       issues.push({
         id: 'high-kaks',
         severity: 'warning',
-        stage: 3,
-        stageLabel: '3. Aşama',
+        stage: 1,
+        stageLabel: '1. Aşama',
         focusFieldId: 'projectBaseAreaInput',
         message: `Emsal (KAKS ${kaksRatio.toFixed(2)}) yüksek — kat/taban hesabını kontrol edin`,
       });
     }
 
-    // 3. Aşama: Manuel teklif m² fiyatı kontrolü
+    // 1. Aşama: Manuel teklif m² fiyatı kontrolü
     if (params.manualFlatUnitPrice !== undefined && params.manualFlatUnitPrice > 0 && params.manualFlatUnitPrice < 8000) {
       issues.push({
         id: 'low-manual-unit-price',
         severity: 'warning',
-        stage: 3,
-        stageLabel: '3. Aşama',
+        stage: 1,
+        stageLabel: '1. Aşama',
         focusFieldId: 'stage2OfferUnitPriceInput',
         message: `Manuel m² birim fiyatı (${params.manualFlatUnitPrice.toLocaleString('tr-TR')} ₺) olağandışı düşük`,
       });
@@ -303,8 +303,8 @@ export function evaluateWorkbenchProject(
     issues.push({
       id: 'flats-mismatch',
       severity: 'critical',
-      stage: 2,
-      stageLabel: '2. Aşama',
+      stage: 4,
+      stageLabel: '4. Aşama',
       focusFieldId: 'stage3FlatsMatrixSection',
       message: `Bölüm matrisi (${params.flats.length}) kat planıyla (${results.flatCount}) uyuşmuyor`,
     });
@@ -312,8 +312,8 @@ export function evaluateWorkbenchProject(
     issues.push({
       id: 'zero-area-flat',
       severity: 'warning',
-      stage: 2,
-      stageLabel: '2. Aşama',
+      stage: 4,
+      stageLabel: '4. Aşama',
       focusFieldId: 'stage3FlatsMatrixSection',
       message: 'Metrekaresi sıfır olan bağımsız bölüm mevcut',
     });
@@ -451,13 +451,17 @@ export function evaluateWorkbenchProject(
   const isOfferReady = criticalIssues.length === 0 && hasCosts && flatsAligned;
 
   // 9 Aşamanın Gerçek Veri Durumları (Yeni 1–9 Sıralaması)
-  // 1. Müşteri ve Proje Tanımlama
+  // 1. Müşteri ve Proje Tanımlama (Kimlik + Parsel/Taban + Özel Birim m² Fiyatı)
   const stage1Status: StageStatus =
-    hasName && hasAddress
-      ? 'completed'
-      : hasName || hasAddress
+    !hasName && !hasAddress
+      ? 'incomplete'
+      : footprintExceedsLand
+      ? 'needs_check'
+      : hasCriticalInStage(1)
       ? 'in_progress'
-      : 'incomplete';
+      : hasAnyIssueInStage(1)
+      ? 'needs_check'
+      : 'completed';
 
   // 2. Mimari Tasarım ve Yapılandırma
   const stage2Status: StageStatus = hasCriticalInStage(2)
@@ -482,13 +486,15 @@ export function evaluateWorkbenchProject(
       ? 'needs_check'
       : 'completed';
 
-  // 4. Malik Paylaşımı ve Ticari Model
+  // 4. Malik Paylaşımı ve Ticari Model (Kat Dağılımı & Bölüm Matrisi dahil)
   const stage4Status: StageStatus = isContractorShare
     ? hasCriticalInStage(4)
       ? 'incomplete'
       : hasAnyIssueInStage(4)
       ? 'needs_check'
       : 'completed'
+    : hasCriticalInStage(4) || hasAnyIssueInStage(4)
+    ? 'needs_check'
     : hasFlats && params.flats.some((f) => Boolean(f.name && f.name.trim()))
     ? 'completed'
     : hasFlats

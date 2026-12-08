@@ -26,10 +26,7 @@ import {
   RoadConfig,
   ShopLocation,
 } from '../../types';
-import {
-  parseOptionalPositiveNumber,
-  resolveStage2ZoningPreview,
-} from '../../utils/workbenchHelpers';
+import { resolveStage2ZoningPreview } from '../../utils/workbenchHelpers';
 import { InteractiveFootprintCanvas } from '../InteractiveFootprintCanvas';
 import { WorkbenchEvaluation } from './WorkbenchLiveSummary';
 
@@ -56,7 +53,7 @@ interface Stage2LandAndZoningProps {
   onUpdateRoads: (roads: RoadConfig[]) => void;
   onUpdateCoreParams: (updates: Partial<BuildingModelParams>) => void;
   onRequestDeleteBuilding: (building: ExistingBuilding) => void;
-  onGoToStage: (stage: number) => void;
+  onGoToStage: (stage: number, focusFieldId?: string) => void;
   parkingAndAuditSlot?: React.ReactNode;
 }
 
@@ -111,27 +108,9 @@ export const Stage2LandAndZoning: React.FC<Stage2LandAndZoningProps> = ({
     ? 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1 focus-visible:ring-offset-slate-900'
     : 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1';
 
-  const inputClass = `w-full min-h-10 text-xs font-semibold px-3.5 py-2.5 rounded-xl border transition-colors focus:outline-hidden focus:ring-2 ${
-    isDark
-      ? 'bg-slate-950 text-slate-100 border-slate-700 placeholder:text-slate-500 focus:border-indigo-400 focus:ring-indigo-500/20'
-      : 'bg-white text-slate-900 border-slate-300 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-indigo-500/20'
-  }`;
-
   const smallInputBg = isDark
     ? 'bg-slate-950 text-slate-100 border-slate-700 focus:border-indigo-400 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20'
     : 'bg-white text-slate-900 border-slate-300 focus:border-indigo-500 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20';
-
-  const inputClassEmerald = `w-full min-h-10 text-xs font-bold font-mono tabular-nums px-3.5 py-2.5 pr-11 rounded-xl border transition-colors focus:outline-hidden focus:ring-2 ${
-    isDark
-      ? 'border-emerald-700/70 bg-slate-950 text-emerald-200 placeholder:text-slate-500 focus:border-emerald-400 focus:ring-emerald-500/20'
-      : 'border-emerald-300 bg-white text-emerald-950 placeholder:text-slate-400 focus:border-emerald-500 focus:ring-emerald-500/20'
-  }`;
-
-  const inputClassIndigo = `w-full min-h-10 text-xs font-bold font-mono tabular-nums px-3.5 py-2.5 pr-11 rounded-xl border transition-colors focus:outline-hidden focus:ring-2 ${
-    isDark
-      ? 'border-indigo-700/70 bg-slate-950 text-indigo-200 placeholder:text-slate-500 focus:border-indigo-400 focus:ring-indigo-500/20'
-      : 'border-indigo-300 bg-white text-indigo-950 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-indigo-500/20'
-  }`;
 
   const preview = useMemo(
     () => resolveStage2ZoningPreview(params, results),
@@ -377,7 +356,7 @@ export const Stage2LandAndZoning: React.FC<Stage2LandAndZoningProps> = ({
               3. Arsa ve İmar Analizi
             </h2>
             <p className={`text-xs leading-relaxed ${textMuted}`}>
-              Parsel büyüklüğü, taban oturumu, 2D parsel geometrisi ve mevcut yapı hak dağılımını belirleyin.
+              TAKS/KAKS imar analizi, 2D parsel geometrisi, mevcut yapı envanteri ve mevzuat denetimini yönetin. Parsel alanı, taban oturumu ve birim m² fiyatları 1. aşamadan okunur.
             </p>
           </div>
           <span
@@ -417,99 +396,53 @@ export const Stage2LandAndZoning: React.FC<Stage2LandAndZoningProps> = ({
           </button>
         </div>
 
-        {/* 1. Bölüm: Arsa ve Taban Oturumu Temel Girdileri */}
+        {/* 1. Bölüm: 1. Aşamadan Gelen Parsel, Taban Oturumu ve Birim Fiyat Özeti */}
         <section aria-labelledby="stage2-land-footprint-heading" className="space-y-4">
           <h3 id="stage2-land-footprint-heading" className="sr-only">
-            Arsa Alanı ve Taban Oturumu Girdileri
+            Arsa Alanı ve Taban Oturumu Özeti
           </h3>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div
-              className={`p-4 rounded-xl border space-y-1.5 ${
-                isDark
-                  ? 'bg-emerald-500/10 border-emerald-500/30'
-                  : 'bg-emerald-50/50 border-emerald-200/80'
+          <div
+            className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs tabular-nums ${subSurface}`}
+          >
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              <span className={`font-bold ${textTitle}`}>Parsel &amp; Temel Veriler (1. Aşama):</span>
+              <span className={textBody}>
+                Arsa:{' '}
+                <strong className={`font-mono ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                  {preview.landArea > 0 ? `${preview.landArea.toLocaleString('tr-TR')} m²` : 'Girilmedi'}
+                </strong>
+              </span>
+              <span className={textBody}>
+                Taban Oturumu:{' '}
+                <strong className={`font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                  {preview.baseArea > 0 ? `${preview.baseArea.toLocaleString('tr-TR')} m²` : 'Girilmedi'}
+                </strong>
+              </span>
+              {((params.manualFlatUnitPrice && params.manualFlatUnitPrice > 0) ||
+                (params.manualShopUnitPrice && params.manualShopUnitPrice > 0)) && (
+                <span className={textBody}>
+                  Özel m²:{' '}
+                  <strong className="font-mono">
+                    {params.manualFlatUnitPrice
+                      ? `Konut ${params.manualFlatUnitPrice.toLocaleString('tr-TR')} ₺`
+                      : 'Konut Oto'}
+                    {params.manualShopUnitPrice
+                      ? ` · Dükkân ${params.manualShopUnitPrice.toLocaleString('tr-TR')} ₺`
+                      : ''}
+                  </strong>
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => onGoToStage(1, 'projectLandAreaInput')}
+              className={`font-bold hover:underline cursor-pointer rounded-md px-1 py-0.5 ${focusRingClass} ${
+                isDark ? 'text-indigo-300' : 'text-indigo-600'
               }`}
             >
-              <label
-                htmlFor="projectLandAreaInput"
-                className={`block text-xs font-bold ${
-                  isDark ? 'text-emerald-200' : 'text-emerald-950'
-                }`}
-              >
-                Arsa / Parsel Alanı (m²)
-              </label>
-              <div className="relative flex items-center">
-                <input
-                  id="projectLandAreaInput"
-                  type="number"
-                  min="10"
-                  value={params.landArea || ''}
-                  onChange={(e) => {
-                    const newLandArea = Math.max(0, parseFloat(e.target.value) || 0);
-                    onChangeParams({ landArea: newLandArea });
-                  }}
-                  placeholder="Örn: 350"
-                  className={inputClassEmerald}
-                />
-                <span
-                  className={`absolute right-3.5 text-xs font-bold font-mono ${
-                    isDark ? 'text-emerald-400' : 'text-emerald-600'
-                  }`}
-                >
-                  m²
-                </span>
-              </div>
-              <span
-                className={`text-xs block ${
-                  isDark ? 'text-emerald-300/80' : 'text-emerald-800/80'
-                }`}
-              >
-                TAKS, KAKS ve arsa payı hesaplamalarını doğrudan günceller.
-              </span>
-            </div>
-
-            <div
-              className={`p-4 rounded-xl border space-y-1.5 ${
-                isDark
-                  ? 'bg-indigo-500/10 border-indigo-500/30'
-                  : 'bg-indigo-50/50 border-indigo-200/80'
-              }`}
-            >
-              <label
-                htmlFor="projectBaseAreaInput"
-                className={`block text-xs font-bold ${
-                  isDark ? 'text-indigo-200' : 'text-indigo-950'
-                }`}
-              >
-                Taban Oturumu (m²)
-              </label>
-              <div className="relative flex items-center">
-                <input
-                  id="projectBaseAreaInput"
-                  type="number"
-                  min="10"
-                  value={params.baseBuildArea || ''}
-                  onChange={(e) => onBaseAreaInputChange(e.target.value)}
-                  placeholder="Örn: 140"
-                  className={inputClassIndigo}
-                />
-                <span
-                  className={`absolute right-3.5 text-xs font-bold font-mono ${
-                    isDark ? 'text-indigo-400' : 'text-indigo-600'
-                  }`}
-                >
-                  m²
-                </span>
-              </div>
-              <span
-                className={`text-xs block ${
-                  isDark ? 'text-indigo-300/80' : 'text-indigo-800/80'
-                }`}
-              >
-                Binanın zemin oturum alanı (2D poligon ve 3D model ile eşzamanlıdır).
-              </span>
-            </div>
+              1. Aşamada Düzenle →
+            </button>
           </div>
 
           {/* Tutarlılık ve Yüksek TAKS Uyarıları */}
@@ -1188,64 +1121,6 @@ export const Stage2LandAndZoning: React.FC<Stage2LandAndZoningProps> = ({
           </div>
         </section>
 
-        {/* 4. Bölüm: İsteğe Bağlı Özel Birim m² Fiyatları (focusFieldId erişimi için DOM'da açık tutulur) */}
-        <section
-          aria-labelledby="stage2-offer-prices"
-          className={`space-y-3 rounded-xl border p-4 ${subSurface}`}
-        >
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 id="stage2-offer-prices" className={`text-sm font-bold ${textTitle}`}>
-              Teklife Yansıyacak Özel Birim m² Fiyatları (İsteğe Bağlı)
-            </h3>
-            <span className={`text-[11px] ${textMuted}`}>
-              Boş bırakıldığında 7. Aşama maliyet hesabı otomatik kullanılır.
-            </span>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label
-              htmlFor="stage2OfferUnitPriceInput"
-              className={`space-y-1 text-xs font-semibold ${textTitle}`}
-            >
-              <span className="block">Konut (TL/m²)</span>
-              <input
-                id="stage2OfferUnitPriceInput"
-                type="number"
-                inputMode="decimal"
-                min={0}
-                step="any"
-                value={params.manualFlatUnitPrice || ''}
-                onChange={(e) =>
-                  onChangeParams({
-                    manualFlatUnitPrice: parseOptionalPositiveNumber(e.target.value),
-                  })
-                }
-                placeholder="Otomatik hesaplanan fiyat"
-                className={`${inputClass} font-mono tabular-nums`}
-              />
-            </label>
-            <label
-              htmlFor="stage2ShopOfferUnitPriceInput"
-              className={`space-y-1 text-xs font-semibold ${textTitle}`}
-            >
-              <span className="block">Dükkân (TL/m²)</span>
-              <input
-                id="stage2ShopOfferUnitPriceInput"
-                type="number"
-                inputMode="decimal"
-                min={0}
-                step="any"
-                value={params.manualShopUnitPrice || ''}
-                onChange={(e) =>
-                  onChangeParams({
-                    manualShopUnitPrice: parseOptionalPositiveNumber(e.target.value),
-                  })
-                }
-                placeholder="Konut fiyatıyla aynı"
-                className={`${inputClass} font-mono tabular-nums`}
-              />
-            </label>
-          </div>
-        </section>
       </div>
 
       {parkingAndAuditSlot}

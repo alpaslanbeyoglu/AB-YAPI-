@@ -840,8 +840,220 @@ export function syncLandownersAndDistributeFlats(
   };
 }
 
+export type FlatTypeSelectValue =
+  | 'standard'
+  | 'shop'
+  | 'shop_with_basement_annex'
+  | 'basement_shop'
+  | 'basement_flat'
+  | 'mansard'
+  | 'duplex';
+
+export interface FlatTypeSelectOption {
+  value: FlatTypeSelectValue;
+  shortLabel: string;
+  detailedLabel: string;
+}
+
+export const FLAT_TYPE_SELECT_OPTIONS: readonly FlatTypeSelectOption[] = [
+  { value: 'standard', shortLabel: '🏠 Konut', detailedLabel: '🏠 Konut (Daire)' },
+  { value: 'shop', shortLabel: '🏪 Zemin Dükkan', detailedLabel: '🏪 Ticari (Zemin Dükkan)' },
+  {
+    value: 'shop_with_basement_annex',
+    shortLabel: '🏪 Zemin+Bodrum Dükkan',
+    detailedLabel: '🏪 Zemin + Bodrum Eklentili Dükkan',
+  },
+  {
+    value: 'basement_shop',
+    shortLabel: '🏬 Bodrum İşyeri',
+    detailedLabel: '🏬 Ticari (Bodrum İşyeri)',
+  },
+  {
+    value: 'basement_flat',
+    shortLabel: '🏠 Bodrum Daire',
+    detailedLabel: '🏠 Konut (Bodrum Daire)',
+  },
+  {
+    value: 'mansard',
+    shortLabel: '🏚️ Mansart (En Üst)',
+    detailedLabel: '🏚️ Mansart Katı (En Üst Kat)',
+  },
+  { value: 'duplex', shortLabel: '🏘️ Dubleks', detailedLabel: '🏘️ Çatı Dubleksi' },
+];
+
+export function resolveFlatTypeSelectValue(
+  flat: Pick<FlatItem, 'flatType' | 'hasBasementAnnex'>
+): FlatTypeSelectValue {
+  if (flat.flatType === 'shop' && flat.hasBasementAnnex) {
+    return 'shop_with_basement_annex';
+  }
+  if (
+    flat.flatType === 'shop' ||
+    flat.flatType === 'basement_shop' ||
+    flat.flatType === 'basement_flat' ||
+    flat.flatType === 'mansard' ||
+    flat.flatType === 'duplex'
+  ) {
+    return flat.flatType;
+  }
+  return 'standard';
+}
+
+export function buildFlatTypeTransitionUpdate(
+  flat: Pick<
+    FlatItem,
+    'flatType' | 'floorNumber' | 'area' | 'hasBasementAnnex' | 'groundFloorArea' | 'basementAnnexArea'
+  >,
+  selectedValue: FlatTypeSelectValue,
+  params: Pick<
+    ProjectParams,
+    'floorCount' | 'hasGroundFloorShop' | 'roofType' | 'shopArea' | 'shopBasementAnnexArea'
+  >
+): Partial<FlatItem> {
+  const floorCount = Math.max(1, params.floorCount || 1);
+  const clearAnnexFields: Partial<FlatItem> = {
+    hasBasementAnnex: false,
+    groundFloorArea: undefined,
+    basementAnnexArea: undefined,
+    multiFloorLabel: undefined,
+  };
+
+  if (selectedValue === 'mansard') {
+    return {
+      ...clearAnnexFields,
+      flatType: 'mansard',
+      floorNumber: floorCount,
+      description: `En Üst Kat (${floorCount}. Kat) Mansart`,
+    };
+  }
+
+  if (selectedValue === 'duplex') {
+    const targetFloor =
+      flat.floorNumber !== undefined &&
+      flat.floorNumber >= 1 &&
+      flat.floorNumber < floorCount &&
+      flat.flatType !== 'mansard'
+        ? flat.floorNumber
+        : Math.max(1, floorCount - 1);
+    return {
+      ...clearAnnexFields,
+      flatType: 'duplex',
+      floorNumber: targetFloor,
+      description: `${targetFloor}. Kat Konut (Çatı Dubleksi)`,
+    };
+  }
+
+  if (selectedValue === 'basement_shop') {
+    const targetFloor =
+      flat.floorNumber !== undefined && flat.floorNumber < 0 ? flat.floorNumber : -1;
+    return {
+      ...clearAnnexFields,
+      flatType: 'basement_shop',
+      floorNumber: targetFloor,
+      description: `${Math.abs(targetFloor)}. Bodrum Kat Ticari İşyeri`,
+    };
+  }
+
+  if (selectedValue === 'basement_flat') {
+    const targetFloor =
+      flat.floorNumber !== undefined && flat.floorNumber < 0 ? flat.floorNumber : -1;
+    return {
+      ...clearAnnexFields,
+      flatType: 'basement_flat',
+      floorNumber: targetFloor,
+      description: `${Math.abs(targetFloor)}. Bodrum Kat Konut (Daire)`,
+    };
+  }
+
+  if (selectedValue === 'shop') {
+    return {
+      ...clearAnnexFields,
+      flatType: 'shop',
+      floorNumber: 0,
+      description: 'Zemin Kat Dükkan',
+    };
+  }
+
+  if (selectedValue === 'shop_with_basement_annex') {
+    const totalArea = Math.max(1, Number(flat.area) || 0);
+    let groundFloorArea = flat.groundFloorArea;
+    let basementAnnexArea = flat.basementAnnexArea;
+
+    if (
+      !(
+        groundFloorArea &&
+        groundFloorArea > 0 &&
+        basementAnnexArea &&
+        basementAnnexArea > 0 &&
+        Math.abs(groundFloorArea + basementAnnexArea - totalArea) < 0.5
+      )
+    ) {
+      if (
+        params.shopBasementAnnexArea &&
+        params.shopBasementAnnexArea > 0 &&
+        params.shopBasementAnnexArea < totalArea
+      ) {
+        basementAnnexArea = Math.round(params.shopBasementAnnexArea * 100) / 100;
+        groundFloorArea = Math.round((totalArea - basementAnnexArea) * 100) / 100;
+      } else {
+        groundFloorArea = Math.round(totalArea * 0.6 * 100) / 100;
+        basementAnnexArea = Math.round((totalArea - groundFloorArea) * 100) / 100;
+      }
+    }
+
+    return {
+      flatType: 'shop',
+      floorNumber: 0,
+      hasBasementAnnex: true,
+      groundFloorArea,
+      basementAnnexArea,
+      description: 'Zemin Kat Ticari Bağımsız Bölüm (Dükkan/İşyeri)',
+      multiFloorLabel: `Zemin ${groundFloorArea} m² + Bodrum Eklenti ${basementAnnexArea} m² (Tek Bağımsız Bölüm)`,
+    };
+  }
+
+  // 'standard' (Konut / Daire)
+  const fallbackAboveGroundFloor = params.hasGroundFloorShop ? 1 : 0;
+  let targetFloor: number;
+  if (flat.floorNumber === undefined || flat.floorNumber < 0) {
+    targetFloor = fallbackAboveGroundFloor;
+  } else if (flat.flatType === 'mansard' && params.roofType === 'mansard') {
+    targetFloor = Math.max(fallbackAboveGroundFloor, floorCount - 1);
+  } else {
+    targetFloor = Math.min(floorCount, flat.floorNumber);
+  }
+  const floorLabel = targetFloor === 0 ? 'Zemin Kat' : `${targetFloor}. Kat`;
+
+  return {
+    ...clearAnnexFields,
+    flatType: 'standard',
+    floorNumber: targetFloor,
+    description: `${floorLabel} Konut (Daire)`,
+  };
+}
+
+function isBasementConfigEqual(
+  a: ProjectParams['basementConfig'],
+  b: ProjectParams['basementConfig']
+): boolean {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b)) {
+    return (!a || a.length === 0) && (!b || b.length === 0);
+  }
+  if (a.length !== b.length) return false;
+  return a.every((item, idx) => {
+    const other = b[idx];
+    return (
+      item.id === other.id &&
+      item.type === other.type &&
+      item.count === other.count &&
+      item.description === other.description
+    );
+  });
+}
+
 /**
- * K-1, K-4, Y-4, Y-5 & Y-6: Fonksiyonel state güncellemesi için önceki ProjectParams ile gelen
+ * Y-1 / Y-2 / Y-5 / Y-6: Calculator'da `updateCalculatorParams` çağrıldığında gelen
  * kısmi veya tam güncellemeyi birleştirip bağımsız bölümleri, müteahhit paylarını, poligon/taban
  * geometrisini ve çatı/dükkan parametrelerini atomik olarak senkronize eden saf yardımcı fonksiyon.
  */
@@ -970,31 +1182,58 @@ export function applyCalculatorParamsUpdate(
 
   const sourceFlats = Array.isArray(newParams.flats) ? newParams.flats : prevParams.flats;
 
-  // Önce temiz yapısal şablonu üret, ardından mevcut bağımsız bölümleri kendi kategorileriyle (bodrum/dükkan/konut) eşleştir
-  const structuralFlats = synchronizeFlats(
-    [],
-    totalFlats,
-    activeBaseArea,
-    newParams.floorCount,
-    newParams.transformationStatus,
-    roofType,
-    flatsPerFloor,
-    newParams.mansardFlatCount,
-    roofAtticArea,
-    newParams.hasGroundFloorShop,
-    newParams.shopCount || 1,
-    upperFloorArea,
-    newParams.basementPurpose,
-    newParams.basementShopCount || 1,
-    newParams.basementCount !== undefined ? newParams.basementCount : 1,
-    newParams.basementConfig,
-    newParams.shopLocation,
-    newParams.shopArea,
-    newParams.shopBasementAnnexArea
-  );
+  const structuralArchChanged =
+    newParams.floorCount !== prevParams.floorCount ||
+    newParams.flatsPerFloor !== prevParams.flatsPerFloor ||
+    Boolean(newParams.hasGroundFloorShop) !== Boolean(prevParams.hasGroundFloorShop) ||
+    (newParams.shopCount || 1) !== (prevParams.shopCount || 1) ||
+    newParams.shopLocation !== prevParams.shopLocation ||
+    newParams.shopArea !== prevParams.shopArea ||
+    newParams.shopBasementAnnexArea !== prevParams.shopBasementAnnexArea ||
+    (newParams.basementCount !== undefined ? newParams.basementCount : 1) !==
+      (prevParams.basementCount !== undefined ? prevParams.basementCount : 1) ||
+    newParams.basementPurpose !== prevParams.basementPurpose ||
+    (newParams.basementShopCount || 1) !== (prevParams.basementShopCount || 1) ||
+    !isBasementConfigEqual(newParams.basementConfig, prevParams.basementConfig) ||
+    (newParams.roofType || 'gable') !== (prevParams.roofType || 'gable') ||
+    newParams.roofAtticType !== prevParams.roofAtticType ||
+    newParams.mansardFlatCount !== prevParams.mansardFlatCount;
 
-  // Y-5: Mevcut bağımsız bölümlerin manuel alan, arsa payı ve malik verilerini kategori bazlı koru
-  let synchronizedFlats = preserveExistingFlatsOnSynchronize(sourceFlats, structuralFlats);
+  let synchronizedFlats: FlatItem[];
+  if (!structuralArchChanged && Array.isArray(sourceFlats) && sourceFlats.length === totalFlats) {
+    // Yapısal mimari parametreler değişmediyse bağımsız bölüm bazlı tip (flatType), kat (floorNumber),
+    // eklenti (hasBasementAnnex) ve açıklama düzenlemelerini satır kayması olmadan doğrudan koru
+    synchronizedFlats = sourceFlats.map((flat, idx) => ({
+      ...flat,
+      id: flat.id ?? idx + 1,
+    }));
+  } else {
+    // Önce temiz yapısal şablonu üret, ardından mevcut bağımsız bölümleri kendi kategorileriyle (bodrum/dükkan/konut) eşleştir
+    const structuralFlats = synchronizeFlats(
+      [],
+      totalFlats,
+      activeBaseArea,
+      newParams.floorCount,
+      newParams.transformationStatus,
+      roofType,
+      flatsPerFloor,
+      newParams.mansardFlatCount,
+      roofAtticArea,
+      newParams.hasGroundFloorShop,
+      newParams.shopCount || 1,
+      upperFloorArea,
+      newParams.basementPurpose,
+      newParams.basementShopCount || 1,
+      newParams.basementCount !== undefined ? newParams.basementCount : 1,
+      newParams.basementConfig,
+      newParams.shopLocation,
+      newParams.shopArea,
+      newParams.shopBasementAnnexArea
+    );
+
+    // Y-5: Mevcut bağımsız bölümlerin manuel alan, arsa payı ve malik verilerini kategori bazlı koru
+    synchronizedFlats = preserveExistingFlatsOnSynchronize(sourceFlats, structuralFlats);
+  }
 
   const contractorIdsExplicitlyUpdated = Object.prototype.hasOwnProperty.call(
     newParamsOrUpdates,

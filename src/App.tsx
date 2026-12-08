@@ -467,7 +467,7 @@ export default function App() {
     switch (itemId) {
       case 'taban-alani':
         targetTab = 'kurulum';
-        setupStep = 3;
+        setupStep = 1;
         targetId = 'projectBaseAreaInput';
         break;
       case 'cikmali-taban':
@@ -487,7 +487,7 @@ export default function App() {
         break;
       case 'birim-satis':
         targetTab = 'kurulum';
-        setupStep = 3;
+        setupStep = 1;
         targetId = 'stage2OfferUnitPriceInput';
         break;
       case 'net-maliyet':

@@ -68,18 +68,19 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     expect(evalRes.stages[1].isOptional).toBe(false);
   });
 
-  it('2. Stage 3 issues (landArea, baseArea, TAKS, existing units) target Stage 3 with exact focusFieldId', () => {
+  it('2. Stage 1 land/base issues (landArea, baseArea, TAKS) target Stage 1 with exact focusFieldId', () => {
     const paramsExceed = makeValidProject({ landArea: 150, baseBuildArea: 200 });
     const resExceed = calculateProject(paramsExceed);
     const evalExceed = evaluateWorkbenchProject(paramsExceed, resExceed, false);
 
     const exceedIssue = evalExceed.issues.find((i) => i.id === 'base-exceeds-land');
     expect(exceedIssue).toMatchObject({
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 1,
+      stageLabel: '1. Aşama',
       focusFieldId: 'projectBaseAreaInput',
       severity: 'critical',
     });
+    expect(evalExceed.stages[1].status).toBe('needs_check');
     expect(evalExceed.stages[3].status).toBe('needs_check');
     expect(evalExceed.stages[3].isOptional).toBe(false);
 
@@ -90,8 +91,8 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
       false
     );
     expect(evalMissingLand.issues.find((i) => i.id === 'missing-land')).toMatchObject({
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 1,
+      stageLabel: '1. Aşama',
       focusFieldId: 'projectLandAreaInput',
     });
 
@@ -102,8 +103,8 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
       false
     );
     expect(evalHighTaks.issues.find((i) => i.id === 'high-taks')).toMatchObject({
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 1,
+      stageLabel: '1. Aşama',
       focusFieldId: 'projectBaseAreaInput',
       severity: 'warning',
     });
@@ -141,8 +142,8 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
       focusFieldId: 'stage3BasementCard',
     });
     expect(evalRes.issues.find((i) => i.id === 'flats-mismatch')).toMatchObject({
-      stage: 2,
-      stageLabel: '2. Aşama',
+      stage: 4,
+      stageLabel: '4. Aşama',
       focusFieldId: 'stage3FlatsMatrixSection',
       severity: 'critical',
     });
@@ -156,8 +157,8 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
       false
     );
     expect(zeroEval.issues.find((i) => i.id === 'zero-area-flat')).toMatchObject({
-      stage: 2,
-      stageLabel: '2. Aşama',
+      stage: 4,
+      stageLabel: '4. Aşama',
       focusFieldId: 'stage3FlatsMatrixSection',
       severity: 'warning',
     });
@@ -169,12 +170,12 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     const evalLowPrice = evaluateWorkbenchProject(lowPriceParams, lowPriceResults, false);
 
     expect(evalLowPrice.issues.find((i) => i.id === 'low-manual-unit-price')).toMatchObject({
-      stage: 3,
-      stageLabel: '3. Aşama',
+      stage: 1,
+      stageLabel: '1. Aşama',
       focusFieldId: 'stage2OfferUnitPriceInput',
       severity: 'warning',
     });
-    expect(evalLowPrice.stages[3].status).toBe('needs_check');
+    expect(evalLowPrice.stages[1].status).toBe('needs_check');
     expect(evalLowPrice.stages[7].isOptional).toBe(false);
 
     const noCostResults = { ...lowPriceResults, grandTotal: 0, subTotalCost: 0 };
@@ -280,7 +281,7 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     expect(resolveStage8SubViewForNavigation(stage8SubView)).toBe('contract');
   });
 
-  it('10. External offer-price warning opens Stage 3 and preserves the Stage 6 sub-view', () => {
+  it('10. External offer-price warning opens Stage 1 and preserves the Stage 6 sub-view', () => {
     const lowPriceParams = makeValidProject({ manualFlatUnitPrice: 5000 });
     const evalLowPrice = evaluateWorkbenchProject(
       lowPriceParams,
@@ -294,7 +295,7 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     const target = mapIssueToTarget(lowPriceIssue!);
     expect(target).toEqual({
       tab: 'kurulum',
-      setupStep: 3,
+      setupStep: 1,
       focusFieldId: 'stage2OfferUnitPriceInput',
     });
 

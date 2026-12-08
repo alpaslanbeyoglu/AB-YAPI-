@@ -18,9 +18,7 @@ import {
   Building2,
   Home,
   Store,
-  ShieldAlert,
   Car,
-  Box,
   Ruler,
   Plus,
   Check,
@@ -59,8 +57,6 @@ import {
   FileSpreadsheet,
   ScrollText
 } from 'lucide-react';
-import { jsPDF } from 'jspdf';
-import { renderElementToCanvas } from '../utils/pdfExport';
 import { AC_PRESET_OPTIONS, getAcOptionById } from '../utils/acOptions';
 import { ZoningAuditPanel } from './ZoningAuditPanel';
 import { calculateCantileverDetails, calculateFlatCount, calculateProject, synchronizeFlats } from '../utils/calculatorEngine';
@@ -101,16 +97,11 @@ import { SpecificationTab } from './SpecificationTab';
 import { AdminReportTab } from './AdminReportTab';
 import { ContractTab } from './ContractTab';
 import { getInitialBuildingModelParams } from '../utils/buildingModelUtils';
-import { BuildingModelParams, SavedProjectData, LandownerItem } from '../types';
-import {
-  equalizeFloorAreasPreservingManualValues,
-  enforceSingleGrantPerOwnerOnFlats,
-} from '../utils/workflowConsistencyUtils';
+import { BuildingModelParams, SavedProjectData } from '../types';
 import {
   isProjectAddressSaved,
   parseClampedInteger,
   resolveArchitecturalStagePreview,
-  sanitizeContractorIdsAgainstFlats,
 } from '../utils/workbenchHelpers';
 import { ConfirmModal } from './ConfirmModal';
 
@@ -227,53 +218,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
   // Calculate live project results once for metrics and feasibility analysis
   const results = useMemo(() => calculateProject(params), [params]);
 
-  const [viewMode, setViewMode] = useState<'grid' | 'drawing'>('grid');
-  const [selectedDistributionFloor, setSelectedDistributionFloor] = useState('all');
-  const [floorOperation, setFloorOperation] = useState<{
-    action: 'equalize' | 'auto' | 'owners';
-    project: ProjectParams;
-  } | null>(null);
-  const pendingFloorAction = floorOperation?.project === params ? floorOperation.action : null;
-  const [schematicDetailMode, setSchematicDetailMode] = useState<'financial' | 'architectural'>('architectural');
-  const schematicRef = useRef<HTMLDivElement>(null);
-
-  const exportSchematic = async (format: 'png' | 'pdf') => {
-    if (!schematicRef.current) return;
-
-    try {
-      const canvas = await renderElementToCanvas(schematicRef.current, {
-        scale: 2,
-        backgroundColor: '#f8fafc', // slate-50
-        useCORS: true,
-        logging: false,
-        windowWidth: schematicRef.current.scrollWidth,
-        windowHeight: schematicRef.current.scrollHeight
-      });
-
-      const imgData = canvas.toDataURL('image/png');
-      
-      if (format === 'png') {
-        const link = document.createElement('a');
-        link.download = `bina-sematik-cizimi-${params.projectName || 'proje'}.png`;
-        link.href = imgData;
-        link.click();
-      } else {
-        const pdf = new jsPDF({
-          orientation: canvas.width > canvas.height ? 'l' : 'p',
-          unit: 'px',
-          format: [canvas.width, canvas.height]
-        });
-        pdf.addImage(imgData, 'PNG', 0, 0, canvas.width, canvas.height);
-        pdf.save(`bina-sematik-cizimi-${params.projectName || 'proje'}.pdf`);
-      }
-    } catch (error) {
-      console.error('Export error:', error);
-    }
-  };
-
-
-  // Group flats by floor for visual consistency and layout logic
-  // KURAL: Ortak alanlar (sığınak, otopark, depo) hesaplamalara tam dahil edilir, ancak kat planı şemalarında bağımsız daire kutusu olarak gösterilmez.
+  // Group flats by floor for read-only architectural summary in Stage 2 (sharing & distribution is managed in Stage 4)
   const groupedFlats = useMemo(() => {
     const groups: Record<number, FlatItem[]> = {};
     params.flats.forEach(flat => {
@@ -288,220 +233,12 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
     return Object.entries(groups).sort((a, b) => Number(b[0]) - Number(a[0]));
   }, [params.flats]);
 
-  const distributionFloor = groupedFlats.some(([floor]) => floor === selectedDistributionFloor)
-    ? selectedDistributionFloor
-    : 'all';
-  const visibleDistributionFloors = distributionFloor === 'all'
-    ? groupedFlats
-    : groupedFlats.filter(([floor]) => floor === distributionFloor);
-
   const distributionUnits = groupedFlats.flatMap(([, flats]) => flats);
   const contractorIds = new Set([
     ...(params.contractorFlatIds || []),
     ...params.flats.filter(flat => flat.isContractorShare).map(flat => flat.id),
   ]);
   const contractorUnitCount = distributionUnits.filter(flat => contractorIds.has(flat.id)).length;
-
-  const stage2OwnerOptions = useMemo(() => {
-    const existingOwners = Array.isArray(params.landowners) ? params.landowners : [];
-    const nonContractorCount = Math.max(1, distributionUnits.length - contractorUnitCount);
-    let maxExplicitMalikNum = 0;
-    params.flats.forEach((f) => {
-      if (contractorIds.has(f.id) || f.isContractorShare) return;
-      const m = (f.name || '').trim().match(/^Malik\s+(\d+)$/i);
-      if (m) {
-        const num = parseInt(m[1], 10);
-        if (Number.isFinite(num) && num > maxExplicitMalikNum) {
-          maxExplicitMalikNum = num;
-        }
-      }
-    });
-
-    const slotCount = Math.max(
-      1,
-      params.landownerCount && params.landownerCount > 0
-        ? params.landownerCount
-        : existingOwners.length > 0
-        ? existingOwners.length
-        : Math.max(nonContractorCount, maxExplicitMalikNum)
-    );
-
-    const denominator = params.totalLandShareDenominator || 1000;
-    const equalSharePercent = parseFloat((100 / slotCount).toFixed(2));
-    const equalNumerator = Math.round(denominator / slotCount);
-
-    return Array.from({ length: slotCount }, (_, idx) => {
-      const existing = existingOwners[idx];
-      const id = existing?.id || `owner_auto_${idx + 1}`;
-      const label = `Malik ${idx + 1}`;
-      const record: LandownerItem = existing
-        ? {
-            ...existing,
-            id,
-            name: label,
-          }
-        : {
-            id,
-            name: label,
-            tcOrTaxNo: '',
-            phone: '',
-            landShareNumerator: equalNumerator,
-            landShareDenominator: denominator,
-            sharePercent:
-              idx === slotCount - 1
-                ? parseFloat((100 - equalSharePercent * (slotCount - 1)).toFixed(2))
-                : equalSharePercent,
-            existingUnitInfo: `${idx + 1}. Malik`,
-            specialAgreement: '',
-          };
-      return {
-        id,
-        label,
-        index: idx + 1,
-        record,
-      };
-    });
-  }, [
-    params.landowners,
-    params.landownerCount,
-    params.totalLandShareDenominator,
-    params.flats,
-    distributionUnits.length,
-    contractorUnitCount,
-  ]);
-
-  const stage2FlatOwnerMap = useMemo(() => {
-    const map = new Map<
-      number,
-      { isContractor: boolean; ownerId?: string; ownerLabel: string; selectValue: string }
-    >();
-    const nonContractorFlats = [...params.flats]
-      .filter((f) => !contractorIds.has(f.id) && !f.isContractorShare)
-      .sort((a, b) => a.id - b.id);
-
-    const residentialOwnerFlats = nonContractorFlats.filter(
-      (f) => f.flatType !== 'shop' && f.flatType !== 'basement_shop'
-    );
-    const commercialOwnerFlats = nonContractorFlats.filter(
-      (f) => f.flatType === 'shop' || f.flatType === 'basement_shop'
-    );
-    const orderedOwnerFlats = [...residentialOwnerFlats, ...commercialOwnerFlats];
-    const orderIdxByFlatId = new Map<number, number>();
-    orderedOwnerFlats.forEach((f, idx) => orderIdxByFlatId.set(f.id, idx));
-
-    params.flats.forEach((flat) => {
-      const isCont = contractorIds.has(flat.id) || Boolean(flat.isContractorShare);
-      if (isCont) {
-        map.set(flat.id, {
-          isContractor: true,
-          ownerId: undefined,
-          ownerLabel: 'Müteahhit',
-          selectValue: 'contractor',
-        });
-        return;
-      }
-
-      let matchedOption = flat.ownerId
-        ? stage2OwnerOptions.find((o) => o.id === flat.ownerId)
-        : undefined;
-
-      if (!matchedOption) {
-        const m = (flat.name || '').trim().match(/^Malik\s+(\d+)$/i);
-        if (m) {
-          const num = parseInt(m[1], 10);
-          if (num >= 1 && num <= stage2OwnerOptions.length) {
-            matchedOption = stage2OwnerOptions[num - 1];
-          }
-        }
-      }
-
-      if (!matchedOption) {
-        const orderIdx = orderIdxByFlatId.get(flat.id) ?? 0;
-        matchedOption =
-          orderIdx < stage2OwnerOptions.length
-            ? stage2OwnerOptions[orderIdx]
-            : stage2OwnerOptions[0];
-      }
-
-      map.set(flat.id, {
-        isContractor: false,
-        ownerId: matchedOption.id,
-        ownerLabel: matchedOption.label,
-        selectValue: `owner:${matchedOption.id}`,
-      });
-    });
-
-    return map;
-  }, [params.flats, contractorIds, stage2OwnerOptions]);
-
-  const setDistributionShares = (ids: Set<number>) => {
-    const nonContractorFlats = [...params.flats]
-      .filter((f) => !ids.has(f.id))
-      .sort((a, b) => a.id - b.id);
-    const residentialOwnerFlats = nonContractorFlats.filter(
-      (f) => f.flatType !== 'shop' && f.flatType !== 'basement_shop'
-    );
-    const commercialOwnerFlats = nonContractorFlats.filter(
-      (f) => f.flatType === 'shop' || f.flatType === 'basement_shop'
-    );
-    const orderedOwnerFlats = [...residentialOwnerFlats, ...commercialOwnerFlats];
-    const orderIdxByFlatId = new Map<number, number>();
-    orderedOwnerFlats.forEach((f, idx) => orderIdxByFlatId.set(f.id, idx));
-
-    const nextContractorIds = Array.from(ids);
-    const nextLandowners = stage2OwnerOptions.map((o) => o.record);
-
-    const rawNextFlats = params.flats.map((flat) => {
-      if (ids.has(flat.id)) {
-        return {
-          ...flat,
-          isContractorShare: true,
-          ownerId: undefined,
-          name: 'Müteahhit',
-        };
-      }
-
-      let matchedOption = flat.ownerId
-        ? stage2OwnerOptions.find((o) => o.id === flat.ownerId)
-        : undefined;
-      if (!matchedOption) {
-        const orderIdx = orderIdxByFlatId.get(flat.id) ?? 0;
-        matchedOption =
-          orderIdx < stage2OwnerOptions.length
-            ? stage2OwnerOptions[orderIdx]
-            : stage2OwnerOptions[0];
-      }
-
-      return {
-        ...flat,
-        isContractorShare: false,
-        ownerId: matchedOption.id,
-        name: matchedOption.label,
-      };
-    });
-
-    const enforcedFlats = enforceSingleGrantPerOwnerOnFlats(
-      rawNextFlats,
-      nextLandowners,
-      nextContractorIds
-    );
-
-    onChangeParams({
-      contractorFlatIds: nextContractorIds,
-      flats: enforcedFlats,
-      landowners: nextLandowners,
-    });
-  };
-  const setDistributionPrice = (id: number, field: 'salePrice' | 'manualUnitPrice', rawValue: string) => {
-    const amount = Number(rawValue);
-    if (!Number.isFinite(amount) || amount < 0) return;
-    onChangeParams({
-      flats: params.flats.map(flat => flat.id === id ? {
-        ...flat,
-        [field]: rawValue === '' || (field === 'manualUnitPrice' && amount === 0) ? undefined : amount,
-      } : flat),
-    });
-  };
 
   const setActiveStep = (step: number) => {
     if (onStepChange) onStepChange(step);
@@ -510,7 +247,6 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
   const [stage5SubView, setStage5SubView] = useState<'spec' | 'takeoff' | 'comfort'>('spec');
   const [stage6SubView, setStage6SubView] = useState<'cost' | 'admin_report'>('cost');
   const [stage8SubView, setStage8SubView] = useState<'offer' | 'contract'>('offer');
-  const [equalizeSuccessToast, setEqualizeSuccessToast] = useState<string | null>(null);
 
   const focusDomTarget = (focusFieldId?: string, highlight = false) => {
     if (!focusFieldId) return;
@@ -622,36 +358,6 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
       totalCost: activeItems.reduce((sum, i) => sum + i.cost, 0),
     };
   }, [params, results]);
-
-  const handleEqualizeFloorAreas = () => {
-    const footprintResult = calculateFootprint(params.footprintInputMode, params);
-    const baseArea = params.baseBuildArea || footprintResult.area;
-    const cantileverInfo = calculateCantileverDetails(params, baseArea, footprintResult);
-    const upperFloorArea = cantileverInfo.upperFloorArea;
-    const flatsPerFloor = Math.max(1, params.flatsPerFloor || 2);
-    const totalFlats = calculateFlatCount(params);
-    const upperFlatAvg = parseFloat((upperFloorArea / flatsPerFloor).toFixed(2));
-
-    const updatedFlats = equalizeFloorAreasPreservingManualValues(params, {
-      preserveManualAreas: false,
-      preserveManualLandShares: true,
-    });
-
-    const sanitizedContractorIds = sanitizeContractorIdsAgainstFlats(
-      params.contractorFlatIds,
-      updatedFlats
-    );
-
-    onChangeParams({
-      baseBuildArea: baseArea,
-      flatCount: totalFlats,
-      flats: updatedFlats,
-      contractorFlatIds: sanitizedContractorIds,
-    });
-
-    setEqualizeSuccessToast(`Tüm kat alanları (${upperFlatAvg} m²/daire) ve ${totalFlats} bağımsız bölümün kat dağılımı (manuel arsa payları korunarak) dengelendi.`);
-    setTimeout(() => setEqualizeSuccessToast(null), 4000);
-  };
 
   // Y-5: Bağımsız bölüm sayısı değiştiğinde mevcut dairelerin manuel alan ve arsa payı değerlerini ezmeden senkronize et
   const expectedFlatCount = useMemo(() => calculateFlatCount(params), [params]);
@@ -842,6 +548,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
             <Stage1ProjectIdentity
               params={params}
               onChangeParams={onChangeParams}
+              onBaseAreaInputChange={handleBaseAreaInputChange}
               theme={theme}
               addressInputRef={addressInputRef}
               isProjectSaved={isProjectSaved}
@@ -904,15 +611,15 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={() => goToStage(3, 'projectBaseAreaInput')}
+                  onClick={() => goToStage(1, 'projectBaseAreaInput')}
                   className={`min-h-9 rounded-lg border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors cursor-pointer ${focusRingClass} ${
                     isDark
                       ? 'border-emerald-800/70 bg-emerald-950/50 text-emerald-300 hover:bg-emerald-950'
                       : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
                   }`}
-                  title="Arsa ve taban oturumunu 3. aşamada düzenle"
+                  title="Arsa ve taban oturumunu 1. aşamada düzenle"
                 >
-                  Taban oturumu {params.baseBuildArea.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m² · 3. aşamada düzenle
+                  Taban oturumu {params.baseBuildArea.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m² · 1. aşamada düzenle
                 </button>
               </div>
             </div>
@@ -1763,631 +1470,53 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
             <ArrowRight className="w-4 h-4" />
           </button>
 
+          {/* Kat Dağılımı & Paylaşım Köprü Özeti (Tek Merkez: 4. Aşama) */}
           <section
-            id="stage3FlatsMatrixSection"
-            tabIndex={-1}
-            aria-labelledby="floor-distribution-title"
-            className={`${bgCard} space-y-4 rounded-2xl border p-4 sm:p-5 outline-none focus-visible:ring-2 focus-visible:ring-indigo-500`}
+            aria-labelledby="floor-distribution-bridge-title"
+            className={`${bgCard} rounded-2xl border p-4 sm:p-5 space-y-3`}
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 id="floor-distribution-title" className={`text-base font-bold ${textTitle}`}>
-                  Kat dağılımı ve paylaşım
+              <div className="space-y-0.5 min-w-0">
+                <h2 id="floor-distribution-bridge-title" className={`text-sm sm:text-base font-bold ${textTitle}`}>
+                  Kat Dağılımı, Bina Şeması ve Malik Paylaşımı
                 </h2>
-                <p className={`mt-0.5 text-xs tabular-nums ${textMuted}`}>
-                  {distributionUnits.length} bölüm · {contractorUnitCount} Müteahhit · {distributionUnits.length - contractorUnitCount} Malik
+                <p className={`text-xs tabular-nums ${textMuted}`}>
+                  {distributionUnits.length} bağımsız bölüm · {contractorUnitCount} Müteahhit · {distributionUnits.length - contractorUnitCount} Malik — Kat bazlı paylaşım, bina şeması (PNG/PDF) ve malik tahsisi 4. Aşama&apos;da tek merkezden yönetilir.
                 </p>
               </div>
-              <div
-                role="group"
-                aria-label="Kat paylaşımı görünümü"
-                className={`flex gap-1 rounded-lg p-1 ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}
+              <button
+                type="button"
+                onClick={() => goToStage(4, 'stage3FlatsMatrixSection')}
+                className={`min-h-10 inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-bold text-white transition-colors cursor-pointer shrink-0 ${focusRingClass}`}
               >
-                {([
-                  ['grid', 'Kat listesi'],
-                  ['drawing', 'Bina şeması'],
-                ] as const).map(([mode, label]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    aria-pressed={viewMode === mode}
-                    onClick={() => {
-                      setFloorOperation(null);
-                      setViewMode(mode);
-                    }}
-                    className={`min-h-9 rounded-md px-3 text-sm font-semibold transition-colors cursor-pointer ${focusRingClass} ${
-                      viewMode === mode
-                        ? 'bg-indigo-600 text-white'
-                        : isDark
-                        ? 'text-slate-300 hover:bg-slate-700'
-                        : 'text-slate-700 hover:bg-white'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+                <span>4. Aşamada Kat Dağılımı &amp; Paylaşımı Yönet</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
             </div>
-
-            {viewMode === 'grid' && distributionUnits.length > 0 && (
-              <div className={`flex flex-wrap items-start gap-2.5 border-y py-3 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
-                <label className={`flex flex-wrap items-center gap-2 text-sm font-semibold ${textTitle}`}>
-                  <span>Kat</span>
-                  <select
-                    value={distributionFloor}
-                    onChange={(e) => setSelectedDistributionFloor(e.target.value)}
-                    className={`min-h-10 rounded-lg border px-3 text-sm ${inputBg} ${focusRingClass}`}
-                  >
-                    <option value="all">Tüm katlar</option>
-                    {groupedFlats.map(([floor, flats]) => (
-                      <option key={floor} value={floor}>
-                        {Number(floor) === 0
-                          ? 'Zemin kat'
-                          : Number(floor) < 0
-                          ? `${Math.abs(Number(floor))}. bodrum kat`
-                          : `${floor}. kat`}
-                        {' · '}
-                        {flats.length} bölüm
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <details
-                  className={`rounded-lg border px-3 text-sm ${
-                    isDark
-                      ? 'border-slate-700 bg-slate-950/60 text-slate-200'
-                      : 'border-slate-200 bg-slate-50 text-slate-800'
-                  }`}
-                >
-                  <summary className={`min-h-10 cursor-pointer py-2 font-semibold select-none ${focusRingClass}`}>
-                    Toplu işlemler
-                  </summary>
-                  <div className="flex flex-wrap items-center gap-2 pb-2.5 pt-1">
-                    <button
-                      type="button"
-                      className={`min-h-9 rounded-md border px-3 text-xs font-semibold transition-colors cursor-pointer ${focusRingClass} ${
+            {groupedFlats.length > 0 && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {groupedFlats.map(([floor, floorFlats]) => {
+                  const floorNumber = Number(floor);
+                  const floorLabel =
+                    floorNumber === 0
+                      ? 'Zemin Kat'
+                      : floorNumber < 0
+                      ? `${Math.abs(floorNumber)}. Bodrum`
+                      : `${floorNumber}. Kat`;
+                  const floorArea = floorFlats.reduce((sum, flat) => sum + (flat.area || 0), 0);
+                  return (
+                    <span
+                      key={floor}
+                      className={`text-xs font-semibold tabular-nums px-2.5 py-1 rounded-lg border ${
                         isDark
-                          ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
-                          : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
+                          ? 'border-slate-800 bg-slate-950/60 text-slate-300'
+                          : 'border-slate-200 bg-slate-50 text-slate-700'
                       }`}
-                      onClick={() => setFloorOperation({ action: 'equalize', project: params })}
                     >
-                      Alanları eşitle
-                    </button>
-                    {params.projectModel === 'contractorShare' && (
-                      <>
-                        <label className="flex items-center gap-1.5 text-xs font-semibold">
-                          <span>Müteahhit oranı (%)</span>
-                          <input
-                            type="number"
-                            min={0}
-                            max={100}
-                            value={params.contractorShareRate ?? 50}
-                            onChange={(e) =>
-                              onChangeParams({
-                                contractorShareRate: Math.min(100, Math.max(0, Number(e.target.value))),
-                              })
-                            }
-                            className={`w-16 min-h-9 rounded-md border px-2 font-mono tabular-nums ${inputBg} ${focusRingClass}`}
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          className={`min-h-9 rounded-md border px-3 text-xs font-semibold transition-colors cursor-pointer ${focusRingClass} ${
-                            isDark
-                              ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
-                              : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
-                          }`}
-                          onClick={() => setFloorOperation({ action: 'auto', project: params })}
-                        >
-                          Otomatik paylaştır
-                        </button>
-                      </>
-                    )}
-                    {contractorUnitCount > 0 && (
-                      <button
-                        type="button"
-                        className={`min-h-9 rounded-md border px-3 text-xs font-semibold transition-colors cursor-pointer ${focusRingClass} ${
-                          isDark
-                            ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
-                            : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
-                        }`}
-                        onClick={() => setFloorOperation({ action: 'owners', project: params })}
-                      >
-                        Tümünü maliklere ata
-                      </button>
-                    )}
-                  </div>
-                </details>
-              </div>
-            )}
-
-            {viewMode === 'grid' && pendingFloorAction && (
-              <div
-                role="group"
-                aria-label="Toplu işlem onayı"
-                className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5 text-sm ${
-                  isDark
-                    ? 'border-amber-800/70 bg-amber-950/30 text-amber-100'
-                    : 'border-amber-200 bg-amber-50 text-amber-950'
-                }`}
-              >
-                <p>
-                  <strong className="tabular-nums">Tüm katlar · {distributionUnits.length} bölüm</strong>
-                  <span className="mt-0.5 block text-xs">
-                    {pendingFloorAction === 'equalize'
-                      ? 'Bölüm alanları yeniden dağıtılacak. Elle girilmiş alanlar değişebilir.'
-                      : pendingFloorAction === 'auto'
-                      ? `Üst katlardan başlayarak ${Math.round((distributionUnits.length * (params.contractorShareRate ?? 50)) / 100)} bölüm Müteahhit payına atanacak.`
-                      : 'Tüm bağımsız bölümler Malik 1, 2, 3... olarak atanacak.'}
-                  </span>
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    className={`min-h-9 rounded-lg border px-3 text-xs font-semibold cursor-pointer ${focusRingClass} ${
-                      isDark
-                        ? 'border-amber-700 bg-slate-900 text-amber-200 hover:bg-slate-800'
-                        : 'border-amber-300 bg-white text-amber-950 hover:bg-amber-100'
-                    }`}
-                    onClick={() => setFloorOperation(null)}
-                  >
-                    Vazgeç
-                  </button>
-                  <button
-                    type="button"
-                    className={`min-h-9 rounded-lg bg-amber-700 px-3.5 text-xs font-semibold text-white hover:bg-amber-800 cursor-pointer ${focusRingClass}`}
-                    onClick={() => {
-                      setFloorOperation(null);
-                      if (pendingFloorAction === 'equalize') {
-                        handleEqualizeFloorAreas();
-                      } else if (pendingFloorAction === 'owners') {
-                        setDistributionShares(new Set());
-                      } else {
-                        const count = Math.round((distributionUnits.length * (params.contractorShareRate ?? 50)) / 100);
-                        const units = [...distributionUnits].sort(
-                          (a, b) => (b.floorNumber ?? 0) - (a.floorNumber ?? 0) || b.id - a.id
-                        );
-                        setDistributionShares(new Set(units.slice(0, count).map((flat) => flat.id)));
-                      }
-                    }}
-                  >
-                    Uygula
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {equalizeSuccessToast && (
-              <p role="status" className={`text-xs font-semibold ${isDark ? 'text-indigo-300' : 'text-indigo-800'}`}>
-                {equalizeSuccessToast}
-              </p>
-            )}
-
-            {distributionUnits.length === 0 ? (
-              <p className={`py-2 text-sm ${textMuted}`}>Henüz bağımsız bölüm yok.</p>
-            ) : (
-              <div className="relative">
-                {viewMode === 'drawing' ? (
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className={`flex flex-wrap items-center gap-2 text-sm font-semibold ${textTitle}`}>
-                        <span>Şema içeriği</span>
-                        <select
-                          value={schematicDetailMode}
-                          onChange={(e) => setSchematicDetailMode(e.target.value as 'financial' | 'architectural')}
-                          className={`min-h-10 rounded-lg border px-3 text-sm ${inputBg} ${focusRingClass}`}
-                        >
-                          <option value="architectural">Mimari görünüm</option>
-                          <option value="financial">Mali detaylar</option>
-                        </select>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => exportSchematic('png')}
-                        className={`min-h-10 rounded-lg border px-3.5 text-sm font-semibold transition-colors cursor-pointer ${focusRingClass} ${
-                          isDark
-                            ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
-                            : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-                        }`}
-                      >
-                        PNG indir
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => exportSchematic('pdf')}
-                        className={`min-h-10 rounded-lg border px-3.5 text-sm font-semibold transition-colors cursor-pointer ${focusRingClass} ${
-                          isDark
-                            ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
-                            : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-                        }`}
-                      >
-                        PDF indir
-                      </button>
-                      <span className={`text-xs ${textMuted}`}>
-                        Pay türünü değiştirmek için daire rozetine tıklayın.
-                      </span>
-                    </div>
-
-                    <div className={`overflow-x-auto rounded-2xl border p-2 sm:p-4 ${isDark ? 'border-slate-700 bg-slate-950' : 'border-slate-200 bg-slate-50'}`}>
-                      <div
-                        ref={schematicRef}
-                        style={{ backgroundColor: '#f8fafc', padding: '16px' }}
-                        className="mx-auto min-w-[520px] max-w-4xl rounded-xl"
-                      >
-                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                          <h4 className="text-sm font-bold text-slate-800">Bina paylaşım şeması</h4>
-                          <div className="flex flex-wrap gap-2 text-xs font-semibold">
-                            <span className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-amber-900">
-                              Müteahhit
-                            </span>
-                            <span className="rounded border border-slate-300 bg-white px-2 py-1 text-slate-800">
-                              Malik 1, 2, 3...
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Building Floors Stacked */}
-                        <div className="flex flex-col w-full border-l-4 border-slate-300">
-                          {groupedFlats.map(([floor, floorFlats]) => {
-                            const sortedFloorFlats = [...floorFlats].sort((a, b) => a.id - b.id);
-                            const floorNum = Number(floor);
-                            const isMansard = sortedFloorFlats.some(
-                              (f) => f.flatType === 'mansard' || (f.description || '').toLowerCase().includes('mansart')
-                            );
-
-                            return (
-                              <div key={floor} className="flex group min-h-[82px]">
-                                {/* Floor Label (Elevation) */}
-                                <div className="w-24 shrink-0 flex items-center justify-end pr-3.5 text-[10px] font-mono border-r-2 border-slate-300 relative bg-slate-50/70 select-none">
-                                  <span className="absolute -right-[5px] w-2.5 h-[2px] bg-slate-400" />
-                                  <div className="text-right">
-                                    <div
-                                      className={`text-[9px] font-bold mt-0.5 tracking-wider ${
-                                        floorNum === 0 ? 'text-blue-700 font-black' : 'text-slate-500'
-                                      }`}
-                                    >
-                                      {floorNum === 0
-                                        ? 'Zemin Kat'
-                                        : floorNum > 0
-                                        ? `${floorNum}. Kat`
-                                        : `${Math.abs(floorNum)}. Bodrum Kat`}
-                                    </div>
-                                  </div>
-                                </div>
-
-                                {/* Floor Structure */}
-                                <div
-                                  style={{
-                                    backgroundColor: floorNum < 0 ? '#f8fafc' : floorNum === 0 ? '#f0f9ff' : '#ffffff',
-                                    borderBottom: floorNum === 0 ? '3px solid #64748b' : '2px solid #cbd5e1',
-                                  }}
-                                  className={`flex-1 flex gap-2 p-2.5 relative transition-colors ${
-                                    isMansard ? 'rounded-t-2xl border-t-4 border-slate-400 mt-2' : ''
-                                  }`}
-                                >
-                                  {sortedFloorFlats.map((flat) => {
-                                    const resolvedOwner = stage2FlatOwnerMap.get(flat.id);
-                                    const isContractor =
-                                      resolvedOwner?.isContractor ??
-                                      (contractorIds.has(flat.id) || !!flat.isContractorShare);
-                                    const ownerDisplayLabel =
-                                      resolvedOwner?.ownerLabel || (isContractor ? 'Müteahhit' : `Malik ${flat.id}`);
-
-                                    // Clean architectural hex color palette for html2canvas compatibility
-                                    const getFlatStyles = () => {
-                                      if (isContractor)
-                                        return { backgroundColor: '#fffbeb', borderColor: '#f59e0b', color: '#78350f' };
-                                      if (flat.flatType === 'shelter')
-                                        return { backgroundColor: '#f0fdf4', borderColor: '#86efac', color: '#14532d' };
-                                      if (flat.flatType === 'parking')
-                                        return { backgroundColor: '#f1f5f9', borderColor: '#94a3b8', color: '#1e293b' };
-                                      if (flat.flatType === 'storage')
-                                        return { backgroundColor: '#fff7ed', borderColor: '#fdba74', color: '#9a3412' };
-                                      if (flat.flatType === 'shop' || floorNum === 0)
-                                        return { backgroundColor: '#f0f7ff', borderColor: '#93c5fd', color: '#1e3a8a' };
-                                      if (floorNum < 0)
-                                        return { backgroundColor: '#f8fafc', borderColor: '#cbd5e1', color: '#334155' };
-                                      return { backgroundColor: '#ffffff', borderColor: '#e2e8f0', color: '#1e293b' };
-                                    };
-
-                                    const flatStyle = getFlatStyles();
-
-                                    return (
-                                      <div
-                                        key={flat.id}
-                                        style={{
-                                          backgroundColor: flatStyle.backgroundColor,
-                                          borderColor: flatStyle.borderColor,
-                                          color: flatStyle.color,
-                                          borderWidth: isContractor ? '2px' : '1.5px',
-                                          borderStyle: 'solid',
-                                        }}
-                                        className="flex min-h-[76px] min-w-[125px] flex-1 flex-col justify-between rounded-lg p-2"
-                                      >
-                                        {/* Kart Üst Başlık & Etkileşimli Paydaş Butonu */}
-                                        <div className="flex items-start justify-between gap-1 w-full">
-                                          <div className="flex flex-col text-left overflow-hidden">
-                                            <span
-                                              className="text-[10px] font-extrabold leading-tight text-slate-800 uppercase tracking-tight truncate"
-                                              title={ownerDisplayLabel}
-                                            >
-                                              {ownerDisplayLabel}
-                                            </span>
-                                            <span className="text-[8.5px] font-medium text-slate-500 leading-none mt-0.5">
-                                              {floorNum === 0
-                                                ? 'Zemin Kat'
-                                                : floorNum < 0
-                                                ? `${Math.abs(floorNum)}. Bodrum Kat`
-                                                : `${floorNum}. Kat`}
-                                            </span>
-                                          </div>
-
-                                          <button
-                                            type="button"
-                                            aria-pressed={isContractor}
-                                            aria-label={`${ownerDisplayLabel} payını ${isContractor ? 'Malik' : 'Müteahhit'} olarak değiştir`}
-                                            onClick={() => {
-                                              const nextIds = new Set(contractorIds);
-                                              if (isContractor) nextIds.delete(flat.id);
-                                              else nextIds.add(flat.id);
-                                              setDistributionShares(nextIds);
-                                            }}
-                                            className={`shrink-0 px-2 py-1 rounded text-[8.5px] font-black uppercase tracking-wider transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                                              isContractor
-                                                ? 'bg-amber-600 text-white hover:bg-amber-700'
-                                                : 'bg-slate-100 text-slate-700 border border-slate-300 hover:bg-slate-200'
-                                            }`}
-                                          >
-                                            {ownerDisplayLabel}
-                                          </button>
-                                        </div>
-
-                                        {/* Alan & Tip Bilgisi */}
-                                        <div className="flex items-center justify-between gap-1 mt-1.5 pt-1 border-t border-slate-200/70">
-                                          <div className="inline-flex items-center gap-1 text-[9.5px] font-bold text-slate-700 bg-white/90 px-1.5 py-0.5 rounded-md border border-slate-200/70 tabular-nums">
-                                            {flat.flatType === 'shop' || flat.flatType === 'basement_shop' ? (
-                                              <Store className="w-3 h-3 text-blue-600" />
-                                            ) : flat.flatType === 'shelter' ? (
-                                              <ShieldAlert className="w-3 h-3 text-emerald-600" />
-                                            ) : flat.flatType === 'parking' ? (
-                                              <Car className="w-3 h-3 text-slate-600" />
-                                            ) : flat.flatType === 'storage' ? (
-                                              <Box className="w-3 h-3 text-amber-600" />
-                                            ) : (
-                                              <Home className="w-3 h-3 text-indigo-600" />
-                                            )}
-                                            <span>{flat.area} m²</span>
-                                          </div>
-                                        </div>
-
-                                        {/* Finansal Detaylar (Sadece Malikler İçin ve Financial Modda) */}
-                                        {(() => {
-                                          if (schematicDetailMode !== 'financial') return null;
-                                          const fr = results.flatResults?.find((f) => f.id === flat.id);
-                                          if (
-                                            !fr ||
-                                            isContractor ||
-                                            flat.flatType === 'shelter' ||
-                                            flat.flatType === 'parking' ||
-                                            flat.flatType === 'storage'
-                                          ) {
-                                            return null;
-                                          }
-                                          return (
-                                            <div className="mt-1.5 pt-1 border-t border-slate-200/70 flex flex-col gap-0.5 text-[8.5px] tabular-nums">
-                                              <div className="flex items-center justify-between text-slate-600 font-medium">
-                                                <span>
-                                                  Birim: {new Intl.NumberFormat('tr-TR').format(Math.round(fr.effectiveUnitPrice || 0))} ₺
-                                                </span>
-                                                <span className="font-bold text-slate-800">
-                                                  {((fr.grossPay || 0) / 1_000_000).toFixed(2)}M ₺
-                                                </span>
-                                              </div>
-                                              <div className="bg-emerald-50 text-emerald-800 border border-emerald-300/90 px-1.5 py-0.5 rounded-md font-bold text-center text-[8.5px] tracking-tight">
-                                                Destekli: {new Intl.NumberFormat('tr-TR').format(Math.round(fr.netRemainingDebt || 0))} ₺
-                                              </div>
-                                            </div>
-                                          );
-                                        })()}
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    {visibleDistributionFloors.map(([floor, floorFlats]) => {
-                      const floorNumber = Number(floor);
-                      const title =
-                        floorNumber === 0
-                          ? 'Zemin kat'
-                          : floorNumber < 0
-                          ? `${Math.abs(floorNumber)}. bodrum kat`
-                          : `${floorNumber}. kat`;
-                      const area = floorFlats.reduce((sum, flat) => sum + (flat.area || 0), 0);
-                      return (
-                        <section
-                          key={floor}
-                          className={`overflow-hidden rounded-xl border ${
-                            isDark ? 'border-slate-800' : 'border-slate-200'
-                          }`}
-                        >
-                          <div
-                            className={`flex flex-wrap items-center justify-between gap-1 px-3.5 py-2 ${
-                              isDark ? 'bg-slate-800/80 text-slate-100' : 'bg-slate-100 text-slate-800'
-                            }`}
-                          >
-                            <h3 className="text-sm font-bold">{title}</h3>
-                            <span className={`text-xs font-semibold tabular-nums ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
-                              {floorFlats.length} bölüm · {area.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²
-                            </span>
-                          </div>
-                          <ul className={`divide-y ${isDark ? 'divide-slate-800 bg-slate-900' : 'divide-slate-100 bg-white'}`}>
-                            {[...floorFlats]
-                              .sort((a, b) => a.id - b.id)
-                              .map((flat) => {
-                                const resolvedOwner = stage2FlatOwnerMap.get(flat.id);
-                                const isContractor =
-                                  resolvedOwner?.isContractor ?? contractorIds.has(flat.id);
-                                const ownerDisplayLabel =
-                                  resolvedOwner?.ownerLabel || (isContractor ? 'Müteahhit' : `Malik ${flat.id}`);
-                                const result = results.flatResults?.find((item) => item.id === flat.id);
-                                const isShop = flat.flatType === 'shop' || flat.flatType === 'basement_shop';
-                                const currentSelectVal =
-                                  resolvedOwner?.selectValue ||
-                                  (isContractor ? 'contractor' : `owner:${stage2OwnerOptions[0]?.id || 'owner_auto_1'}`);
-
-                                return (
-                                  <li
-                                    key={flat.id}
-                                    className="grid grid-cols-2 items-center gap-x-3 gap-y-2 px-3.5 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_minmax(0,1fr)]"
-                                  >
-                                    <div className="min-w-0">
-                                      <p className={`break-words text-sm font-semibold ${textTitle}`}>
-                                        {ownerDisplayLabel}
-                                      </p>
-                                      <p className={`break-words text-xs ${textMuted}`}>
-                                        {flat.description || (isShop ? 'Dükkân' : 'Daire')}
-                                      </p>
-                                      {(flat.multiFloorLabel || result?.multiFloorLabel) && (
-                                        <p
-                                          className={`mt-0.5 text-[11px] font-medium tabular-nums ${
-                                            isDark ? 'text-indigo-300' : 'text-indigo-700'
-                                          }`}
-                                        >
-                                          {flat.multiFloorLabel || result?.multiFloorLabel}
-                                        </p>
-                                      )}
-                                      {result?.grantBlockedByOwnerLimit && !isContractor && (
-                                        <p
-                                          className={`mt-0.5 text-[11px] font-medium ${
-                                            isDark ? 'text-amber-300' : 'text-amber-700'
-                                          }`}
-                                        >
-                                          6306 Kuralı: Hibe #{result.grantUsedOnFlatId} nolu bölümde aktif (1 Malik = 1 Hibe)
-                                        </p>
-                                      )}
-                                    </div>
-                                    <span className={`whitespace-nowrap text-right text-xs font-semibold tabular-nums ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                                      {flat.area.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²
-                                    </span>
-                                    <select
-                                      aria-label={`${ownerDisplayLabel} pay türü`}
-                                      value={currentSelectVal}
-                                      onChange={(e) => {
-                                        const val = e.target.value;
-                                        const ids = new Set(contractorIds);
-                                        if (val === 'contractor') {
-                                          ids.add(flat.id);
-                                          setDistributionShares(ids);
-                                        } else if (val.startsWith('owner:')) {
-                                          const ownerId = val.slice('owner:'.length);
-                                          const targetOption =
-                                            stage2OwnerOptions.find((o) => o.id === ownerId) ||
-                                            stage2OwnerOptions[0];
-                                          ids.delete(flat.id);
-                                          const nextContractorIds = Array.from(ids);
-                                          const nextLandowners = stage2OwnerOptions.map((o) => o.record);
-                                          const rawNextFlats = (params.flats || []).map((f) => {
-                                            if (f.id !== flat.id) {
-                                              const otherCont = ids.has(f.id);
-                                              if (otherCont) {
-                                                return {
-                                                  ...f,
-                                                  isContractorShare: true,
-                                                  ownerId: undefined,
-                                                  name: 'Müteahhit',
-                                                };
-                                              }
-                                              const otherResolved = stage2FlatOwnerMap.get(f.id);
-                                              return {
-                                                ...f,
-                                                isContractorShare: false,
-                                                ownerId: otherResolved?.ownerId || f.ownerId,
-                                                name: otherResolved?.ownerLabel || f.name,
-                                              };
-                                            }
-                                            return {
-                                              ...f,
-                                              isContractorShare: false,
-                                              ownerId: targetOption.id,
-                                              name: targetOption.label,
-                                              tc:
-                                                targetOption.record.tcOrTaxNo &&
-                                                targetOption.record.tcOrTaxNo.trim()
-                                                  ? targetOption.record.tcOrTaxNo
-                                                  : f.tc,
-                                            };
-                                          });
-                                          const enforcedFlats = enforceSingleGrantPerOwnerOnFlats(
-                                            rawNextFlats,
-                                            nextLandowners,
-                                            nextContractorIds
-                                          );
-                                          onChangeParams({
-                                            contractorFlatIds: nextContractorIds,
-                                            flats: enforcedFlats,
-                                            landowners: nextLandowners,
-                                          });
-                                        }
-                                      }}
-                                      className={`min-h-10 w-full min-w-0 rounded-lg border px-2.5 text-xs font-semibold ${focusRingClass} ${
-                                        isContractor
-                                          ? isDark
-                                            ? 'border-amber-700 bg-amber-950/50 text-amber-200'
-                                            : 'border-amber-300 bg-amber-50 text-amber-900'
-                                          : inputBg
-                                      }`}
-                                    >
-                                      {stage2OwnerOptions.map((ownerOpt) => (
-                                        <option key={ownerOpt.id} value={`owner:${ownerOpt.id}`}>
-                                          {ownerOpt.label}
-                                        </option>
-                                      ))}
-                                      <option value="contractor">Müteahhit</option>
-                                    </select>
-                                    <label className={`min-w-0 text-xs ${textMuted}`}>
-                                      <span>{isContractor ? 'Satış değeri (TL)' : 'Özel fiyat (TL/m²)'}</span>
-                                      <input
-                                        type="number"
-                                        inputMode="decimal"
-                                        min={0}
-                                        step="any"
-                                        aria-label={`${flat.name} ${isContractor ? 'satış değeri (TL)' : 'özel fiyatı (TL/m²)'}`}
-                                        value={(isContractor ? flat.salePrice : flat.manualUnitPrice) ?? ''}
-                                        placeholder={
-                                          isContractor
-                                            ? 'Otomatik'
-                                            : result
-                                            ? String(Math.round(result.effectiveUnitPrice))
-                                            : 'Standart'
-                                        }
-                                        onChange={(e) =>
-                                          setDistributionPrice(
-                                            flat.id,
-                                            isContractor ? 'salePrice' : 'manualUnitPrice',
-                                            e.target.value
-                                          )
-                                        }
-                                        className={`mt-1 min-h-9 w-full rounded-lg border px-2.5 text-sm font-mono tabular-nums ${inputBg} ${focusRingClass}`}
-                                      />
-                                    </label>
-                                  </li>
-                                );
-                              })}
-                          </ul>
-                        </section>
-                      );
-                    })}
-                  </div>
-                )}
+                      {floorLabel}: {floorFlats.length} bölüm · {floorArea.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} m²
+                    </span>
+                  );
+                })}
               </div>
             )}
           </section>
@@ -2791,6 +1920,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
             onNavigateToUnits={() => goToStage(2)}
             onNavigateToCost={() => goToStage(7)}
             onNavigateToOffer={() => goToStage(8, undefined, { stage8SubView: 'offer' })}
+            onNavigateToPricing={() => goToStage(1, 'stage2OfferUnitPriceInput')}
             theme={theme}
           />
 
@@ -3933,14 +3063,14 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       <div className="self-end">
                         <button
                           type="button"
-                          onClick={() => goToStage(3, 'stage2OfferUnitPriceInput')}
+                          onClick={() => goToStage(1, 'stage2OfferUnitPriceInput')}
                           className={`w-full sm:w-auto min-h-10 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${focusRingClass} ${
                             isDark
                               ? 'border-indigo-700 bg-indigo-950/60 hover:bg-indigo-950 text-indigo-200'
                               : 'border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800'
                           }`}
                         >
-                          Teklif m² fiyatlarını düzenle
+                          Teklif m² fiyatlarını düzenle (1. Aşama)
                         </button>
                       </div>
                     </div>
