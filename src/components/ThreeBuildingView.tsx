@@ -38,8 +38,8 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { BuildingModelParams, CameraPresetType, FacadeStyleType, LightingPresetType } from '../types';
-import { calculateFootprint, generateFacadeConfigs, getPolygonEdges, getPolygonBounds, isPointInPolygon, getPolygonCentroid, buildQuadrilateralPolygon, resolveThreeBuildingFootprint } from '../utils/footprintUtils';
-import { getFacadeStyleConfig, WALL_COLOR_PRESETS, ROOF_COLOR_PRESETS, ACCENT_COLOR_PRESETS, FRAME_COLOR_PRESETS } from '../utils/buildingModelUtils';
+import { calculateFootprint, generateFacadeConfigs, getPolygonEdges, getPolygonBounds, isPointInPolygon, getPolygonCentroid, resolveThreeBuildingFootprint } from '../utils/footprintUtils';
+import { getFacadeStyleConfig, WALL_COLOR_PRESETS, ROOF_COLOR_PRESETS, ACCENT_COLOR_PRESETS, FRAME_COLOR_PRESETS, calculateBuildingMetrics } from '../utils/buildingModelUtils';
 import {
   getRectangularInteriorBounds,
   clampInteriorRect2D,
@@ -48,6 +48,11 @@ import {
   clampFacadeElementSpan,
   computeEntranceStepsLayout,
   insetPolygon2D,
+  computeWindowWallLayout,
+  computeDoorWallPiers,
+  computePolygonEdgeBasis,
+  filterValidRoads,
+  computeRoadPlacement,
 } from '../utils/buildingGeometryClamp';
 import { PhotorealisticRenderModal } from './PhotorealisticRenderModal';
 
@@ -125,6 +130,90 @@ function createShapeFromPolygon(pts: Array<{ x: number; y: number }>, centerX: n
   shape.lineTo(first.x - centerX, first.y - centerY);
 
   return shape;
+}
+
+/**
+ * Clips a 2D polygon against half-plane `a * x + b * y + c >= 0` (Sutherland-Hodgman).
+ */
+function clipPolygonHalfPlane2D(
+  pts: Array<{ x: number; y: number }>,
+  a: number,
+  b: number,
+  c: number
+): Array<{ x: number; y: number }> {
+  if (pts.length < 3) return [];
+  const evalFn = (p: { x: number; y: number }) => a * p.x + b * p.y + c;
+  const output: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < pts.length; i++) {
+    const curr = pts[i];
+    const next = pts[(i + 1) % pts.length];
+    const dc = evalFn(curr);
+    const dn = evalFn(next);
+    const currIn = dc >= -1e-6;
+    const nextIn = dn >= -1e-6;
+    if (currIn && nextIn) {
+      output.push(next);
+    } else if (currIn && !nextIn) {
+      const denom = dc - dn;
+      const t = Math.abs(denom) > 1e-9 ? dc / denom : 0;
+      output.push({ x: curr.x + t * (next.x - curr.x), y: curr.y + t * (next.y - curr.y) });
+    } else if (!currIn && nextIn) {
+      const denom = dc - dn;
+      const t = Math.abs(denom) > 1e-9 ? dc / denom : 0;
+      output.push({ x: curr.x + t * (next.x - curr.x), y: curr.y + t * (next.y - curr.y) });
+      output.push(next);
+    }
+  }
+  return output.length >= 3 ? output : [];
+}
+
+function disposeObject3DTree(root: THREE.Object3D) {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  const textures = new Set<THREE.Texture>();
+
+  const textureProps = [
+    'map',
+    'lightMap',
+    'bumpMap',
+    'normalMap',
+    'specularMap',
+    'roughnessMap',
+    'metalnessMap',
+    'aoMap',
+    'emissiveMap',
+    'alphaMap',
+    'envMap',
+    'displacementMap',
+  ] as const;
+
+  root.traverse((obj) => {
+    if (obj instanceof THREE.InstancedMesh) {
+      if (obj.geometry) geometries.add(obj.geometry);
+      obj.dispose();
+    } else if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.LineSegments || obj instanceof THREE.LineLoop) {
+      if (obj.geometry) geometries.add(obj.geometry);
+    }
+    const meshAny = obj as { material?: THREE.Material | THREE.Material[] };
+    if (meshAny.material) {
+      const mats = Array.isArray(meshAny.material) ? meshAny.material : [meshAny.material];
+      mats.forEach((m) => {
+        if (!m) return;
+        materials.add(m);
+        const rec = m as unknown as Record<string, unknown>;
+        textureProps.forEach((prop) => {
+          const val = rec[prop];
+          if (val && typeof val === 'object' && 'isTexture' in (val as Record<string, unknown>)) {
+            textures.add(val as THREE.Texture);
+          }
+        });
+      });
+    }
+  });
+
+  geometries.forEach((g) => g.dispose());
+  textures.forEach((t) => t.dispose());
+  materials.forEach((m) => m.dispose());
 }
 
 function pointToSegmentDistance(x: number, y: number, x1: number, y1: number, x2: number, y2: number): number {
@@ -628,6 +717,9 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
   const pmremGeneratorRef = useRef<THREE.PMREMGenerator | null>(null);
   const envRenderTargetRef = useRef<THREE.WebGLRenderTarget | null>(null);
   const isSoftwareGlRef = useRef<boolean>(false);
+  const requestRenderRef = useRef<(() => void) | null>(null);
+  const explodeRatioRef = useRef<number>(0);
+  const isPlayingSunRef = useRef<boolean>(isPlayingSun);
   const cameraAnimRef = useRef<{
     active: boolean;
     pos: THREE.Vector3;
@@ -640,6 +732,13 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
   // View settings
   const [explodeRatio, setExplodeRatio] = useState<number>(0);
+  explodeRatioRef.current = explodeRatio;
+  isPlayingSunRef.current = isPlayingSun;
+  const resolvedFootprint = React.useMemo(() => resolveThreeBuildingFootprint(params || {}), [params]);
+  const footprintCalc = React.useMemo(
+    () => calculateFootprint(params.footprintInputMode || 'directArea', params as any),
+    [params]
+  );
   const [isWireframe, setIsWireframe] = useState<boolean>(false);
   const [showDebugOverlay, setShowDebugOverlay] = useState<boolean>(params.showDebugOverlay3D || false);
   const [selectedFloor, setSelectedFloor] = useState<number | 'all' | 'basement'>('all');
@@ -657,6 +756,15 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
   const lightingMode = sceneAppearance?.lightingMode ?? localLightingMode;
   const showStreetNames = sceneAppearance?.showStreetNames ?? localStreetNames;
   const setLightingMode = sceneAppearance?.onLightingChange ?? setLocalLightingMode;
+  const effectiveLightingPreset: LightingPresetType = solarMode
+    ? activeLightingPreset
+    : lightingMode === 'day'
+    ? 'midday'
+    : lightingMode === 'night'
+    ? 'blue_hour'
+    : activeLightingPreset === 'sunrise'
+    ? 'sunrise'
+    : 'sunset';
 
   const effectiveSurfaceRotation = surfaceRotation !== undefined ? surfaceRotation : (params.surfaceRotation !== undefined ? params.surfaceRotation : (buildingRotation || params.buildingRotation || 0));
 
@@ -709,20 +817,10 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
     const previousBuildingRotation = buildingGroupRef.current?.rotation.y ?? roadsGroupRef.current?.rotation.y ?? 0;
 
-    // Remove existing building group
+    // Remove existing building group & free all GPU resources including textures
     if (buildingGroupRef.current) {
       scene.remove(buildingGroupRef.current);
-      buildingGroupRef.current.traverse((child) => {
-        if (child instanceof THREE.InstancedMesh) child.dispose();
-        if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
-          child.geometry.dispose();
-          if (Array.isArray(child.material)) {
-            child.material.forEach((m) => m.dispose());
-          } else {
-            child.material.dispose();
-          }
-        }
-      });
+      disposeObject3DTree(buildingGroupRef.current);
     }
 
     const buildingGroup = new THREE.Group();
@@ -1122,18 +1220,31 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
       opacity: isXRay ? 0.45 : 1.0,
     });
 
-    const glassMaterial = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(0xf1f5f9).lerp(new THREE.Color(colors.glass), 0.22),
-      emissive: isNightScene ? 0xf59e0b : 0x000000,
-      emissiveIntensity: isNightScene ? 0.14 : 0,
-      // Rough transmission softens the view through the pane and keeps glass reflections.
-      transmission: 0.9,
-      roughness: 0.68,
-      thickness: 0.08,
-      clearcoat: 0.2,
-      clearcoatRoughness: 0.32,
-      wireframe: effectiveWireframe,
-    });
+    const isSoftGl = isSoftwareGlRef.current;
+    const glassMaterial = isSoftGl
+      ? new THREE.MeshStandardMaterial({
+          color: new THREE.Color(0xf1f5f9).lerp(new THREE.Color(colors.glass), 0.35),
+          emissive: isNightScene ? 0xf59e0b : 0x000000,
+          emissiveIntensity: isNightScene ? 0.14 : 0,
+          roughness: 0.25,
+          metalness: 0.25,
+          transparent: true,
+          opacity: 0.42,
+          depthWrite: false,
+          wireframe: effectiveWireframe,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: new THREE.Color(0xf1f5f9).lerp(new THREE.Color(colors.glass), 0.22),
+          emissive: isNightScene ? 0xf59e0b : 0x000000,
+          emissiveIntensity: isNightScene ? 0.14 : 0,
+          // Rough transmission softens the view through the pane and keeps glass reflections.
+          transmission: 0.9,
+          roughness: 0.68,
+          thickness: 0.08,
+          clearcoat: 0.2,
+          clearcoatRoughness: 0.32,
+          wireframe: effectiveWireframe,
+        });
 
     const frameMaterial = new THREE.MeshStandardMaterial({
       color: colors.frame,
@@ -1238,12 +1349,42 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
       color: 0xfef3c7, // Warm white downlight
     });
 
+    const lobbyFloorMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      roughness: 0.1,
+      metalness: 0.15,
+    });
+    const stairConcreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.6, metalness: 0.1 });
+    const landingMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3, metalness: 0.2 });
+    const coreShearWallMat = new THREE.MeshStandardMaterial({ color: 0xcfd8dc, roughness: 0.9 });
+    const elevatorDoorMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.85, roughness: 0.2 });
+    const handrailMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.9, roughness: 0.1 });
+    const handleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.92, roughness: 0.12 });
+    const stepMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.72, metalness: 0.08 });
+    const bsMat = new THREE.MeshStandardMaterial({
+      color: 0x52525b,
+      roughness: 0.9,
+      wireframe: effectiveWireframe,
+      transparent: isXRay,
+      opacity: isXRay ? 0.24 : 1.0,
+      depthWrite: !isXRay,
+    });
+    const parapetSolidMat = new THREE.MeshStandardMaterial({
+      color: isLight ? 0xcbd5e1 : 0x475569,
+      roughness: 0.6,
+    });
+    const elevIndicatorMat = new THREE.MeshBasicMaterial({ color: 0x0284c7 });
+    const canopyLedMat = new THREE.MeshBasicMaterial({ color: 0xffedd5 });
+    const entrySignMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const balconyEdgeLineMat = new THREE.LineBasicMaterial({ color: colors.frame });
+    const accentBandMatCache = new Map<number, THREE.MeshStandardMaterial>();
+
     // Floor thickness
     const slabThickness = 0.25;
     const colSize = 0.45;
     const totalFloors = N + B;
 
-    // Pre-calculate floor heights and base Y positions to support taller ground floor shop
+    // Pre-calculate floor heights and nominal base Y positions (explodeRatio applied on floorGroup.position.y)
     const floorHeights: number[] = [];
     const floorBaseYs: number[] = [];
 
@@ -1256,22 +1397,19 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
       floorHeights.push(fh);
     }
 
-    // Now calculate baseY relative to ground floor (index B) at Y = 0
+    // Calculate nominal baseY relative to ground floor (index B) at Y = 0
     for (let f = 0; f < totalFloors; f++) {
       let heightOffset = 0;
       if (f >= B) {
-        // Above or at ground level
         for (let i = B; i < f; i++) {
           heightOffset += floorHeights[i];
         }
       } else {
-        // Below ground level (basements)
         for (let i = f; i < B; i++) {
           heightOffset -= floorHeights[i];
         }
       }
-      const explodeOffset = (f - B) * (explodeRatio * 4.5);
-      floorBaseYs.push(heightOffset + explodeOffset);
+      floorBaseYs.push(heightOffset);
     }
 
     // Stable ground-floor polygon bounds so cantilevered upper floors expand outward instead of shifting backward
@@ -1292,8 +1430,12 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
       const floorGroup = new THREE.Group();
       floorGroup.name = `Floor_${floorIndex}`;
+      floorGroup.userData = {
+        isFloorGroup: true,
+        floorOrderFromGround: floorIndex,
+      };
+      floorGroup.position.y = floorIndex * (explodeRatioRef.current * 4.5);
 
-      // Calculate base Y position with explosion factor
       const baseY = floorBaseYs[f];
 
       // Determine floor dimensions accounting for cantilevers on upper floors
@@ -1364,15 +1506,15 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         }
       }
 
-      // Ceiling slab (Kat Tablası) if top floor or when floor is isolated
-      const shouldRenderTopSlab = isTopFloor || (selectedFloor !== 'all' && !isCutaway);
+      // Ceiling slab (Kat Tablası) if top floor or when floor is isolated (omitted in cutaway so rooms stay open)
+      const shouldRenderTopSlab = (isTopFloor && !isCutaway) || (selectedFloor !== 'all' && !isCutaway);
       if (shouldRenderTopSlab) {
         const topSlab = new THREE.Mesh(slabGeo, slabMaterial);
         if (isCustomPoly) {
           topSlab.rotation.x = Math.PI / 2;
           topSlab.position.set(0, baseY + currentFloorH + slabThickness, 0);
         } else {
-          topSlab.position.set(floorCenterX, baseY + currentFloorH, floorCenterZ);
+          topSlab.position.set(floorCenterX, baseY + currentFloorH + slabThickness / 2, floorCenterZ);
         }
         topSlab.castShadow = true;
         floorGroup.add(topSlab);
@@ -1638,7 +1780,7 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         }
       } else if (!isBasement) {
         const intWallThick = 0.12;
-        const intWallH = roomHeight;
+        const intWallH = isCutaway ? Math.max(1.05, roomHeight * 0.72) : roomHeight;
         const floorFinishY = baseY + slabThickness + 0.02;
 
         // Helper to clamp any rectangular room finish slab strictly inside exterior walls
@@ -1803,96 +1945,124 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         if (isGroundFloor && !isShopFloor) {
           // ================= LOBBY & GROUND FLOOR ENTRANCE (Giriş Holü, Rüzgarlık, Posta Kutuları) =================
           const mainEntranceIdx = params.mainEntranceFacadeIndex || 0;
-          
-          const lobbyFloorMat = new THREE.MeshStandardMaterial({
-            color: 0xf8fafc,
-            roughness: 0.1,
-            metalness: 0.15,
-          });
-
-          // Width & depth of entrance lobby / vestibule clamped strictly inside interior footprint
-          const maxLobbySpanX = Math.max(1.2, interiorBounds.maxX - interiorBounds.minX - 0.3);
-          const maxLobbySpanZ = Math.max(1.2, interiorBounds.maxZ - interiorBounds.minZ - 0.3);
-          const lobbyW = Math.max(1.2, Math.min(W * 0.65, maxLobbySpanX, params.entranceLobbyWidth || 3.2));
           const lobbyDepthReq = Math.max(1.2, Math.min(D * 0.65, params.entranceLobbyDepth || 4.0));
 
-          if (mainEntranceIdx === 0) {
-            // FRONT FACADE ENTRANCE (+Z)
-            const lobbySpan = clampLobbySpan(safeCoreCenterZ + safeSD / 2, interiorBounds.maxZ, lobbyDepthReq, 1);
-            if (lobbySpan) {
-              const clampedLobbyX = Math.max(interiorBounds.minX + lobbyW / 2, Math.min(interiorBounds.maxX - lobbyW / 2, safeCoreCenterX));
-              addClampedFloorFinish(clampedLobbyX, lobbySpan.center, lobbyW, lobbySpan.length, lobbyFloorMat, floorFinishY + 0.015);
-              createWallWithDoor(lobbySpan.length, false, clampedLobbyX - lobbyW / 2, lobbySpan.center, true, 0);
-              createWallWithDoor(lobbySpan.length, false, clampedLobbyX + lobbyW / 2, lobbySpan.center, true, 0);
+          let entWallX = floorCenterX;
+          let entWallZ = floorCenterZ + floorD / 2;
+          let entRotY = 0;
+          let entLen = floorW;
 
-              if (lobbySpan.windbreakPos !== null && isPointInsideFootprint(clampedLobbyX, lobbySpan.windbreakPos, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.28)) {
-                const windbreakW = Math.min(lobbyW - 0.16, maxLobbySpanX - 0.2);
-                if (windbreakW > 0.6) {
-                  const windbreakMesh = new THREE.Mesh(safeBox(windbreakW, roomHeight * 0.9, 0.08), glassMaterial);
-                  windbreakMesh.position.set(clampedLobbyX, midY, lobbySpan.windbreakPos);
-                  floorGroup.add(windbreakMesh);
-                }
+          if (isCustomPoly && activePolyPts && bounds) {
+            const polyBasis = computePolygonEdgeBasis(activePolyPts, bounds.centerX, bounds.centerY);
+            const entEdge = polyBasis.edges[mainEntranceIdx % polyBasis.edges.length] || polyBasis.edges[0];
+            if (entEdge) {
+              entWallX = entEdge.midX;
+              entWallZ = entEdge.midZ;
+              entRotY = entEdge.rotationY;
+              entLen = entEdge.length;
+            }
+          } else {
+            const rectIdx = ((mainEntranceIdx % 4) + 4) % 4;
+            if (rectIdx === 0) {
+              entWallX = floorCenterX;
+              entWallZ = floorCenterZ + floorD / 2;
+              entRotY = 0;
+              entLen = floorW;
+            } else if (rectIdx === 1) {
+              entWallX = floorCenterX + floorW / 2;
+              entWallZ = floorCenterZ;
+              entRotY = Math.PI / 2;
+              entLen = floorD;
+            } else if (rectIdx === 2) {
+              entWallX = floorCenterX;
+              entWallZ = floorCenterZ - floorD / 2;
+              entRotY = Math.PI;
+              entLen = floorW;
+            } else {
+              entWallX = floorCenterX - floorW / 2;
+              entWallZ = floorCenterZ;
+              entRotY = -Math.PI / 2;
+              entLen = floorD;
+            }
+          }
+
+          if (entLen >= 1.5) {
+            const lobbyW = Math.max(1.2, Math.min(entLen - 0.5, floorW * 0.65, params.entranceLobbyWidth || 3.2));
+            const entDoor = computeDoorWallPiers(entLen, params.entranceDoorWidth || 2.2, params.entranceOffset || 0);
+            const maxLocalShift = Math.max(0, (entLen - lobbyW) / 2 - 0.25);
+            const localDoorX = Math.max(-maxLocalShift, Math.min(maxLocalShift, entDoor.doorOffsetX));
+
+            const sinR = Math.sin(entRotY);
+            const cosR = Math.cos(entRotY);
+            const toWorldXZ = (lx: number, lz: number) => ({
+              wx: entWallX + lx * cosR + lz * sinR,
+              wz: entWallZ - lx * sinR + lz * cosR,
+            });
+
+            const coreRadiusX = safeSW / 2 + (elevCountTarget > 0 ? safeEW + 0.45 : 0.25);
+            const coreRadiusZ = Math.max(safeSD, safeED) / 2 + 0.25;
+            let actualDepth = 0;
+            const stepDepth = 0.25;
+            for (let dTry = 0.7; dTry <= lobbyDepthReq; dTry += stepDepth) {
+              const probeZ = -(0.25 + dTry);
+              const leftProbe = toWorldXZ(localDoorX - lobbyW / 2 + 0.1, probeZ);
+              const midProbe = toWorldXZ(localDoorX, probeZ);
+              const rightProbe = toWorldXZ(localDoorX + lobbyW / 2 - 0.1, probeZ);
+
+              const insideFootprint =
+                isPointInsideFootprint(leftProbe.wx, leftProbe.wz, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.24) &&
+                isPointInsideFootprint(midProbe.wx, midProbe.wz, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.24) &&
+                isPointInsideFootprint(rightProbe.wx, rightProbe.wz, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.24);
+
+              const hitsCore =
+                Math.abs(midProbe.wx - safeCoreCenterX) < coreRadiusX &&
+                Math.abs(midProbe.wz - safeCoreCenterZ) < coreRadiusZ;
+
+              if (!insideFootprint || hitsCore) break;
+              actualDepth = dTry;
+            }
+
+            if (actualDepth >= 0.85) {
+              const lobbyGroup = new THREE.Group();
+              lobbyGroup.position.set(entWallX, 0, entWallZ);
+              lobbyGroup.rotation.y = entRotY;
+              floorGroup.add(lobbyGroup);
+
+              const centerLocalZ = -0.25 - actualDepth / 2;
+              const finishMesh = new THREE.Mesh(safeBox(lobbyW, 0.02, actualDepth), lobbyFloorMat);
+              finishMesh.position.set(localDoorX, floorFinishY + 0.015, centerLocalZ);
+              finishMesh.receiveShadow = true;
+              lobbyGroup.add(finishMesh);
+
+              for (const sideSign of [-1, 1]) {
+                const sideWall = new THREE.Mesh(safeBox(intWallThick, intWallH, actualDepth), interiorWallMat);
+                sideWall.position.set(localDoorX + sideSign * (lobbyW / 2), midY, centerLocalZ);
+                sideWall.castShadow = true;
+                sideWall.receiveShadow = true;
+                lobbyGroup.add(sideWall);
               }
 
-              const mbDepth = Math.min(1.6, lobbySpan.length * 0.65);
-              const mbX = clampedLobbyX - lobbyW / 2 + 0.12;
-              if (mbDepth >= 0.4 && isPointInsideFootprint(mbX, lobbySpan.center, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.28)) {
+              if (actualDepth >= 1.55) {
+                const windbreakZ = -0.25 - Math.min(1.6, actualDepth * 0.48);
+                const windbreakW = Math.max(0.6, lobbyW - 0.16);
+                const windbreakMesh = new THREE.Mesh(safeBox(windbreakW, roomHeight * 0.9, 0.08), glassMaterial);
+                windbreakMesh.position.set(localDoorX, midY, windbreakZ);
+                lobbyGroup.add(windbreakMesh);
+              }
+
+              const mbDepth = Math.min(1.4, actualDepth * 0.55);
+              if (mbDepth >= 0.4) {
                 const mbMesh = new THREE.Mesh(safeBox(0.2, 1.2, mbDepth), woodFurnitureMat);
-                mbMesh.position.set(mbX, baseY + slabThickness + 0.9, lobbySpan.center);
-                floorGroup.add(mbMesh);
+                mbMesh.position.set(localDoorX - lobbyW / 2 + 0.14, baseY + slabThickness + 0.9, centerLocalZ);
+                lobbyGroup.add(mbMesh);
               }
-            }
-          } else if (mainEntranceIdx === 2) {
-            // BACK FACADE ENTRANCE (-Z)
-            const lobbySpan = clampLobbySpan(safeCoreCenterZ - safeSD / 2, interiorBounds.minZ, lobbyDepthReq, -1);
-            if (lobbySpan) {
-              const clampedLobbyX = Math.max(interiorBounds.minX + lobbyW / 2, Math.min(interiorBounds.maxX - lobbyW / 2, safeCoreCenterX));
-              addClampedFloorFinish(clampedLobbyX, lobbySpan.center, lobbyW, lobbySpan.length, lobbyFloorMat, floorFinishY + 0.015);
-              createWallWithDoor(lobbySpan.length, false, clampedLobbyX - lobbyW / 2, lobbySpan.center, true, 0);
-              createWallWithDoor(lobbySpan.length, false, clampedLobbyX + lobbyW / 2, lobbySpan.center, true, 0);
-
-              if (lobbySpan.windbreakPos !== null && isPointInsideFootprint(clampedLobbyX, lobbySpan.windbreakPos, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.28)) {
-                const windbreakW = Math.min(lobbyW - 0.16, maxLobbySpanX - 0.2);
-                if (windbreakW > 0.6) {
-                  const windbreakMesh = new THREE.Mesh(safeBox(windbreakW, roomHeight * 0.9, 0.08), glassMaterial);
-                  windbreakMesh.position.set(clampedLobbyX, midY, lobbySpan.windbreakPos);
-                  floorGroup.add(windbreakMesh);
-                }
-              }
-
-              const mbDepth = Math.min(1.6, lobbySpan.length * 0.65);
-              const mbX = clampedLobbyX - lobbyW / 2 + 0.12;
-              if (mbDepth >= 0.4 && isPointInsideFootprint(mbX, lobbySpan.center, isCustomPoly, activePolyPts, bounds, floorW, floorD, floorCenterX, floorCenterZ, 0.28)) {
-                const mbMesh = new THREE.Mesh(safeBox(0.2, 1.2, mbDepth), woodFurnitureMat);
-                mbMesh.position.set(mbX, baseY + slabThickness + 0.9, lobbySpan.center);
-                floorGroup.add(mbMesh);
-              }
-            }
-          } else if (mainEntranceIdx === 1) {
-            // RIGHT FACADE ENTRANCE (+X)
-            const lobbySpan = clampLobbySpan(safeCoreCenterX + safeSW / 2 + safeEW, interiorBounds.maxX, lobbyDepthReq, 1);
-            if (lobbySpan) {
-              const sideLobbyW = Math.min(lobbyW, maxLobbySpanZ);
-              const clampedLobbyZ = Math.max(interiorBounds.minZ + sideLobbyW / 2, Math.min(interiorBounds.maxZ - sideLobbyW / 2, safeCoreCenterZ));
-              addClampedFloorFinish(lobbySpan.center, clampedLobbyZ, lobbySpan.length, sideLobbyW, lobbyFloorMat, floorFinishY + 0.015);
-              createWallWithDoor(lobbySpan.length, true, lobbySpan.center, clampedLobbyZ - sideLobbyW / 2, true, 0);
-              createWallWithDoor(lobbySpan.length, true, lobbySpan.center, clampedLobbyZ + sideLobbyW / 2, true, 0);
-            }
-          } else if (mainEntranceIdx === 3) {
-            // LEFT FACADE ENTRANCE (-X)
-            const lobbySpan = clampLobbySpan(safeCoreCenterX - safeSW / 2, interiorBounds.minX, lobbyDepthReq, -1);
-            if (lobbySpan) {
-              const sideLobbyW = Math.min(lobbyW, maxLobbySpanZ);
-              const clampedLobbyZ = Math.max(interiorBounds.minZ + sideLobbyW / 2, Math.min(interiorBounds.maxZ - sideLobbyW / 2, safeCoreCenterZ));
-              addClampedFloorFinish(lobbySpan.center, clampedLobbyZ, lobbySpan.length, sideLobbyW, lobbyFloorMat, floorFinishY + 0.015);
-              createWallWithDoor(lobbySpan.length, true, lobbySpan.center, clampedLobbyZ - sideLobbyW / 2, true, 0);
-              createWallWithDoor(lobbySpan.length, true, lobbySpan.center, clampedLobbyZ + sideLobbyW / 2, true, 0);
             }
           }
 
           // Connecting general circulation walls (kat holü) so everything is enclosed properly
           createWallWithDoor(W * 0.85, true, safeCoreCenterX, safeCoreCenterZ + coreHallDistZ, true, 0);
           createWallWithDoor(W * 0.85, true, safeCoreCenterX, safeCoreCenterZ - coreHallDistZ, true, 0);
+
 
         } else if (flatsPerFloor === 1) {
           // ================= SINGLE FLAT (Tam Kat Lüks Rezidans) =================
@@ -2114,13 +2284,6 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         const coreGroup = new THREE.Group();
         coreGroup.position.set(safeCoreCenterX, 0, safeCoreCenterZ);
 
-        // Core Materials
-        const stairConcreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.6, metalness: 0.1 });
-        const landingMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3, metalness: 0.2 });
-        const coreShearWallMat = new THREE.MeshStandardMaterial({ color: 0xcfd8dc, roughness: 0.9 });
-        const elevatorDoorMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.85, roughness: 0.2 });
-        const handrailMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.9, roughness: 0.1 });
-
         // Use the clamped safeSW / safeSD / safeEW / safeED so core never overflows exterior walls!
         const maxCoreW = isCustomPoly ? safeSW : Math.max(1.2, (interiorBounds.maxX - interiorBounds.minX) * 0.45);
         const maxCoreD = isCustomPoly ? safeSD : Math.max(2.0, (interiorBounds.maxZ - interiorBounds.minZ) * 0.65);
@@ -2215,7 +2378,7 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           // Digital Call Button & Indicator (Kat Göstergesi)
           const indicatorMesh = new THREE.Mesh(
             safeBox(0.2, 0.35, 0.04),
-            new THREE.MeshBasicMaterial({ color: 0x0284c7 })
+            elevIndicatorMat
           );
           indicatorMesh.position.set(elevPosX + elevW * 0.45, baseY + slabThickness + 1.3, elevPosZ + elevD / 2 + 0.08);
           coreGroup.add(indicatorMesh);
@@ -2257,7 +2420,6 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           glass.position.set(doorX, frame.position.y, facadeZ + 0.13);
           wallGroup.add(glass);
 
-          const handleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.18 });
           const handle = new THREE.Mesh(safeCylinder(0.022, 0.022, 0.75, 8), handleMat);
           handle.position.set(doorX + side * doorW * 0.28, baseY + slabThickness + 1.1, facadeZ + 0.17);
           wallGroup.add(handle);
@@ -2272,7 +2434,6 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           }
 
           const stepsCount = Math.max(0, Math.min(8, params.entranceStepsCount ?? 3));
-          const stepMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.72 });
           const shopSteps = computeEntranceStepsLayout(stepsCount, baseY, slabThickness, doorW, doorX, facadeLength, facadeZ, 0.3);
           shopSteps.forEach((st) => {
             const stepMesh = new THREE.Mesh(safeBox(st.width, st.height, st.depth), stepMat);
@@ -2288,101 +2449,74 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         };
 
         // COMMERCIAL STOREFRONT FAÇADE (VİTRİN, TABELA BANDI VE GİRİŞ MARKİZİ)
-        if (isCustomPoly && activePolyPts) {
-          const bounds = getPolygonBounds(activePolyPts);
-          const edges = getPolygonEdges(activePolyPts);
-          const activeFacadeConfigs = generateFacadeConfigs(
-            activePolyPts.length,
-            params.facadeConfigs,
-            params.mainEntranceFacadeIndex || 0
-          );
-
-          let signedArea = 0;
-          for (let i = 0; i < activePolyPts.length; i++) {
-            const j = (i + 1) % activePolyPts.length;
-            signedArea += (activePolyPts[i].x * activePolyPts[j].y - activePolyPts[j].x * activePolyPts[i].y);
+        const renderShopFacade = (
+          wallGroup: THREE.Group,
+          length: number,
+          wallThick: number,
+          isEntrance: boolean,
+          isBlind: boolean,
+          hasBuildingEntrance: boolean,
+          isCutawayFace: boolean
+        ) => {
+          if (isCutawayFace) {
+            const curb = new THREE.Mesh(safeBox(length, 0.32, wallThick), wallMaterial);
+            curb.position.set(0, baseY + slabThickness + 0.16, 0);
+            curb.castShadow = !isXRay;
+            wallGroup.add(curb);
+            return;
           }
-          const isCW = signedArea > 0;
 
-          edges.forEach((edge, idx) => {
-            const x1 = edge.start.x - bounds.centerX;
-            const z1 = edge.start.y - bounds.centerY;
-            const x2 = edge.end.x - bounds.centerX;
-            const z2 = edge.end.y - bounds.centerY;
-
-            const dx = x2 - x1;
-            const dz = z2 - z1;
-            const length = Math.sqrt(dx * dx + dz * dz);
-
-            const normalX = isCW ? dz / length : -dz / length;
-            const normalZ = isCW ? -dx / length : dx / length;
-
-            const midX = (x1 + x2) / 2;
-            const midZ = (z1 + z2) / 2;
-
-            const wallThick = 0.25;
-            const wallCenterX = midX - normalX * (wallThick / 2);
-            const wallCenterZ = midZ - normalZ * (wallThick / 2);
-            const rotationY = Math.atan2(normalX, normalZ);
-
-            const cfg = activeFacadeConfigs[idx] || {
-              isEntrance: idx === (params.mainEntranceFacadeIndex || 0),
-              windowCountPerFloor: 2,
-            };
-            const isEntrance = cfg.isEntrance || idx === (params.mainEntranceFacadeIndex || 0);
-            const isBlind = (cfg as any).windowCountPerFloor === 0;
-
-            const wallGroup = new THREE.Group();
-            wallGroup.position.set(wallCenterX, 0, wallCenterZ);
-            wallGroup.rotation.y = rotationY;
-            floorGroup.add(wallGroup);
-            const hasBuildingEntrance = idx === (params.mainEntranceFacadeIndex || 0);
-            const buildingEntrance = hasBuildingEntrance && !isBlind
-              ? {
-                  doorW: Math.max(0.9, Math.min(params.entranceDoorWidth || 1.25, length * 0.28)),
-                  side: (params.entranceOffset || 0) > 0 ? 1 : -1,
-                }
-              : null;
-
-            if (isBlind) {
-              // Completely SOLID wall for blind facades!
-              const solidShopWall = new THREE.Mesh(safeBox(length, roomHeight, wallThick), wallMaterial);
-              solidShopWall.position.set(0, midY, 0);
-              solidShopWall.castShadow = !isXRay;
-              wallGroup.add(solidShopWall);
-            } else {
-              // Beautiful Glass Storefront Vitrine with Fascia
-              const vitrineHeight = roomHeight - 0.75;
-              const fasciaHeight = 0.75;
-
-              // Illuminated Signage Fascia Band
-              const fasciaGeo = safeBox(length, fasciaHeight, wallThick);
-              const fasciaMesh = new THREE.Mesh(fasciaGeo, shopSignFasciaMat);
-              fasciaMesh.position.set(0, baseY + slabThickness + vitrineHeight + fasciaHeight / 2, 0);
-              fasciaMesh.castShadow = true;
-              wallGroup.add(fasciaMesh);
-
-              if (isEntrance) {
-                const signBarGeo = safeBox(Math.min(length * 0.7, 4.0), 0.35, 0.02);
-                const signBarMesh = new THREE.Mesh(signBarGeo, shopSignGlowMat);
-                signBarMesh.position.set(0, baseY + slabThickness + vitrineHeight + fasciaHeight / 2, 0); // flush
-                wallGroup.add(signBarMesh);
-
-                const canopyDepth = 0.1;
-                const canopyGeo = safeBox(Math.min(length * 0.8, 3.2), 0.05, canopyDepth);
-                const canopyMesh = new THREE.Mesh(canopyGeo, frameMaterial);
-                canopyMesh.position.set(0, baseY + slabThickness + vitrineHeight + 0.025, -wallThick / 2 + canopyDepth / 2); // recessed
-                canopyMesh.castShadow = true;
-                wallGroup.add(canopyMesh);
+          const buildingEntrance = hasBuildingEntrance && !isBlind
+            ? {
+                doorW: Math.max(0.9, Math.min(params.entranceDoorWidth || 1.25, length * 0.28)),
+                side: (params.entranceOffset || 0) > 0 ? 1 : -1,
               }
+            : null;
 
-              // Full Height Storefront Glass Panels (Geniş Alüminyum Vitrin Camları)
+          if (isBlind) {
+            const solidShopWall = new THREE.Mesh(safeBox(length, roomHeight, wallThick), wallMaterial);
+            solidShopWall.position.set(0, midY, 0);
+            solidShopWall.castShadow = !isXRay;
+            wallGroup.add(solidShopWall);
+          } else {
+            const vitrineHeight = roomHeight - 0.75;
+            const fasciaHeight = 0.75;
+
+            const fasciaGeo = safeBox(length, fasciaHeight, wallThick);
+            const fasciaMesh = new THREE.Mesh(fasciaGeo, shopSignFasciaMat);
+            fasciaMesh.position.set(0, baseY + slabThickness + vitrineHeight + fasciaHeight / 2, 0);
+            fasciaMesh.castShadow = true;
+            wallGroup.add(fasciaMesh);
+
+            if (isEntrance) {
+              const signBarGeo = safeBox(Math.min(length * 0.7, 4.0), 0.35, 0.03);
+              const signBarMesh = new THREE.Mesh(signBarGeo, shopSignGlowMat);
+              signBarMesh.position.set(0, baseY + slabThickness + vitrineHeight + fasciaHeight / 2, wallThick / 2 + 0.025);
+              wallGroup.add(signBarMesh);
+
+              const canopyDepth = Math.max(0.6, Math.min(1.6, params.entranceCanopyDepth || 1.0));
+              const maxCanopyLen = buildingEntrance
+                ? Math.max(0, length - buildingEntrance.doorW - 0.85)
+                : length * 0.82;
+              if (maxCanopyLen >= 0.8) {
+                const canopyW = Math.min(maxCanopyLen, 3.2);
+                const canopyX = buildingEntrance ? -buildingEntrance.side * Math.min(0.65, length * 0.18) : 0;
+                const canopySpan = clampFacadeElementSpan(canopyX, canopyW, length, 0.06);
+                if (canopySpan) {
+                  const canopyMesh = new THREE.Mesh(safeBox(canopySpan.length, 0.06, canopyDepth), frameMaterial);
+                  canopyMesh.position.set(canopySpan.center, baseY + slabThickness + vitrineHeight + 0.03, wallThick / 2 + canopyDepth / 2);
+                  canopyMesh.castShadow = true;
+                  wallGroup.add(canopyMesh);
+                }
+              }
+            }
+
+            if (length > 0.3) {
               const glassVitrineGeo = safeBox(length - 0.2, vitrineHeight, 0.08);
               const glassVitrineMesh = new THREE.Mesh(glassVitrineGeo, glassMaterial);
               glassVitrineMesh.position.set(0, baseY + slabThickness + vitrineHeight / 2, 0);
               wallGroup.add(glassVitrineMesh);
 
-              // Storefront Vertical Aluminum Mullions
               const mullionCount = Math.max(2, Math.floor(length / 2));
               for (let m = 0; m <= mullionCount; m++) {
                 const mx = -(length - 0.2) / 2 + ((length - 0.2) / mullionCount) * m;
@@ -2391,24 +2525,62 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
                 mulMesh.position.set(mx, baseY + slabThickness + vitrineHeight / 2, 0);
                 wallGroup.add(mulMesh);
               }
+            }
 
-              if (isEntrance) {
-                // Commercial Entrance Glass Doors with Stainless Handles recessed (içten birleşik)
-                const doorW = Math.min(1.8, length * 0.5, buildingEntrance ? Math.max(0.8, length - buildingEntrance.doorW - 0.5) : Infinity);
-                const doorH = Math.min(2.4, vitrineHeight - 0.2);
-                const doorFrameMesh = new THREE.Mesh(safeBox(doorW, doorH, 0.14), frameMaterial);
-                const shopDoorX = buildingEntrance ? buildingEntrance.side * Math.min(0.55, length * 0.16) : 0;
-                doorFrameMesh.position.set(shopDoorX, baseY + slabThickness + doorH / 2, -wallThick / 4);
-                wallGroup.add(doorFrameMesh);
+            if (isEntrance) {
+              const doorW = Math.min(1.8, length * 0.5, buildingEntrance ? Math.max(0.8, length - buildingEntrance.doorW - 0.55) : Infinity);
+              const doorH = Math.min(2.4, vitrineHeight - 0.2);
+              const shopDoorX = buildingEntrance ? -buildingEntrance.side * Math.min(0.65, length * 0.18) : 0;
+              const doorFrameMesh = new THREE.Mesh(safeBox(doorW, doorH, 0.1), frameMaterial);
+              doorFrameMesh.position.set(shopDoorX, baseY + slabThickness + doorH / 2, 0.04);
+              wallGroup.add(doorFrameMesh);
 
-                const doorGlass = new THREE.Mesh(safeBox(doorW - 0.15, doorH - 0.15, 0.06), glassMaterial);
-                doorGlass.position.copy(doorFrameMesh.position);
-                wallGroup.add(doorGlass);
+              const doorGlass = new THREE.Mesh(safeBox(Math.max(0.4, doorW - 0.15), Math.max(0.5, doorH - 0.15), 0.05), glassMaterial);
+              doorGlass.position.set(shopDoorX, baseY + slabThickness + doorH / 2, 0.055);
+              wallGroup.add(doorGlass);
+
+              for (const hSide of [-0.15, 0.15]) {
+                const handle = new THREE.Mesh(safeCylinder(0.025, 0.025, 0.9, 8), handleMat);
+                handle.position.set(shopDoorX + hSide, baseY + slabThickness + 1.1, 0.115);
+                wallGroup.add(handle);
               }
             }
-            if (hasBuildingEntrance && !isBlind) {
-              addShopBuildingEntrance(wallGroup, length, wallThick);
-            }
+          }
+
+          if (hasBuildingEntrance && !isBlind) {
+            addShopBuildingEntrance(wallGroup, length, wallThick);
+          }
+        };
+
+        if (isCustomPoly && activePolyPts) {
+          const bounds = getPolygonBounds(activePolyPts);
+          const polyBasis = computePolygonEdgeBasis(activePolyPts, bounds.centerX, bounds.centerY);
+          const activeFacadeConfigs = generateFacadeConfigs(
+            activePolyPts.length,
+            params.facadeConfigs,
+            params.mainEntranceFacadeIndex || 0
+          );
+
+          polyBasis.edges.forEach((edge, idx) => {
+            const wallThick = 0.25;
+            const wallCenterX = edge.midX - edge.normalX * (wallThick / 2);
+            const wallCenterZ = edge.midZ - edge.normalZ * (wallThick / 2);
+
+            const cfg = activeFacadeConfigs[idx] || {
+              isEntrance: idx === (params.mainEntranceFacadeIndex || 0),
+              windowCountPerFloor: 2,
+            };
+            const isEntrance = cfg.isEntrance || idx === (params.mainEntranceFacadeIndex || 0);
+            const isBlind = (cfg as any).windowCountPerFloor === 0;
+            const hasBuildingEntrance = idx === (params.mainEntranceFacadeIndex || 0);
+            const isCutawayFace = isCutaway && (edge.normalZ > 0.15 || edge.normalX > 0.15);
+
+            const wallGroup = new THREE.Group();
+            wallGroup.position.set(wallCenterX, 0, wallCenterZ);
+            wallGroup.rotation.y = edge.rotationY;
+            floorGroup.add(wallGroup);
+
+            renderShopFacade(wallGroup, edge.length, wallThick, isEntrance, isBlind, hasBuildingEntrance, isCutawayFace);
           });
         } else {
           // Standard Rectangular Shop
@@ -2433,95 +2605,15 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
             };
             const isEntrance = cfg.isEntrance || wall.idx === (params.mainEntranceFacadeIndex || 0);
             const isBlind = (cfg as any).windowCountPerFloor === 0;
+            const hasBuildingEntrance = wall.idx === (params.mainEntranceFacadeIndex || 0);
+            const isCutawayFace = isCutaway && (wall.idx === 0 || wall.idx === 1);
 
             const wallGroup = new THREE.Group();
             wallGroup.position.set(wall.x, 0, wall.z);
             wallGroup.rotation.y = wall.rotationY;
             floorGroup.add(wallGroup);
 
-            if (isBlind) {
-              // Completely SOLID wall for blind facades!
-              const solidShopWall = new THREE.Mesh(safeBox(wall.length, roomHeight, backWallThick), wallMaterial);
-              solidShopWall.position.set(0, midY, 0);
-              solidShopWall.castShadow = !isXRay;
-              wallGroup.add(solidShopWall);
-            } else {
-              // Beautiful Glass Storefront Vitrine with Fascia
-              const vitrineHeight = roomHeight - 0.75;
-              const fasciaHeight = 0.75;
-
-              // Illuminated Signage Fascia Band
-              const fasciaGeo = safeBox(wall.length, fasciaHeight, backWallThick);
-              const fasciaMesh = new THREE.Mesh(fasciaGeo, shopSignFasciaMat);
-              fasciaMesh.position.set(0, baseY + slabThickness + vitrineHeight + fasciaHeight / 2, 0);
-              fasciaMesh.castShadow = true;
-              wallGroup.add(fasciaMesh);
-
-              if (isEntrance) {
-                const signBarGeo = safeBox(Math.min(wall.length * 0.7, 4.0), 0.35, 0.02);
-                const signBarMesh = new THREE.Mesh(signBarGeo, shopSignGlowMat);
-                signBarMesh.position.set(0, baseY + slabThickness + vitrineHeight + fasciaHeight / 2, 0); // flush
-                wallGroup.add(signBarMesh);
-
-                const canopyDepth = 0.1;
-                const canopyGeo = safeBox(Math.min(wall.length * 0.85, 3.2), 0.05, canopyDepth);
-                const canopyMesh = new THREE.Mesh(canopyGeo, frameMaterial);
-                canopyMesh.position.set(0, baseY + slabThickness + vitrineHeight + 0.025, -backWallThick / 2 + canopyDepth / 2); // recessed
-                canopyMesh.castShadow = true;
-                wallGroup.add(canopyMesh);
-              }
-
-              // Full Height Storefront Glass Panels (Geniş Alüminyum Vitrin Camları)
-              const glassVitrineGeo = safeBox(wall.length - 0.2, vitrineHeight, 0.08);
-              const glassVitrineMesh = new THREE.Mesh(glassVitrineGeo, glassMaterial);
-              glassVitrineMesh.position.set(0, baseY + slabThickness + vitrineHeight / 2, 0);
-              wallGroup.add(glassVitrineMesh);
-
-              // Storefront Vertical Aluminum Mullions
-              const mullionCount = Math.max(2, Math.floor(wall.length / 2));
-              for (let m = 0; m <= mullionCount; m++) {
-                const mx = -(wall.length - 0.2) / 2 + ((wall.length - 0.2) / mullionCount) * m;
-                const mulGeo = safeBox(0.08, vitrineHeight, 0.12);
-                const mulMesh = new THREE.Mesh(mulGeo, frameMaterial);
-                mulMesh.position.set(mx, baseY + slabThickness + vitrineHeight / 2, 0);
-                wallGroup.add(mulMesh);
-              }
-
-              if (isEntrance) {
-                // Commercial Entrance Glass Doors with Stainless Handles recessed (içten birleşik)
-                const hasBuildingEntrance = wall.idx === (params.mainEntranceFacadeIndex || 0);
-                const buildingDoorW = Math.max(0.9, Math.min(params.entranceDoorWidth || 1.25, wall.length * 0.28));
-                const buildingDoorSide = (params.entranceOffset || 0) > 0 ? 1 : -1;
-                const doorW = Math.min(1.8, wall.length * 0.5, hasBuildingEntrance ? Math.max(0.8, wall.length - buildingDoorW - 0.5) : Infinity);
-                const doorH = Math.min(2.4, vitrineHeight - 0.2);
-                const doorFrameGeo = safeBox(doorW, doorH, 0.14);
-                const doorFrameMesh = new THREE.Mesh(doorFrameGeo, frameMaterial);
-                const shopDoorX = hasBuildingEntrance ? buildingDoorSide * Math.min(0.55, wall.length * 0.16) : 0;
-                doorFrameMesh.position.set(shopDoorX, baseY + slabThickness + doorH / 2, -backWallThick / 4);
-                wallGroup.add(doorFrameMesh);
-
-                const doorGlass = new THREE.Mesh(
-                  safeBox(doorW - 0.15, doorH - 0.15, 0.06),
-                  glassMaterial
-                );
-                doorGlass.position.copy(doorFrameMesh.position);
-                wallGroup.add(doorGlass);
-
-                // Vertical steel handles recessed
-                for (const hSide of [-0.15, 0.15]) {
-                  const handle = new THREE.Mesh(
-                    safeCylinder(0.025, 0.025, 0.9, 8),
-                    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.1 })
-                  );
-                  handle.position.set(shopDoorX + hSide, baseY + slabThickness + 1.1, -backWallThick / 4 + 0.06);
-                  wallGroup.add(handle);
-                }
-              }
-            }
-
-            if (wall.idx === (params.mainEntranceFacadeIndex || 0) && !isBlind) {
-              addShopBuildingEntrance(wallGroup, wall.length, backWallThick);
-            }
+            renderShopFacade(wallGroup, wall.length, backWallThick, isEntrance, isBlind, hasBuildingEntrance, isCutawayFace);
           });
         }
       } else if (!isBasement) {
@@ -2535,61 +2627,33 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           params.mainEntranceFacadeIndex || 0
         );
 
-        let wallDefs: Array<{ name: string; length: number; x: number; z: number; rotationY: number; isCustom: boolean }> = [];
+        let wallDefs: Array<{ name: string; length: number; x: number; z: number; rotationY: number; nx: number; nz: number; isCustom: boolean }> = [];
         if (isCustomPoly && activePolyPts && basePolyBounds) {
           const currentFloorWallPts = isCantileverFloor
             ? createOffsetPolygon(activePolyPts, (i) => getFacadeCantilever(i))
             : activePolyPts;
-          const edges = getPolygonEdges(currentFloorWallPts);
+          const polyBasis = computePolygonEdgeBasis(currentFloorWallPts, basePolyBounds.centerX, basePolyBounds.centerY);
 
-          // Calculate signed area to know clockwise vs counter-clockwise winding
-          let signedArea = 0;
-          for (let i = 0; i < currentFloorWallPts.length; i++) {
-            const j = (i + 1) % currentFloorWallPts.length;
-            signedArea += (currentFloorWallPts[i].x * currentFloorWallPts[j].y - currentFloorWallPts[j].x * currentFloorWallPts[i].y);
-          }
-          const isCCW = signedArea > 0;
-
-          wallDefs = edges.map((edge, idx) => {
-            const x1 = edge.start.x - basePolyBounds.centerX;
-            const z1 = edge.start.y - basePolyBounds.centerY;
-            const x2 = edge.end.x - basePolyBounds.centerX;
-            const z2 = edge.end.y - basePolyBounds.centerY;
-
-            const dx = x2 - x1;
-            const dz = z2 - z1;
-            const length = Math.sqrt(dx * dx + dz * dz);
-
-            // Unit outward normal
-            const normalX = isCCW ? dz / length : -dz / length;
-            const normalZ = isCCW ? -dx / length : dx / length;
-
-            // Midpoint of edge
-            const midX = (x1 + x2) / 2;
-            const midZ = (z1 + z2) / 2;
-
-            // Inset wall center by wallThick / 2 so outer face is exactly flush with the slab edge
-            const wallCenterX = midX - normalX * (wallThick / 2);
-            const wallCenterZ = midZ - normalZ * (wallThick / 2);
-
-            // Rotation so local +Z points along outward normal (where windows, door canopies, balconies face)
-            const rotationY = Math.atan2(normalX, normalZ);
-
+          wallDefs = polyBasis.edges.map((edge, idx) => {
+            const wallCenterX = edge.midX - edge.normalX * (wallThick / 2);
+            const wallCenterZ = edge.midZ - edge.normalZ * (wallThick / 2);
             return {
               name: `Cephe ${idx + 1}`,
-              length: length,
+              length: edge.length,
               x: wallCenterX,
               z: wallCenterZ,
-              rotationY: rotationY,
-              isCustom: true
+              rotationY: edge.rotationY,
+              nx: edge.normalX,
+              nz: edge.normalZ,
+              isCustom: true,
             };
           });
         } else {
           wallDefs = [
-            { name: 'Ön Cephe', length: floorW, x: floorCenterX, z: floorCenterZ + floorD / 2 - wallThick / 2, rotationY: 0, isCustom: false },
-            { name: 'Sağ Cephe', length: Math.max(0.1, floorD - 2 * wallThick), x: floorCenterX + floorW / 2 - wallThick / 2, z: floorCenterZ, rotationY: Math.PI / 2, isCustom: false },
-            { name: 'Arka Cephe', length: floorW, x: floorCenterX, z: floorCenterZ - floorD / 2 + wallThick / 2, rotationY: Math.PI, isCustom: false },
-            { name: 'Sol Cephe', length: Math.max(0.1, floorD - 2 * wallThick), x: floorCenterX - floorW / 2 + wallThick / 2, z: floorCenterZ, rotationY: -Math.PI / 2, isCustom: false },
+            { name: 'Ön Cephe', length: floorW, x: floorCenterX, z: floorCenterZ + floorD / 2 - wallThick / 2, rotationY: 0, nx: 0, nz: 1, isCustom: false },
+            { name: 'Sağ Cephe', length: Math.max(0.1, floorD - 2 * wallThick), x: floorCenterX + floorW / 2 - wallThick / 2, z: floorCenterZ, rotationY: Math.PI / 2, nx: 1, nz: 0, isCustom: false },
+            { name: 'Arka Cephe', length: floorW, x: floorCenterX, z: floorCenterZ - floorD / 2 + wallThick / 2, rotationY: Math.PI, nx: 0, nz: -1, isCustom: false },
+            { name: 'Sol Cephe', length: Math.max(0.1, floorD - 2 * wallThick), x: floorCenterX - floorW / 2 + wallThick / 2, z: floorCenterZ, rotationY: -Math.PI / 2, nx: -1, nz: 0, isCustom: false },
           ];
         }
 
@@ -2606,41 +2670,54 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           const isEntranceFacade = !cfg.isAdjacent && (cfg.isEntrance || wIdx === (params.mainEntranceFacadeIndex || 0));
           const winCount = typeof cfg.windowCountPerFloor === 'number' ? cfg.windowCountPerFloor : (wIdx === 0 ? 3 : 2);
           
-          // Under TR regulations, a blind facade (windowCountPerFloor === 0) cannot have balconies
-          const hasBalc = winCount === 0 ? false : (cfg.hasBalcony && floorIndex > 0);
-          const balcCount = winCount === 0 ? 0 : (cfg.balconyCountPerFloor || 1);
-
           const wallGroup = new THREE.Group();
           wallGroup.position.set(wDef.x, 0, wDef.z);
           wallGroup.rotation.y = wDef.rotationY;
           floorGroup.add(wallGroup);
 
           const localW = wDef.length;
+
+          // Cutaway mode: lower front/right exterior walls to a low sill curb so interior rooms are open to view
+          if (isCutaway && (wDef.nz > 0.15 || wDef.nx > 0.15)) {
+            const curb = new THREE.Mesh(safeBox(localW, 0.32, wallThick), wallMaterial);
+            curb.position.set(0, baseY + slabThickness + 0.16, 0);
+            curb.castShadow = !isXRay;
+            wallGroup.add(curb);
+            return;
+          }
+
           const { groundFacade, accentBand, windowProfile } = getFacadeSceneOptions(activeFacadeConfigs[wIdx]);
           const accent = accentBand ? FACADE_ACCENTS[accentBand] : undefined;
           if (accent && !cfg.isAdjacent && !isXRay) {
-            const band = new THREE.Mesh(safeBox(localW, 0.12, 0.035), new THREE.MeshStandardMaterial({
-              color: accent.color, roughness: 0.75,
-            }));
+            let accentMat = accentBandMatCache.get(accent.color);
+            if (!accentMat) {
+              accentMat = new THREE.MeshStandardMaterial({ color: accent.color, roughness: 0.75 });
+              accentBandMatCache.set(accent.color, accentMat);
+            }
+            const band = new THREE.Mesh(safeBox(localW, 0.12, 0.035), accentMat);
             band.position.set(0, baseY + slabThickness / 2, wallThick / 2 + 0.03);
             wallGroup.add(band);
           }
 
+          let facadeHasWindowOpening = winCount > 0;
           const groundTreatment = isGroundFloor && !isEntranceFacade && !cfg.isAdjacent ? groundFacade : 'project';
-          if ((groundTreatment === 'garage' || groundTreatment === 'storefront') && localW >= 2.2) {
+          if ((groundTreatment === 'garage' || groundTreatment === 'storefront') && localW >= 2.6) {
+            facadeHasWindowOpening = false;
             const garage = groundTreatment === 'garage';
-            const openingWidth = Math.min(garage ? 3.6 : 5.4, localW - 0.6);
+            const openingWidth = Math.max(0.8, Math.min(garage ? 3.6 : 5.4, localW - 0.6));
             const openingHeight = Math.min(garage ? 2.45 : 2.7, roomHeight - 0.15);
-            const pierWidth = (localW - openingWidth) / 2;
+            const pierWidth = Math.max(0.1, (localW - openingWidth) / 2);
             for (const sign of [-1, 1]) {
               const pier = new THREE.Mesh(safeBox(pierWidth, roomHeight, wallThick), wallMaterial);
               pier.position.set(sign * (openingWidth + pierWidth) / 2, midY, 0);
               wallGroup.add(pier);
             }
             const lintelHeight = roomHeight - openingHeight;
-            const lintel = new THREE.Mesh(safeBox(openingWidth, lintelHeight, wallThick), wallMaterial);
-            lintel.position.set(0, baseY + slabThickness + openingHeight + lintelHeight / 2, 0);
-            wallGroup.add(lintel);
+            if (lintelHeight > 0.05) {
+              const lintel = new THREE.Mesh(safeBox(openingWidth, lintelHeight, wallThick), wallMaterial);
+              lintel.position.set(0, baseY + slabThickness + openingHeight + lintelHeight / 2, 0);
+              wallGroup.add(lintel);
+            }
 
             const panel = new THREE.Mesh(safeBox(openingWidth, openingHeight, 0.06), garage ? frameMaterial : glassMaterial);
             panel.position.set(0, baseY + slabThickness + openingHeight / 2, 0);
@@ -2655,14 +2732,13 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
               wallGroup.add(trim);
             }
           } else if (isGroundFloor && isEntranceFacade) {
-            const doorW = Math.max(1.2, Math.min(localW - 0.6, params.entranceDoorWidth || 2.2));
+            facadeHasWindowOpening = false;
+            const { doorW, doorOffsetX, leftPierW, rightPierW } = computeDoorWallPiers(
+              localW,
+              params.entranceDoorWidth || 2.2,
+              params.entranceOffset || 0
+            );
             const doorH = Math.min(params.entranceDoorHeight || 2.4, roomHeight - 0.2);
-            const userOffset = params.entranceOffset || 0;
-            const maxOffset = Math.max(0, (localW - doorW - 0.6) / 2);
-            const doorOffsetX = Math.max(-maxOffset, Math.min(maxOffset, userOffset));
-
-            const leftPierW = Math.max(0.2, (localW / 2 + doorOffsetX - doorW / 2));
-            const rightPierW = Math.max(0.2, (localW / 2 - doorOffsetX - doorW / 2));
 
             // Left pier
             const leftPier = new THREE.Mesh(safeBox(leftPierW, roomHeight, wallThick), wallMaterial);
@@ -2692,19 +2768,18 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
             wallGroup.add(doorFrameMesh);
 
             // Entrance Door Safety Glass
-            const doorGlass = new THREE.Mesh(safeBox(doorW - 0.2, doorH - 0.2, 0.06), glassMaterial);
+            const doorGlass = new THREE.Mesh(safeBox(Math.max(0.35, doorW - 0.2), Math.max(0.5, doorH - 0.2), 0.06), glassMaterial);
             doorGlass.position.copy(doorFrameMesh.position);
             doorGlass.position.z += 0.04;
             wallGroup.add(doorGlass);
 
             // Vertical Center Mullion for Double Leaf Entrance Door
-            const centerMullion = new THREE.Mesh(safeBox(0.06, doorH - 0.1, 0.1), frameMaterial);
+            const centerMullion = new THREE.Mesh(safeBox(0.06, Math.max(0.5, doorH - 0.1), 0.1), frameMaterial);
             centerMullion.position.copy(doorGlass.position);
             centerMullion.position.z += 0.01;
             wallGroup.add(centerMullion);
 
             // Stainless Steel Door Pull Handles (Krom Giriş Kapısı Kolları)
-            const handleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.95, roughness: 0.1 });
             for (const hSign of [-0.08, 0.08]) {
               const handleMesh = new THREE.Mesh(safeCylinder(0.02, 0.02, 0.85, 8), handleMat);
               handleMesh.position.set(doorOffsetX + hSign, baseY + slabThickness + 1.1, recessZ + 0.08);
@@ -2723,7 +2798,7 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
               // Canopy Underside LED Spotlight Strip
               const ledStrip = new THREE.Mesh(
                 safeBox(canopySpan.length * 0.8, 0.02, 0.1),
-                new THREE.MeshBasicMaterial({ color: 0xffedd5 })
+                canopyLedMat
               );
               ledStrip.position.set(canopySpan.center, baseY + slabThickness + doorH + 0.015, wallThick / 2 + canopyDepth * 0.6);
               wallGroup.add(ledStrip);
@@ -2732,7 +2807,6 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
             // Entrance Steps / Landing (Giriş Basamakları & Sahanlığı)
             const stepsCount = Math.max(0, Math.min(8, params.entranceStepsCount ?? 3));
             if (stepsCount > 0) {
-              const stepMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7, metalness: 0.1 });
               const resSteps = computeEntranceStepsLayout(stepsCount, baseY, slabThickness, doorW, doorOffsetX, localW, wallThick / 2, 0.32);
               resSteps.forEach((st) => {
                 const stepMesh = new THREE.Mesh(safeBox(st.width, st.height, st.depth), stepMat);
@@ -2743,168 +2817,172 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
             }
 
             // Illuminated Building Name & Address Plate (Işıklı Bina Giriş Tabelası)
-            const signMesh = new THREE.Mesh(safeBox(doorW * 0.85, 0.35, 0.04), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+            const signMesh = new THREE.Mesh(safeBox(Math.max(0.4, doorW * 0.85), 0.35, 0.04), entrySignMat);
             signMesh.position.set(doorOffsetX, baseY + slabThickness + doorH + 0.38, wallThick / 2 + 0.021);
             wallGroup.add(signMesh);
-          } else if (winCount === 0) {
-            const solidWall = new THREE.Mesh(safeBox(localW, roomHeight, wallThick), wallMaterial);
-            solidWall.position.set(0, midY, 0);
-            solidWall.castShadow = !isXRay; solidWall.receiveShadow = true;
-            wallGroup.add(solidWall);
           } else {
             const profile = FACADE_WINDOW_PROFILES[windowProfile ?? 'standard']
               ?? FACADE_WINDOW_PROFILES.standard;
-            const openingWidth = Math.max(0.05, (localW - (winCount + 1) * 0.12) / winCount);
-            const winWidth = Math.min(profile.width, openingWidth,
-              profile === FACADE_WINDOW_PROFILES.standard ? Math.max(0.05, (localW - 1) / (winCount + 1)) : Infinity);
-            const winSill = Math.min(profile.sill, roomHeight * 0.45);
-            const winHeight = Math.min(profile.height, roomHeight - winSill);
-            const pierW = (localW - winCount * winWidth) / (winCount + 1);
+            const winLayout = computeWindowWallLayout(
+              localW,
+              winCount,
+              profile.width,
+              profile === FACADE_WINDOW_PROFILES.standard
+            );
 
-            // Pre-calculate balcony center positions on this wall
-            const balcXPositions: number[] = [];
-            if (hasBalc && bD > 0.3) {
-              for (let b = 0; b < balcCount; b++) {
-                const bx = balcCount === 1 ? -localW * 0.22 : (b === 0 ? -localW * 0.25 : localW * 0.25);
-                balcXPositions.push(bx);
-              }
-            }
+            if (winLayout.winCount === 0) {
+              facadeHasWindowOpening = false;
+              const solidWall = new THREE.Mesh(safeBox(localW, roomHeight, wallThick), wallMaterial);
+              solidWall.position.set(0, midY, 0);
+              solidWall.castShadow = !isXRay; solidWall.receiveShadow = true;
+              wallGroup.add(solidWall);
+            } else {
+              const effectiveWinCount = winLayout.winCount;
+              const winWidth = winLayout.winWidth;
+              const pierW = winLayout.pierW;
+              const winSill = Math.min(profile.sill, roomHeight * 0.45);
+              const winHeight = Math.min(profile.height, roomHeight - winSill);
 
-            // Find window opening index closest to each balcony position
-            const balconyOpeningIndices = new Set<number>();
-            balcXPositions.forEach((bx) => {
-              let closestIdx = 0;
-              let minDist = Infinity;
-              for (let p = 0; p < winCount; p++) {
-                const px = -localW / 2 + pierW / 2 + p * (pierW + winWidth);
-                const wx = px + pierW / 2 + winWidth / 2;
-                const dist = Math.abs(wx - bx);
-                if (dist < minDist) {
-                  minDist = dist;
-                  closestIdx = p;
+              const balcCountWall = cfg.balconyCountPerFloor || 1;
+              const canPlaceBalcony = !cfg.isAdjacent && cfg.hasBalcony && floorIndex > 0 && bD > 0.3;
+              const balcXPositions: number[] = [];
+              if (canPlaceBalcony) {
+                for (let b = 0; b < balcCountWall; b++) {
+                  const bx = balcCountWall === 1 ? -localW * 0.22 : (b === 0 ? -localW * 0.25 : localW * 0.25);
+                  balcXPositions.push(bx);
                 }
               }
-              balconyOpeningIndices.add(closestIdx);
-            });
 
-            // Fallback: Ensure at least one door if balcony exists
-            if (hasBalc && winCount > 0 && balconyOpeningIndices.size === 0) {
-              balconyOpeningIndices.add(0);
-            }
-
-            for (let p = 0; p <= winCount; p++) {
-              const px = -localW / 2 + pierW / 2 + p * (pierW + winWidth);
-              const pierMesh = new THREE.Mesh(safeBox(pierW, roomHeight, wallThick), wallMaterial);
-              pierMesh.position.set(px, midY, 0);
-              pierMesh.castShadow = !isXRay; pierMesh.receiveShadow = true;
-              wallGroup.add(pierMesh);
-
-              if (p < winCount) {
-                const wx = px + pierW / 2 + winWidth / 2;
-                const isBalconyDoor = balconyOpeningIndices.has(p);
-
-                if (isBalconyDoor) {
-                  // --- BALKON KAPISI (FULL-HEIGHT GLASS BALCONY DOOR WITH LOW THRESHOLD & HANDLE) ---
-                  const thresholdH = 0.05;
-                  const doorH = 2.15;
-                  const glassH = doorH - thresholdH;
-
-                  // Low threshold step
-                  const thresholdMesh = new THREE.Mesh(safeBox(winWidth, thresholdH, wallThick), wallMaterial);
-                  thresholdMesh.position.set(wx, baseY + slabThickness + thresholdH / 2, 0);
-                  wallGroup.add(thresholdMesh);
-
-                  // Lintel wall above door
-                  const lintelH = roomHeight - doorH;
-                  if (lintelH > 0.05) {
-                    const lintelMesh = new THREE.Mesh(safeBox(winWidth, lintelH, wallThick), wallMaterial);
-                    lintelMesh.position.set(wx, baseY + slabThickness + doorH + lintelH / 2, 0);
-                    wallGroup.add(lintelMesh);
+              const balconyOpeningIndices = new Set<number>();
+              balcXPositions.forEach((bx) => {
+                let closestIdx = 0;
+                let minDist = Infinity;
+                for (let p = 0; p < effectiveWinCount; p++) {
+                  const px = -localW / 2 + pierW / 2 + p * (pierW + winWidth);
+                  const wx = px + pierW / 2 + winWidth / 2;
+                  const dist = Math.abs(wx - bx);
+                  if (dist < minDist) {
+                    minDist = dist;
+                    closestIdx = p;
                   }
+                }
+                balconyOpeningIndices.add(closestIdx);
+              });
 
-                  // Glass door panel
-                  const glassMesh = new THREE.Mesh(safeBox(winWidth - 0.08, glassH, 0.06), glassMaterial);
-                  glassMesh.position.set(wx, baseY + slabThickness + thresholdH + glassH / 2, 0);
-                  wallGroup.add(glassMesh);
+              if (canPlaceBalcony && balconyOpeningIndices.size === 0) {
+                balconyOpeningIndices.add(0);
+              }
 
-                  // Door frame
-                  const frameGeo = safeBox(winWidth, glassH, 0.08);
-                  const line = new THREE.LineSegments(
-                    new THREE.EdgesGeometry(frameGeo),
-                    new THREE.LineBasicMaterial({ color: colors.frame })
-                  );
-                  line.position.copy(glassMesh.position);
-                  wallGroup.add(line);
+              for (let p = 0; p <= effectiveWinCount; p++) {
+                const px = -localW / 2 + pierW / 2 + p * (pierW + winWidth);
+                const pierMesh = new THREE.Mesh(safeBox(pierW, roomHeight, wallThick), wallMaterial);
+                pierMesh.position.set(px, midY, 0);
+                pierMesh.castShadow = !isXRay; pierMesh.receiveShadow = true;
+                wallGroup.add(pierMesh);
 
-                  // Vertical aluminum mullion for double French balcony door look
-                  if (winWidth > 1.0) {
-                    const dividerMesh = new THREE.Mesh(safeBox(0.06, glassH, 0.08), frameMaterial);
-                    dividerMesh.position.copy(glassMesh.position);
-                    wallGroup.add(dividerMesh);
-                  }
+                if (p < effectiveWinCount) {
+                  const wx = px + pierW / 2 + winWidth / 2;
+                  const isBalconyDoor = balconyOpeningIndices.has(p);
 
-                  // Chrome/Dark Balcony Door Handle
-                  const handleMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.9, roughness: 0.1 });
-                  const handleX = wx + (winWidth > 1.0 ? 0.08 : winWidth * 0.25);
-                  const handleY = baseY + slabThickness + 1.05;
-                  const handleZ = wallThick / 2 + 0.04;
+                  if (isBalconyDoor) {
+                    const thresholdH = 0.05;
+                    const doorH = Math.min(2.15, roomHeight - 0.05);
+                    const glassH = Math.max(0.5, doorH - thresholdH);
 
-                  const handleBar = new THREE.Mesh(safeCylinder(0.018, 0.018, 0.35, 8), handleMat);
-                  handleBar.position.set(handleX, handleY, handleZ);
-                  handleBar.castShadow = true;
-                  wallGroup.add(handleBar);
+                    const thresholdMesh = new THREE.Mesh(safeBox(winWidth, thresholdH, wallThick), wallMaterial);
+                    thresholdMesh.position.set(wx, baseY + slabThickness + thresholdH / 2, 0);
+                    wallGroup.add(thresholdMesh);
 
-                  for (const hY of [-0.12, 0.12]) {
-                    const mount = new THREE.Mesh(safeBox(0.02, 0.02, 0.04), handleMat);
-                    mount.position.set(handleX, handleY + hY, wallThick / 2 + 0.02);
-                    wallGroup.add(mount);
-                  }
-                } else {
-                  // --- STANDARD WINDOW (PENCERE) ---
-                  const sillMesh = new THREE.Mesh(safeBox(winWidth, winSill, wallThick), wallMaterial);
-                  sillMesh.position.set(wx, baseY + slabThickness + winSill / 2, 0);
-                  wallGroup.add(sillMesh);
+                    const lintelH = roomHeight - doorH;
+                    if (lintelH > 0.05) {
+                      const lintelMesh = new THREE.Mesh(safeBox(winWidth, lintelH, wallThick), wallMaterial);
+                      lintelMesh.position.set(wx, baseY + slabThickness + doorH + lintelH / 2, 0);
+                      wallGroup.add(lintelMesh);
+                    }
 
-                  const lintelH = roomHeight - (winSill + winHeight);
-                  if (lintelH > 0.05) {
-                    const lintelMesh = new THREE.Mesh(safeBox(winWidth, lintelH, wallThick), wallMaterial);
-                    lintelMesh.position.set(wx, baseY + slabThickness + winSill + winHeight + lintelH / 2, 0);
-                    wallGroup.add(lintelMesh);
-                  }
+                    const glassMesh = new THREE.Mesh(safeBox(Math.max(0.15, winWidth - 0.08), glassH, 0.06), glassMaterial);
+                    glassMesh.position.set(wx, baseY + slabThickness + thresholdH + glassH / 2, 0);
+                    wallGroup.add(glassMesh);
 
-                  const frameWidth = Math.min(0.055, winWidth * 0.13, winHeight * 0.13);
-                  const centerY = baseY + slabThickness + winSill + winHeight / 2;
-                  const glass = new THREE.Mesh(
-                    safeBox(winWidth - 2 * frameWidth, winHeight - 2 * frameWidth, 0.025), glassMaterial
-                  );
-                  glass.position.set(wx, centerY, wallThick / 2 - 0.06);
-                  wallGroup.add(glass);
-
-                  for (const sign of [-1, 1]) {
-                    const jamb = new THREE.Mesh(safeBox(frameWidth, winHeight, 0.09), frameMaterial);
-                    jamb.position.set(wx + sign * (winWidth - frameWidth) / 2, centerY, wallThick / 2 - 0.035);
-                    wallGroup.add(jamb);
-                    const rail = new THREE.Mesh(
-                      safeBox(winWidth - 2 * frameWidth, frameWidth, 0.09), frameMaterial
+                    const frameGeo = safeBox(winWidth, glassH, 0.08);
+                    const line = new THREE.LineSegments(
+                      new THREE.EdgesGeometry(frameGeo),
+                      balconyEdgeLineMat
                     );
-                    rail.position.set(wx, centerY + sign * (winHeight - frameWidth) / 2, wallThick / 2 - 0.035);
-                    wallGroup.add(rail);
-                  }
+                    line.position.copy(glassMesh.position);
+                    wallGroup.add(line);
 
-                  if (winWidth >= 1.4) {
-                    const mullion = new THREE.Mesh(safeBox(frameWidth, winHeight - 2 * frameWidth, 0.09), frameMaterial);
-                    mullion.position.set(wx, centerY, wallThick / 2 - 0.035);
-                    wallGroup.add(mullion);
-                  }
-                  if (winSill > 0.2) {
-                    const exteriorSill = new THREE.Mesh(safeBox(winWidth + 0.08, 0.045, 0.12), slabMaterial);
-                    exteriorSill.position.set(wx, baseY + slabThickness + winSill - 0.025, wallThick / 2 + 0.025);
-                    wallGroup.add(exteriorSill);
+                    if (winWidth > 1.0) {
+                      const dividerMesh = new THREE.Mesh(safeBox(0.06, glassH, 0.08), frameMaterial);
+                      dividerMesh.position.copy(glassMesh.position);
+                      wallGroup.add(dividerMesh);
+                    }
+
+                    const handleX = wx + (winWidth > 1.0 ? 0.08 : winWidth * 0.25);
+                    const handleY = baseY + slabThickness + 1.05;
+                    const handleZ = wallThick / 2 + 0.04;
+
+                    const handleBar = new THREE.Mesh(safeCylinder(0.018, 0.018, 0.35, 8), handleMat);
+                    handleBar.position.set(handleX, handleY, handleZ);
+                    handleBar.castShadow = true;
+                    wallGroup.add(handleBar);
+
+                    for (const hY of [-0.12, 0.12]) {
+                      const mount = new THREE.Mesh(safeBox(0.02, 0.02, 0.04), handleMat);
+                      mount.position.set(handleX, handleY + hY, wallThick / 2 + 0.02);
+                      wallGroup.add(mount);
+                    }
+                  } else {
+                    const sillMesh = new THREE.Mesh(safeBox(winWidth, winSill, wallThick), wallMaterial);
+                    sillMesh.position.set(wx, baseY + slabThickness + winSill / 2, 0);
+                    wallGroup.add(sillMesh);
+
+                    const lintelH = roomHeight - (winSill + winHeight);
+                    if (lintelH > 0.05) {
+                      const lintelMesh = new THREE.Mesh(safeBox(winWidth, lintelH, wallThick), wallMaterial);
+                      lintelMesh.position.set(wx, baseY + slabThickness + winSill + winHeight + lintelH / 2, 0);
+                      wallGroup.add(lintelMesh);
+                    }
+
+                    const frameWidth = Math.min(0.055, winWidth * 0.13, winHeight * 0.13);
+                    const centerY = baseY + slabThickness + winSill + winHeight / 2;
+                    const glass = new THREE.Mesh(
+                      safeBox(Math.max(0.08, winWidth - 2 * frameWidth), Math.max(0.08, winHeight - 2 * frameWidth), 0.025),
+                      glassMaterial
+                    );
+                    glass.position.set(wx, centerY, wallThick / 2 - 0.06);
+                    wallGroup.add(glass);
+
+                    for (const sign of [-1, 1]) {
+                      const jamb = new THREE.Mesh(safeBox(frameWidth, winHeight, 0.09), frameMaterial);
+                      jamb.position.set(wx + sign * (winWidth - frameWidth) / 2, centerY, wallThick / 2 - 0.035);
+                      wallGroup.add(jamb);
+                      const rail = new THREE.Mesh(
+                        safeBox(Math.max(0.08, winWidth - 2 * frameWidth), frameWidth, 0.09), frameMaterial
+                      );
+                      rail.position.set(wx, centerY + sign * (winHeight - frameWidth) / 2, wallThick / 2 - 0.035);
+                      wallGroup.add(rail);
+                    }
+
+                    if (winWidth >= 1.4) {
+                      const mullion = new THREE.Mesh(safeBox(frameWidth, Math.max(0.08, winHeight - 2 * frameWidth), 0.09), frameMaterial);
+                      mullion.position.set(wx, centerY, wallThick / 2 - 0.035);
+                      wallGroup.add(mullion);
+                    }
+                    if (winSill > 0.2) {
+                      const exteriorSill = new THREE.Mesh(safeBox(winWidth + 0.08, 0.045, 0.12), slabMaterial);
+                      exteriorSill.position.set(wx, baseY + slabThickness + winSill - 0.025, wallThick / 2 + 0.025);
+                      wallGroup.add(exteriorSill);
+                    }
                   }
                 }
               }
             }
           }
+
+          // Under TR regulations & clamped layout, a blind/adjacent/narrow facade cannot spawn dangling balconies
+          const hasBalc = !cfg.isAdjacent && facadeHasWindowOpening && cfg.hasBalcony && floorIndex > 0;
+          const balcCount = facadeHasWindowOpening ? (cfg.balconyCountPerFloor || 1) : 0;
 
           if (hasBalc && bD > 0.3) {
             const rawType = (cfg.balconyType || 'standard').toLowerCase();
@@ -3185,50 +3263,40 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
             }
           }        });
       } else {
-        // Basement Retaining Wall (Perde Beton)
-        const bsMat = new THREE.MeshStandardMaterial({
-          color: 0x52525b,
-          roughness: 0.9,
-          wireframe: effectiveWireframe,
-        });
-
+        // Basement Retaining Wall (Perde Beton) — hollow perimeter walls, lowered in cutaway mode
         if (isCustomPoly && activePolyPts) {
           const bounds = getPolygonBounds(activePolyPts);
-          const edges = getPolygonEdges(activePolyPts);
-          let signedArea = 0;
-          for (let i = 0; i < activePolyPts.length; i++) {
-            const j = (i + 1) % activePolyPts.length;
-            signedArea += (activePolyPts[i].x * activePolyPts[j].y - activePolyPts[j].x * activePolyPts[i].y);
-          }
-          const isCW = signedArea > 0;
+          const polyBasis = computePolygonEdgeBasis(activePolyPts, bounds.centerX, bounds.centerY);
 
-          edges.forEach((edge) => {
-            const x1 = edge.start.x - bounds.centerX;
-            const z1 = edge.start.y - bounds.centerY;
-            const x2 = edge.end.x - bounds.centerX;
-            const z2 = edge.end.y - bounds.centerY;
-            const dx = x2 - x1;
-            const dz = z2 - z1;
-            const length = Math.sqrt(dx * dx + dz * dz);
-            const normalX = isCW ? dz / length : -dz / length;
-            const normalZ = isCW ? -dx / length : dx / length;
-            const midX = (x1 + x2) / 2;
-            const midZ = (z1 + z2) / 2;
-            const wallCenterX = midX - normalX * (0.25 / 2);
-            const wallCenterZ = midZ - normalZ * (0.25 / 2);
-            const rotationY = Math.atan2(normalX, normalZ);
+          polyBasis.edges.forEach((edge) => {
+            const wallCenterX = edge.midX - edge.normalX * (0.25 / 2);
+            const wallCenterZ = edge.midZ - edge.normalZ * (0.25 / 2);
+            const wallH = (isCutaway && (edge.normalZ > 0.15 || edge.normalX > 0.15))
+              ? Math.min(0.45, roomHeight)
+              : roomHeight;
 
-            const bsWall = new THREE.Mesh(safeBox(length, roomHeight, 0.25), bsMat);
-            bsWall.position.set(wallCenterX, midY, wallCenterZ);
-            bsWall.rotation.y = rotationY;
-            bsWall.castShadow = true;
+            const bsWall = new THREE.Mesh(safeBox(edge.length, wallH, 0.25), bsMat);
+            bsWall.position.set(wallCenterX, baseY + slabThickness + wallH / 2, wallCenterZ);
+            bsWall.rotation.y = edge.rotationY;
+            bsWall.castShadow = !isXRay;
             floorGroup.add(bsWall);
           });
         } else {
-          const bsWallGeo = safeBox(W, roomHeight, D);
-          const bsMesh = new THREE.Mesh(bsWallGeo, bsMat);
-          bsMesh.position.set(0, midY, 0);
-          floorGroup.add(bsMesh);
+          const bsThick = 0.25;
+          const bsWalls = [
+            { len: W, x: 0, z: D / 2 - bsThick / 2, rotY: 0, isCutFace: true },
+            { len: Math.max(0.1, D - 2 * bsThick), x: W / 2 - bsThick / 2, z: 0, rotY: Math.PI / 2, isCutFace: true },
+            { len: W, x: 0, z: -D / 2 + bsThick / 2, rotY: Math.PI, isCutFace: false },
+            { len: Math.max(0.1, D - 2 * bsThick), x: -W / 2 + bsThick / 2, z: 0, rotY: -Math.PI / 2, isCutFace: false },
+          ];
+          bsWalls.forEach((bw) => {
+            const wallH = (isCutaway && bw.isCutFace) ? Math.min(0.45, roomHeight) : roomHeight;
+            const bsWall = new THREE.Mesh(safeBox(bw.len, wallH, bsThick), bsMat);
+            bsWall.position.set(bw.x, baseY + slabThickness + wallH / 2, bw.z);
+            bsWall.rotation.y = bw.rotY;
+            bsWall.castShadow = !isXRay;
+            floorGroup.add(bsWall);
+          });
         }
       }
 
@@ -3239,29 +3307,104 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         const totalFlats = resFloors * flatsPerFloor;
         const defaultCount = Math.round(totalFlats * (params.contractorShareRate || 50) / 100);
 
+        const hasLinkedBasementShopAnnex = Boolean(
+          hasGroundFloorShop &&
+            B > 0 &&
+            (params.shopLocation === 'both' ||
+              (params.basementConfig && params.basementConfig.some((u) => u.type === 'shop_storage')))
+        );
+        const hasBasementCommercial =
+          B > 0 &&
+          (params.basementConfig && params.basementConfig.length > 0
+            ? params.basementConfig.some((u) => u.type === 'commercial_shop' || u.type === 'residential')
+            : !hasLinkedBasementShopAnnex &&
+              (params.basementPurpose === 'commercial_shop' ||
+                params.basementPurpose === 'residential' ||
+                params.basementPurpose === 'shop'));
+        let activeBasementUnitCount = 0;
+        if (B > 0) {
+          if (params.basementConfig && params.basementConfig.length > 0) {
+            activeBasementUnitCount = params.basementConfig.reduce(
+              (sum, u) => (u.type === 'residential' || u.type === 'commercial_shop') ? sum + (u.count || 0) : sum,
+              0
+            );
+          } else if (hasBasementCommercial) {
+            activeBasementUnitCount = Math.max(1, params.basementShopCount || 1);
+          }
+        }
+        const activeGroundShopCount = hasGroundFloorShop ? Math.max(1, shopCount || 1) : 0;
+        const residentialIdOffset = activeBasementUnitCount + activeGroundShopCount;
+
         if (isCustomPoly && activePolyPts) {
           const bounds = getPolygonBounds(activePolyPts);
-          const shape = createShapeFromPolygon(activePolyPts, bounds.centerX, bounds.centerY);
-          const overlayGeo = new THREE.ExtrudeGeometry(shape, { depth: roomHeight * 0.92, bevelEnabled: false });
-          const isContractor = resFloorSeq >= Math.floor(resFloors / 2);
-          const overlayColor = isContractor ? 0xf59e0b : 0x10b981; // Orange vs Emerald Green
-          const overlayMat = new THREE.MeshBasicMaterial({
-            color: overlayColor,
-            transparent: true,
-            opacity: isContractor ? 0.35 : 0.15,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          });
-          const overlayMesh = new THREE.Mesh(overlayGeo, overlayMat);
-          overlayMesh.rotation.x = Math.PI / 2;
-          overlayMesh.position.set(0, baseY + slabThickness + roomHeight * 0.92, 0);
-          floorGroup.add(overlayMesh);
-        } else {
-          for (let flatSeq = 0; flatSeq < flatsPerFloor; flatSeq++) {
-            const flatId = resFloorSeq * flatsPerFloor + flatSeq + 1;
+          const centroid = getPolygonCentroid(activePolyPts);
+          const sliceCount = Math.max(1, Math.min(4, flatsPerFloor));
+
+          const slices: Array<Array<{ x: number; y: number }>> = [];
+          if (sliceCount === 1) {
+            slices.push(activePolyPts);
+          } else if (sliceCount === 2) {
+            slices.push(
+              clipPolygonHalfPlane2D(activePolyPts, -1, 0, centroid.x),
+              clipPolygonHalfPlane2D(activePolyPts, 1, 0, -centroid.x)
+            );
+          } else if (sliceCount === 3) {
+            const frontHalf = clipPolygonHalfPlane2D(activePolyPts, 0, 1, -centroid.y);
+            slices.push(
+              clipPolygonHalfPlane2D(frontHalf, -1, 0, centroid.x),
+              clipPolygonHalfPlane2D(frontHalf, 1, 0, -centroid.x),
+              clipPolygonHalfPlane2D(activePolyPts, 0, -1, centroid.y)
+            );
+          } else {
+            const frontHalf = clipPolygonHalfPlane2D(activePolyPts, 0, 1, -centroid.y);
+            const rearHalf = clipPolygonHalfPlane2D(activePolyPts, 0, -1, centroid.y);
+            slices.push(
+              clipPolygonHalfPlane2D(frontHalf, -1, 0, centroid.x),
+              clipPolygonHalfPlane2D(frontHalf, 1, 0, -centroid.x),
+              clipPolygonHalfPlane2D(rearHalf, -1, 0, centroid.x),
+              clipPolygonHalfPlane2D(rearHalf, 1, 0, -centroid.x)
+            );
+          }
+
+          slices.forEach((rawSlice, flatSeq) => {
+            const slicePts = rawSlice.length >= 3 ? insetPolygon2D(rawSlice, 0.14) : [];
+            if (slicePts.length < 3) return;
+            const flatSeqIndex = resFloorSeq * flatsPerFloor + flatSeq + 1;
+            const flatId = residentialIdOffset + flatSeqIndex;
             const isContractor = params.contractorFlatIds && params.contractorFlatIds.length > 0
               ? params.contractorFlatIds.includes(flatId)
-              : flatId > (totalFlats - defaultCount);
+              : flatSeqIndex > (totalFlats - defaultCount);
+
+            const overlayColor = isContractor ? 0xf59e0b : 0x10b981;
+            const shape = createShapeFromPolygon(slicePts, bounds.centerX, bounds.centerY);
+            const overlayGeo = new THREE.ExtrudeGeometry(shape, { depth: roomHeight * 0.92, bevelEnabled: false });
+            const overlayMat = new THREE.MeshBasicMaterial({
+              color: overlayColor,
+              transparent: true,
+              opacity: isContractor ? 0.35 : 0.16,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            });
+            const overlayMesh = new THREE.Mesh(overlayGeo, overlayMat);
+            overlayMesh.rotation.x = Math.PI / 2;
+            overlayMesh.position.set(0, baseY + slabThickness + roomHeight * 0.92, 0);
+            floorGroup.add(overlayMesh);
+
+            const wire = new THREE.LineSegments(
+              new THREE.EdgesGeometry(overlayGeo),
+              new THREE.LineBasicMaterial({ color: overlayColor, transparent: true, opacity: 0.85 })
+            );
+            wire.rotation.x = Math.PI / 2;
+            wire.position.set(0, baseY + slabThickness + roomHeight * 0.92, 0);
+            floorGroup.add(wire);
+          });
+        } else {
+          for (let flatSeq = 0; flatSeq < flatsPerFloor; flatSeq++) {
+            const flatSeqIndex = resFloorSeq * flatsPerFloor + flatSeq + 1;
+            const flatId = residentialIdOffset + flatSeqIndex;
+            const isContractor = params.contractorFlatIds && params.contractorFlatIds.length > 0
+              ? params.contractorFlatIds.includes(flatId)
+              : flatSeqIndex > (totalFlats - defaultCount);
 
             // Get dimensions and center offsets for this specific apartment zone
             let zoneW = floorW * 0.95;
@@ -3343,8 +3486,14 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
     // (Only render roof if not isolated to a lower floor or cutaway)
     const shouldRenderRoof = selectedFloor === 'all' || selectedFloor === N - 1;
     if (shouldRenderRoof && !isCutaway) {
-      const topFloorY = floorBaseYs[totalFloors - 1] + floorHeights[totalFloors - 1];
+      const topFloorY = floorBaseYs[totalFloors - 1] + floorHeights[totalFloors - 1] + slabThickness;
       const roofGroup = new THREE.Group();
+      roofGroup.name = 'RoofGroup';
+      roofGroup.userData = {
+        isRoofGroup: true,
+        floorOrderFromGround: totalFloors - 1 - B,
+      };
+      roofGroup.position.y = (totalFloors - 1 - B) * (explodeRatioRef.current * 4.5);
 
       const isTopFloorCantilever = totalFloors >= 2 && hasCantilever;
       let topFloorW = W;
@@ -3386,49 +3535,77 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           roofGroup.add(roofMesh);
         }
       } else if (roofType === 'mansard') {
-        // 2. MANSARD ROOF (Fransız Mansart Çatı - Dik Alt Eğimler + Güvercinlik Pencereleri)
+        // 2. MANSARD ROOF (Fransız Mansart Çatı - Dik Alt Eğimler + Üst Kırma Başlık + Güvercinlik Pencereleri)
         const mansardLowerH = Math.max(2.0, Math.min(3.5, minSpan * 0.22 + 0.8));
+        const upperHeight = Math.min(0.8, minSpan * 0.08);
+        const mansardInset = Math.min(1.25, minSpan * 0.2);
 
         if (isCustomPoly && roofPolyPts && basePolyBounds) {
           const bounds = basePolyBounds;
-          const lowerGeo = createPolygonHipRoofGeometry(roofPolyPts, bounds.centerX, bounds.centerY, mansardLowerH, eavesOverhang, 0.2);
+          const lowerGeo = createPolygonHipRoofGeometry(
+            roofPolyPts,
+            bounds.centerX,
+            bounds.centerY,
+            mansardLowerH,
+            eavesOverhang,
+            Math.max(0.28, 1 - (mansardInset * 2) / Math.max(2, minSpan))
+          );
           const lowerMesh = new THREE.Mesh(lowerGeo, roofMaterial);
           lowerMesh.position.set(0, topFloorY, 0);
           lowerMesh.castShadow = true;
           roofGroup.add(lowerMesh);
 
-          // Dormers along front polygon edge
-          const edges = getPolygonEdges(roofPolyPts);
+          const shoulderPts = insetPolygon2D(roofPolyPts, mansardInset);
+          if (shoulderPts.length >= 3) {
+            const upperGeo = createPolygonHipRoofGeometry(shoulderPts, bounds.centerX, bounds.centerY, upperHeight, 0, 0.25);
+            const upperMesh = new THREE.Mesh(upperGeo, roofMaterial);
+            upperMesh.position.set(0, topFloorY + mansardLowerH, 0);
+            upperMesh.castShadow = true;
+            roofGroup.add(upperMesh);
+          }
+
+          // Rotated dormers aligned strictly along entrance edge
+          const polyBasis = computePolygonEdgeBasis(roofPolyPts, bounds.centerX, bounds.centerY);
           const mainEntranceIdx = params.mainEntranceFacadeIndex || 0;
-          const mainEdge = edges[mainEntranceIdx] || edges[0];
-          if (mainEdge) {
-            const edgeLen = mainEdge.length;
-            const dormerCount = Math.max(1, Math.floor(edgeLen / 4));
-            const dormerW = 1.2;
+          const mainEdge = polyBasis.edges[mainEntranceIdx % polyBasis.edges.length] || polyBasis.edges[0];
+          if (mainEdge && mainEdge.length >= 2.2) {
+            const dormerCount = Math.max(1, Math.floor(mainEdge.length / 4));
+            const dormerW = Math.min(1.2, mainEdge.length * 0.3);
             const dormerH = 1.4;
             const dormerD = 1.1;
 
             for (let d = 0; d < dormerCount; d++) {
               const t = (d + 1) / (dormerCount + 1);
-              const dx = (mainEdge.start.x + t * (mainEdge.end.x - mainEdge.start.x)) - bounds.centerX;
-              const dz = (mainEdge.start.y + t * (mainEdge.end.y - mainEdge.start.y)) - bounds.centerY;
+              const px = mainEdge.x1 + t * mainEdge.dx + mainEdge.inwardX * (dormerD * 0.4);
+              const pz = mainEdge.z1 + t * mainEdge.dz + mainEdge.inwardZ * (dormerD * 0.4);
+
+              const dormerGroup = new THREE.Group();
+              dormerGroup.position.set(px, topFloorY, pz);
+              dormerGroup.rotation.y = mainEdge.rotationY;
 
               const dBody = new THREE.Mesh(safeBox(dormerW, dormerH, dormerD), wallMaterial);
-              dBody.position.set(dx, topFloorY + dormerH / 2 + 0.3, dz);
+              dBody.position.set(0, dormerH / 2 + 0.3, 0);
               dBody.castShadow = true;
-              roofGroup.add(dBody);
+              dormerGroup.add(dBody);
 
               const dGlass = new THREE.Mesh(safeBox(dormerW * 0.75, dormerH * 0.7, 0.05), glassMaterial);
-              dGlass.position.set(dx, topFloorY + dormerH / 2 + 0.3, dz + 0.12);
-              roofGroup.add(dGlass);
+              dGlass.position.set(0, dormerH / 2 + 0.3, dormerD / 2 + 0.02);
+              dormerGroup.add(dGlass);
+
+              const dRoofGeo = safeCone(dormerW * 0.8, 0.5, 4);
+              dRoofGeo.rotateY(Math.PI / 4);
+              const dRoof = new THREE.Mesh(dRoofGeo, roofMaterial);
+              dRoof.position.set(0, dormerH + 0.3 + 0.25, 0);
+              dormerGroup.add(dRoof);
+
+              roofGroup.add(dormerGroup);
             }
           }
         } else {
           const lowerHalfW = topFloorW / 2 + eavesOverhang;
           const lowerHalfD = topFloorD / 2 + eavesOverhang;
-          const inset = Math.min(1.25, minSpan * 0.2);
-          const shoulderHalfW = lowerHalfW - inset;
-          const shoulderHalfD = lowerHalfD - inset;
+          const shoulderHalfW = lowerHalfW - mansardInset;
+          const shoulderHalfD = lowerHalfD - mansardInset;
           const corners = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
           const outer = corners.map(([x, z]) => [x * lowerHalfW, 0, z * lowerHalfD]);
           const shoulder = corners.map(([x, z]) => [x * shoulderHalfW, mansardLowerH, z * shoulderHalfD]);
@@ -3446,7 +3623,6 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           lowerMesh.castShadow = true;
           roofGroup.add(lowerMesh);
 
-          const upperHeight = Math.min(0.8, minSpan * 0.08);
           const upperGeo = createRectangularHipRoofGeometry(shoulderHalfW * 2, shoulderHalfD * 2, upperHeight, 0);
           const upperMesh = new THREE.Mesh(upperGeo, roofMaterial);
           upperMesh.position.set(topFloorCenterX, topFloorY + mansardLowerH, topFloorCenterZ);
@@ -3478,109 +3654,117 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
             dRoof.position.set(dx, topFloorY + dormerH + 0.3 + 0.25, topFloorCenterZ + topFloorD / 2 - dormerD / 2 + 0.1);
             roofGroup.add(dRoof);
           }
-
-
         }
       } else if (roofType === 'duplex') {
         // 3. DUPLEX PENTHOUSE ROOF (Çatı Dubleksi - Teras, Pergola, Çatı Katı Dairesi)
         const duplexFloorH = 2.7;
-        const terraceDepth = D * 0.45;
-        const livingDepth = D - terraceDepth;
+        const terraceDepth = topFloorD * 0.45;
+        const livingDepth = topFloorD - terraceDepth;
 
-        let roofCoreCenterX = 0;
-        let roofCoreCenterZ = 0;
-        if (isCustomPoly && activePolyPts) {
-          const centroid = getPolygonCentroid(activePolyPts);
-          const bounds = getPolygonBounds(activePolyPts);
-          if (isPointInPolygon(centroid.x, centroid.y, activePolyPts)) {
-            roofCoreCenterX = centroid.x - bounds.centerX;
-            roofCoreCenterZ = centroid.y - bounds.centerY;
+        if (isCustomPoly && roofPolyPts && basePolyBounds) {
+          const bounds = basePolyBounds;
+          const centroid = getPolygonCentroid(roofPolyPts);
+          const insetDuplexPts = insetPolygon2D(roofPolyPts, Math.min(0.85, minSpan * 0.12));
+
+          // Clip penthouse living mass to rear half relative to entrance facade normal so L/U/T cutouts never overhang
+          const polyBasis = computePolygonEdgeBasis(roofPolyPts, bounds.centerX, bounds.centerY);
+          const entIdx = params.mainEntranceFacadeIndex || 0;
+          const entEdge = polyBasis.edges[entIdx % polyBasis.edges.length] || polyBasis.edges[0];
+          const inX = entEdge ? entEdge.inwardX : 0;
+          const inY = entEdge ? entEdge.inwardZ : -1;
+          const clippedRearPts = clipPolygonHalfPlane2D(
+            insetDuplexPts,
+            inX,
+            inY,
+            -(inX * centroid.x + inY * centroid.y)
+          );
+          const livingPts = clippedRearPts.length >= 3 ? clippedRearPts : insetDuplexPts;
+
+          if (livingPts.length >= 3) {
+            const livingShape = createShapeFromPolygon(livingPts, bounds.centerX, bounds.centerY);
+            const livingGeo = new THREE.ExtrudeGeometry(livingShape, { depth: duplexFloorH, bevelEnabled: false });
+            const livingMesh = new THREE.Mesh(livingGeo, wallMaterial);
+            livingMesh.rotation.x = Math.PI / 2;
+            livingMesh.position.set(0, topFloorY + duplexFloorH, 0);
+            livingMesh.castShadow = true;
+            roofGroup.add(livingMesh);
+
+            const capGeo = new THREE.ExtrudeGeometry(livingShape, { depth: 0.18, bevelEnabled: false });
+            const capMesh = new THREE.Mesh(capGeo, roofMaterial);
+            capMesh.rotation.x = Math.PI / 2;
+            capMesh.position.set(0, topFloorY + duplexFloorH + 0.18, 0);
+            capMesh.castShadow = true;
+            roofGroup.add(capMesh);
           }
-        } else {
-          roofCoreCenterX = sW / 2 + eW / 2;
-          roofCoreCenterZ = 0;
-        }
 
-        if (isCustomPoly && activePolyPts) {
-          const bounds = getPolygonBounds(activePolyPts);
-          const shape = createShapeFromPolygon(activePolyPts, bounds.centerX, bounds.centerY);
-          const roofSlabGeo = new THREE.ExtrudeGeometry(shape, { depth: slabThickness, bevelEnabled: false });
-          const roofSlab = new THREE.Mesh(roofSlabGeo, slabMaterial);
-          roofSlab.rotation.x = Math.PI / 2;
-          roofSlab.position.set(0, topFloorY + slabThickness, 0);
-          roofSlab.castShadow = true;
-          roofGroup.add(roofSlab);
+          // Terrace glass perimeter railing on outer polygon roof slab edges
+          const railH = 1.05;
+          polyBasis.edges.forEach((edge) => {
+            const wallCenterX = edge.midX - edge.normalX * 0.08;
+            const wallCenterZ = edge.midZ - edge.normalZ * 0.08;
+            const rail = new THREE.Mesh(safeBox(edge.length, railH, 0.04), glassMaterial);
+            rail.position.set(wallCenterX, topFloorY + railH / 2, wallCenterZ);
+            rail.rotation.y = edge.rotationY;
+            roofGroup.add(rail);
 
-          // Penthouse suite
-          const livingGeo = safeBox(W * 0.7, duplexFloorH, livingDepth * 0.8);
-          const livingMesh = new THREE.Mesh(livingGeo, wallMaterial);
-          livingMesh.position.set(roofCoreCenterX, topFloorY + duplexFloorH / 2, roofCoreCenterZ - D * 0.1);
-          livingMesh.castShadow = true;
-          roofGroup.add(livingMesh);
-
-          const pRoofGeo = safeBox(W * 0.75, 0.2, livingDepth * 0.85);
-          const pRoof = new THREE.Mesh(pRoofGeo, roofMaterial);
-          pRoof.position.set(roofCoreCenterX, topFloorY + duplexFloorH + 0.1, roofCoreCenterZ - D * 0.1);
-          roofGroup.add(pRoof);
+            const handrail = new THREE.Mesh(safeBox(edge.length + 0.02, 0.05, 0.08), antraciteAluminumMat);
+            handrail.position.set(wallCenterX, topFloorY + railH, wallCenterZ);
+            handrail.rotation.y = edge.rotationY;
+            roofGroup.add(handrail);
+          });
         } else {
           // Duplex Enclosed Penthouse Living Suite (Back half)
-          const livingGeo = safeBox(W * 0.85, duplexFloorH, livingDepth);
+          const livingGeo = safeBox(topFloorW * 0.85, duplexFloorH, livingDepth);
           const livingMesh = new THREE.Mesh(livingGeo, wallMaterial);
-          livingMesh.position.set(0, topFloorY + duplexFloorH / 2, -terraceDepth / 2);
+          livingMesh.position.set(topFloorCenterX, topFloorY + duplexFloorH / 2, topFloorCenterZ - terraceDepth / 2);
           livingMesh.castShadow = true;
           roofGroup.add(livingMesh);
 
-          const slidingGlassGeo = safeBox(W * 0.7, duplexFloorH * 0.85, 0.06);
+          const slidingGlassGeo = safeBox(topFloorW * 0.7, duplexFloorH * 0.85, 0.06);
           const slidingGlass = new THREE.Mesh(slidingGlassGeo, glassMaterial);
-          slidingGlass.position.set(0, topFloorY + duplexFloorH * 0.48, -terraceDepth / 2 + livingDepth / 2);
+          slidingGlass.position.set(topFloorCenterX, topFloorY + duplexFloorH * 0.48, topFloorCenterZ - terraceDepth / 2 + livingDepth / 2);
           roofGroup.add(slidingGlass);
 
-          const pRoofGeo = safeBox(W * 0.9, 0.2, livingDepth + 0.4);
+          const pRoofGeo = safeBox(topFloorW * 0.9, 0.2, livingDepth + 0.4);
           const pRoof = new THREE.Mesh(pRoofGeo, roofMaterial);
-          pRoof.position.set(0, topFloorY + duplexFloorH + 0.1, -terraceDepth / 2);
+          pRoof.position.set(topFloorCenterX, topFloorY + duplexFloorH + 0.1, topFloorCenterZ - terraceDepth / 2);
           pRoof.rotation.x = -0.05;
           roofGroup.add(pRoof);
 
           const skyGeo = safeBox(1.4, 0.15, 1.2);
           const skyMesh = new THREE.Mesh(skyGeo, glassMaterial);
-          skyMesh.position.set(W * 0.22, topFloorY + duplexFloorH + 0.25, -terraceDepth / 2);
+          skyMesh.position.set(topFloorCenterX + topFloorW * 0.22, topFloorY + duplexFloorH + 0.25, topFloorCenterZ - terraceDepth / 2);
           skyMesh.rotation.x = -0.05;
           roofGroup.add(skyMesh);
 
-          const terraceSlabGeo = safeBox(W, 0.2, terraceDepth);
-          const terraceSlab = new THREE.Mesh(
-            terraceSlabGeo,
-            new THREE.MeshStandardMaterial({
-              color: 0x94a3b8,
-              roughness: 0.8,
-            })
-          );
-          terraceSlab.position.set(0, topFloorY + 0.1, D / 2 - terraceDepth / 2);
+          const terraceSlabGeo = safeBox(topFloorW, 0.12, terraceDepth);
+          const terraceSlab = new THREE.Mesh(terraceSlabGeo, stepMat);
+          terraceSlab.position.set(topFloorCenterX, topFloorY + 0.06, topFloorCenterZ + topFloorD / 2 - terraceDepth / 2);
           roofGroup.add(terraceSlab);
 
           const railH = 1.1;
-          const terraceFrontRailGeo = safeBox(W, railH, 0.05);
+          const terraceFrontRailGeo = safeBox(topFloorW, railH, 0.05);
           const terraceFrontRail = new THREE.Mesh(terraceFrontRailGeo, glassMaterial);
-          terraceFrontRail.position.set(0, topFloorY + 0.2 + railH / 2, D / 2);
+          terraceFrontRail.position.set(topFloorCenterX, topFloorY + 0.12 + railH / 2, topFloorCenterZ + topFloorD / 2);
           roofGroup.add(terraceFrontRail);
 
           const pergolaBeamCount = 7;
           const beamGeo = safeBox(0.12, 0.22, terraceDepth * 0.85);
           for (let b = 0; b < pergolaBeamCount; b++) {
-            const bx = -W * 0.35 + (W * 0.7 / (pergolaBeamCount - 1)) * b;
+            const bx = topFloorCenterX - topFloorW * 0.35 + (topFloorW * 0.7 / (pergolaBeamCount - 1)) * b;
             const beam = new THREE.Mesh(beamGeo, woodMaterial);
-            beam.position.set(bx, topFloorY + 2.5, D / 2 - terraceDepth / 2);
+            beam.position.set(bx, topFloorY + 2.5, topFloorCenterZ + topFloorD / 2 - terraceDepth / 2);
             beam.castShadow = true;
             roofGroup.add(beam);
           }
 
           const postGeo = safeBox(0.16, 2.5, 0.16);
           const post1 = new THREE.Mesh(postGeo, woodMaterial);
-          post1.position.set(-W * 0.35, topFloorY + 1.25, D / 2 - 0.2);
+          post1.position.set(topFloorCenterX - topFloorW * 0.35, topFloorY + 1.25, topFloorCenterZ + topFloorD / 2 - 0.2);
           roofGroup.add(post1);
 
           const post2 = new THREE.Mesh(postGeo, woodMaterial);
-          post2.position.set(W * 0.35, topFloorY + 1.25, D / 2 - 0.2);
+          post2.position.set(topFloorCenterX + topFloorW * 0.35, topFloorY + 1.25, topFloorCenterZ + topFloorD / 2 - 0.2);
           roofGroup.add(post2);
         }
       } else {
@@ -3588,64 +3772,27 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         const parapetHeight = 0.9;
         if (isCustomPoly && roofPolyPts && basePolyBounds) {
           const bounds = basePolyBounds;
-          const shape = createShapeFromPolygon(roofPolyPts, bounds.centerX, bounds.centerY);
-          const roofSlabGeo = new THREE.ExtrudeGeometry(shape, { depth: slabThickness, bevelEnabled: false });
-          const roofSlab = new THREE.Mesh(roofSlabGeo, slabMaterial);
-          roofSlab.rotation.x = Math.PI / 2;
-          roofSlab.position.set(0, topFloorY + slabThickness, 0);
-          roofSlab.castShadow = true;
-          roofGroup.add(roofSlab);
+          const polyBasis = computePolygonEdgeBasis(roofPolyPts, bounds.centerX, bounds.centerY);
 
-          const edges = getPolygonEdges(roofPolyPts);
-          let signedArea = 0;
-          for (let i = 0; i < roofPolyPts.length; i++) {
-            const j = (i + 1) % roofPolyPts.length;
-            signedArea += (roofPolyPts[i].x * roofPolyPts[j].y - roofPolyPts[j].x * roofPolyPts[i].y);
-          }
-          const isCW = signedArea > 0;
+          polyBasis.edges.forEach((edge) => {
+            const wallCenterX = edge.midX - edge.normalX * (0.22 / 2);
+            const wallCenterZ = edge.midZ - edge.normalZ * (0.22 / 2);
 
-          const parapetMat = new THREE.MeshStandardMaterial({
-            color: isLight ? 0xcbd5e1 : 0x475569,
-            roughness: 0.6,
-          });
-
-          edges.forEach((edge) => {
-            const x1 = edge.start.x - bounds.centerX;
-            const z1 = edge.start.y - bounds.centerY;
-            const x2 = edge.end.x - bounds.centerX;
-            const z2 = edge.end.y - bounds.centerY;
-            const dx = x2 - x1;
-            const dz = z2 - z1;
-            const length = Math.sqrt(dx * dx + dz * dz);
-
-            const normalX = isCW ? dz / length : -dz / length;
-            const normalZ = isCW ? -dx / length : dx / length;
-            const midX = (x1 + x2) / 2;
-            const midZ = (z1 + z2) / 2;
-
-            const wallCenterX = midX - normalX * (0.22 / 2);
-            const wallCenterZ = midZ - normalZ * (0.22 / 2);
-            const rotationY = Math.atan2(normalX, normalZ);
-
-            const pWall = new THREE.Mesh(safeBox(length, parapetHeight, 0.22), parapetMat);
+            const pWall = new THREE.Mesh(safeBox(edge.length, parapetHeight, 0.22), parapetSolidMat);
             pWall.position.set(wallCenterX, topFloorY + parapetHeight / 2, wallCenterZ);
-            pWall.rotation.y = rotationY;
+            pWall.rotation.y = edge.rotationY;
             pWall.castShadow = true;
             roofGroup.add(pWall);
 
-            const pCap = new THREE.Mesh(safeBox(length + 0.04, 0.08, 0.28), frameMaterial);
+            const pCap = new THREE.Mesh(safeBox(edge.length + 0.04, 0.08, 0.28), frameMaterial);
             pCap.position.set(wallCenterX, topFloorY + parapetHeight + 0.04, wallCenterZ);
-            pCap.rotation.y = rotationY;
+            pCap.rotation.y = edge.rotationY;
             roofGroup.add(pCap);
           });
         } else {
-          const parapetMat = new THREE.LineBasicMaterial({
-            color: isLight ? 0x94a3b8 : 0x71717a,
-            linewidth: 2,
-          });
           const parapetGeo = safeBox(topFloorW, parapetHeight, topFloorD);
           const parapetEdges = new THREE.EdgesGeometry(parapetGeo);
-          const parapetLine = new THREE.LineSegments(parapetEdges, parapetMat);
+          const parapetLine = new THREE.LineSegments(parapetEdges, balconyEdgeLineMat);
           parapetLine.position.set(topFloorCenterX, topFloorY + parapetHeight / 2, topFloorCenterZ);
           roofGroup.add(parapetLine);
         }
@@ -3877,107 +4024,102 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         roadsGroup.remove(child);
       }
 
-      if (params.roads && params.roads.length > 0) {
-        params.roads.forEach((road) => {
-          const roadWidth = road.width || 7;
-          const roadLength = 300; 
-          
-          let posX = 0;
-          let posZ = 0;
-          let rotY = 0;
-          
-          const offset = 3.0; // Increased offset to accommodate sidewalks (swW = 2.5) without clipping
+      const activeFacadeCount = isCustomPoly && activePolyPts ? activePolyPts.length : 4;
+      const validRoads = filterValidRoads(params.roads, activeFacadeCount);
+      if (validRoads.length > 0) {
+        const roadPolyBasis = (isCustomPoly && activePolyPts && basePolyBounds)
+          ? computePolygonEdgeBasis(activePolyPts, basePolyBounds.centerX, basePolyBounds.centerY)
+          : null;
 
-          if (isCustomPoly && activePolyPts && basePolyBounds) {
-            const edges = getPolygonEdges(activePolyPts);
-            const edge = edges[road.facadeIndex % edges.length];
-            if (edge) {
-              let roadPolySignedArea = 0;
-              for (let i = 0; i < activePolyPts.length; i++) {
-                const j = (i + 1) % activePolyPts.length;
-                roadPolySignedArea += activePolyPts[i].x * activePolyPts[j].y - activePolyPts[j].x * activePolyPts[i].y;
-              }
-              const roadWinding = roadPolySignedArea >= 0 ? 1 : -1;
-              const midX = (edge.start.x + edge.end.x) / 2 - basePolyBounds.centerX;
-              const midZ = (edge.start.y + edge.end.y) / 2 - basePolyBounds.centerY;
-              
-              const dx = edge.end.x - edge.start.x;
-              const dz = edge.end.y - edge.start.y;
-              const len = Math.sqrt(dx * dx + dz * dz) || 1;
-              
-              // Normal points outward according to polygon winding
-              const nx = roadWinding * dz / len;
-              const nz = -roadWinding * dx / len;
-              
-              posX = midX + nx * (roadWidth / 2 + offset);
-              posZ = midZ + nz * (roadWidth / 2 + offset);
-              rotY = Math.atan2(dz, dx);
-            }
+        validRoads.forEach((road) => {
+          const roadWidth = road.width || 7;
+          const roadLength = 300;
+          const hasCenterLine = road.type !== 'street';
+          const facadeCantilever = getFacadeCantilever(road.facadeIndex);
+
+          let anchorX = 0;
+          let anchorZ = 0;
+          let normalX = 0;
+          let normalZ = 1;
+
+          if (roadPolyBasis) {
+            const edge = roadPolyBasis.edges[road.facadeIndex];
+            if (!edge) return;
+            anchorX = edge.midX;
+            anchorZ = edge.midZ;
+            normalX = edge.normalX;
+            normalZ = edge.normalZ;
           } else {
-            // Standard Box (W x D)
-            if (road.facadeIndex === 0) { // Front (+Z)
-              posZ = D / 2 + roadWidth / 2 + offset;
-              rotY = 0;
-            } else if (road.facadeIndex === 1) { // Right (+X)
-              posX = W / 2 + roadWidth / 2 + offset;
-              rotY = Math.PI / 2;
-            } else if (road.facadeIndex === 2) { // Rear (-Z)
-              posZ = -D / 2 - roadWidth / 2 - offset;
-              rotY = 0;
-            } else if (road.facadeIndex === 3) { // Left (-X)
-              posX = -W / 2 - roadWidth / 2 - offset;
-              rotY = Math.PI / 2;
+            if (road.facadeIndex === 0) {
+              anchorZ = D / 2;
+              normalX = 0; normalZ = 1;
+            } else if (road.facadeIndex === 1) {
+              anchorX = W / 2;
+              normalX = 1; normalZ = 0;
+            } else if (road.facadeIndex === 2) {
+              anchorZ = -D / 2;
+              normalX = 0; normalZ = -1;
+            } else if (road.facadeIndex === 3) {
+              anchorX = -W / 2;
+              normalX = -1; normalZ = 0;
             }
           }
+
+          const placement = computeRoadPlacement(
+            anchorX,
+            anchorZ,
+            normalX,
+            normalZ,
+            roadWidth,
+            facadeCantilever,
+            2.5,
+            hasCenterLine
+          );
+
+          const roadGroup = new THREE.Group();
+          roadGroup.position.set(placement.posX, 0, placement.posZ);
+          roadGroup.rotation.y = placement.headingY;
 
           // Road Surface
           const roadGeo = new THREE.PlaneGeometry(roadLength, roadWidth);
-          const roadMat = new THREE.MeshStandardMaterial({ 
-            color: 0x334155, 
+          const roadMat = new THREE.MeshStandardMaterial({
+            color: 0x334155,
             roughness: 0.9,
-            metalness: 0.05
+            metalness: 0.05,
           });
           const roadMesh = new THREE.Mesh(roadGeo, roadMat);
           roadMesh.rotation.x = -Math.PI / 2;
-          roadMesh.rotation.z = rotY;
-          roadMesh.position.set(posX, 0.01, posZ);
+          roadMesh.position.set(0, 0.005, 0);
           roadMesh.receiveShadow = true;
-          roadsGroup.add(roadMesh);
+          roadGroup.add(roadMesh);
 
-          // Road Markings (Yellow/White center line)
-          if (road.type !== 'street') {
+          // Road Markings (White center line)
+          if (hasCenterLine) {
             const lineGeo = new THREE.PlaneGeometry(roadLength, 0.15);
-            const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.4 });
+            const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 });
             const lineMesh = new THREE.Mesh(lineGeo, lineMat);
             lineMesh.rotation.x = -Math.PI / 2;
-            lineMesh.rotation.z = rotY;
-            lineMesh.position.set(posX, 0.02, posZ);
-            roadsGroup.add(lineMesh);
+            lineMesh.position.set(0, 0.012, 0);
+            roadGroup.add(lineMesh);
           }
-          
+
           // Side Curbs / Sidewalks (Tretuvar)
-          const swW = 2.5; // Sidewalk width
-          const swGeo = new THREE.PlaneGeometry(roadLength, swW);
+          const swGeo = new THREE.PlaneGeometry(roadLength, placement.sidewalkWidth);
           const swMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
-          
-          // Calculate sidewalk positions based on road normal (perpendicular to road direction)
-          const s1Offset = (roadWidth / 2 + swW / 2);
-          const nx_sw = -Math.sin(rotY);
-          const nz_sw = Math.cos(rotY);
 
           const s1 = new THREE.Mesh(swGeo, swMat);
           s1.rotation.x = -Math.PI / 2;
-          s1.rotation.z = rotY;
-          s1.position.set(posX + nx_sw * s1Offset, 0.12, posZ + nz_sw * s1Offset);
-          roadsGroup.add(s1);
+          s1.position.set(0, 0.05, placement.nearSidewalkLocalZ);
+          s1.receiveShadow = true;
+          roadGroup.add(s1);
 
           const s2 = new THREE.Mesh(swGeo, swMat);
           s2.rotation.x = -Math.PI / 2;
-          s2.rotation.z = rotY;
-          s2.position.set(posX - nx_sw * s1Offset, 0.12, posZ - nz_sw * s1Offset);
-          roadsGroup.add(s2);
+          s2.position.set(0, 0.05, placement.farSidewalkLocalZ);
+          s2.receiveShadow = true;
+          roadGroup.add(s2);
 
-          // Road-surface painted street name (directly on asphalt, no standing signpost/board)
+          // Road-surface painted street name (directly on asphalt, aligned parallel with facade)
           const roadTypeLabel = road.type === 'highway' ? 'Bulvar / Anayol' : road.type === 'avenue' ? 'Cadde' : road.type === 'road' ? 'İmar Yolu' : 'Sokak';
           const roadDisplayName = (road.name !== undefined ? road.name : `${road.facadeIndex + 1}. Cephe ${roadTypeLabel}`).trim();
 
@@ -4013,17 +4155,10 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
               roadTex.anisotropy = Math.min(8, rendererRef.current?.capabilities.getMaxAnisotropy() || 1);
               roadTex.needsUpdate = true;
 
-              const hasCenterLine = road.type !== 'street';
               const labelHeight = hasCenterLine
                 ? Math.min(roadWidth * 0.28, 2.2)
                 : Math.min(roadWidth * 0.36, 2.2);
               const labelWidth = labelHeight * (canvas.width / canvas.height);
-              const laneOffset = hasCenterLine ? roadWidth * 0.24 : 0;
-
-              let labelRotZ = rotY;
-              if (Math.cos(labelRotZ) < -0.01) {
-                labelRotZ += Math.PI;
-              }
 
               const labelMat = new THREE.MeshStandardMaterial({
                 map: roadTex,
@@ -4045,56 +4180,80 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
                 labelMat
               );
               labelMesh.rotation.x = -Math.PI / 2;
-              labelMesh.rotation.z = labelRotZ;
-              labelMesh.position.set(
-                posX + nx_sw * laneOffset,
-                0.04,
-                posZ + nz_sw * laneOffset
-              );
+              if (placement.labelFlipZ) {
+                labelMesh.rotation.z = Math.PI;
+              }
+              labelMesh.position.set(0, 0.02, placement.labelLocalZ);
               labelMesh.receiveShadow = true;
               labelMesh.userData.isRoadLabel = true;
               labelMesh.visible = showStreetNames;
-              roadsGroup.add(labelMesh);
+              roadGroup.add(labelMesh);
             }
           }
+
+          roadsGroup.add(roadGroup);
         });
       }
     }
 
-    // Schematic Parcel / Land Boundary Ring (when landArea is provided)
+    // Schematic Parcel / Land Boundary Ring (using true polygon area when available)
     if (landArea && landArea > 0 && !isXRay) {
-      const footprintApprox = Math.max(1, W * D);
-      const scaleFactor = Math.sqrt(landArea / footprintApprox);
-      const parcelW = Math.max(2, W * scaleFactor);
-      const parcelD = Math.max(2, D * scaleFactor);
-      const exceedsLand = footprintApprox > landArea * 1.01;
+      const actualFootprintArea = footprintCalc.area > 0 ? footprintCalc.area : Math.max(1, W * D);
+      const scaleFactor = Math.sqrt(landArea / Math.max(1, actualFootprintArea));
+      const exceedsLand = actualFootprintArea > landArea * 1.01;
 
-      const parcelEdges = new THREE.EdgesGeometry(safeBox(parcelW, 0.08, parcelD));
-      const parcelLine = new THREE.LineSegments(
-        parcelEdges,
-        new THREE.LineBasicMaterial({
-          color: exceedsLand ? 0xef4444 : 0x6366f1,
-          transparent: true,
-          opacity: exceedsLand ? 0.85 : 0.55,
-        })
-      );
-      parcelLine.position.set(0, 0.04, 0);
-      buildingGroup.add(parcelLine);
+      const ringColor = exceedsLand ? 0xef4444 : 0x6366f1;
+      const padMat = new THREE.MeshStandardMaterial({
+        color: exceedsLand ? 0xfee2e2 : 0xe2e8f0,
+        roughness: 0.95,
+        metalness: 0.0,
+        transparent: true,
+        opacity: exceedsLand ? 0.28 : 0.22,
+        side: THREE.DoubleSide,
+      });
 
-      const parcelPad = new THREE.Mesh(
-        new THREE.PlaneGeometry(parcelW, parcelD),
-        new THREE.MeshStandardMaterial({
-          color: exceedsLand ? 0xfee2e2 : 0xe2e8f0,
-          roughness: 0.95,
-          metalness: 0.0,
-          transparent: true,
-          opacity: exceedsLand ? 0.28 : 0.22,
-        })
-      );
-      parcelPad.rotation.x = -Math.PI / 2;
-      parcelPad.position.set(0, -0.02, 0);
-      parcelPad.receiveShadow = true;
-      buildingGroup.add(parcelPad);
+      if (isCustomPoly && activePolyPts && basePolyBounds) {
+        const scaledPolyPts = activePolyPts.map((pt) => ({
+          x: basePolyBounds.centerX + (pt.x - basePolyBounds.centerX) * scaleFactor,
+          y: basePolyBounds.centerY + (pt.y - basePolyBounds.centerY) * scaleFactor,
+        }));
+        const parcelLoopGeo = new THREE.BufferGeometry().setFromPoints(
+          scaledPolyPts.map((p) => new THREE.Vector3(p.x - basePolyBounds.centerX, 0.04, p.y - basePolyBounds.centerY))
+        );
+        const parcelLoop = new THREE.LineLoop(
+          parcelLoopGeo,
+          new THREE.LineBasicMaterial({ color: ringColor, transparent: true, opacity: exceedsLand ? 0.85 : 0.55 })
+        );
+        buildingGroup.add(parcelLoop);
+
+        const padShape = createShapeFromPolygon(scaledPolyPts, basePolyBounds.centerX, basePolyBounds.centerY);
+        const parcelPad = new THREE.Mesh(new THREE.ShapeGeometry(padShape), padMat);
+        parcelPad.rotation.x = Math.PI / 2;
+        parcelPad.position.set(0, -0.02, 0);
+        parcelPad.receiveShadow = true;
+        buildingGroup.add(parcelPad);
+      } else {
+        const parcelW = Math.max(2, W * scaleFactor);
+        const parcelD = Math.max(2, D * scaleFactor);
+
+        const parcelEdges = new THREE.EdgesGeometry(safeBox(parcelW, 0.08, parcelD));
+        const parcelLine = new THREE.LineSegments(
+          parcelEdges,
+          new THREE.LineBasicMaterial({
+            color: ringColor,
+            transparent: true,
+            opacity: exceedsLand ? 0.85 : 0.55,
+          })
+        );
+        parcelLine.position.set(0, 0.04, 0);
+        buildingGroup.add(parcelLine);
+
+        const parcelPad = new THREE.Mesh(new THREE.PlaneGeometry(parcelW, parcelD), padMat);
+        parcelPad.rotation.x = -Math.PI / 2;
+        parcelPad.position.set(0, -0.02, 0);
+        parcelPad.receiveShadow = true;
+        buildingGroup.add(parcelPad);
+      }
     }
 
     const showFacadeContext = selectedFloor === 'all' && !isXRay && !isCutaway;
@@ -4241,23 +4400,40 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
       controlsRef.current.target.set(0, focusY, 0);
       controlsRef.current.update();
     }
-  }, [params, effectiveWireframe, effectiveDebugOverlay, selectedFloor, explodeRatio, isLight, isNightScene, landArea, showStreetNames, highlightedFacadeIndex]);
+    requestRenderRef.current?.();
+  }, [params, effectiveWireframe, effectiveDebugOverlay, selectedFloor, isLight, isNightScene, landArea, showStreetNames, highlightedFacadeIndex, footprintCalc]);
 
-  // Initialize Three.js Canvas & Animation Loop
+  // Initialize Three.js Canvas & On-Demand Render Loop
   useEffect(() => {
     if (!containerRef.current) return;
     const container = containerRef.current;
     const width = container.clientWidth || 800;
     const height = container.clientHeight || 550;
 
+    // Pre-probe WebGL software renderer before initializing main WebGLRenderer
+    let isSoftwareGl = false;
+    try {
+      const probeCanvas = document.createElement('canvas');
+      const probeGl = (probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl')) as WebGLRenderingContext | null;
+      if (probeGl) {
+        const dbg = probeGl.getExtension('WEBGL_debug_renderer_info');
+        const info = dbg ? String(probeGl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+        isSoftwareGl = /SwiftShader|llvmpipe|Software|Mesa/i.test(info);
+        probeGl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+    } catch {
+      isSoftwareGl = false;
+    }
+    isSoftwareGlRef.current = isSoftwareGl;
+
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: !isSoftwareGl,
         alpha: true,
         preserveDrawingBuffer: true,
-        logarithmicDepthBuffer: true,
-        powerPreference: 'high-performance',
+        logarithmicDepthBuffer: !isSoftwareGl,
+        powerPreference: isSoftwareGl ? 'default' : 'high-performance',
       });
     } catch (error) {
       console.warn('3D görüntüleyici başlatılamadı:', error);
@@ -4294,15 +4470,9 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
     cameraRef.current = camera;
     camera.position.set(32, 24, 38);
 
-    const gl = renderer.getContext();
-    const debugInfo = gl?.getExtension('WEBGL_debug_renderer_info');
-    const glRenderer = debugInfo ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || '') : '';
-    const isSoftwareGl = /SwiftShader|llvmpipe|Software|Mesa/i.test(glRenderer);
-    isSoftwareGlRef.current = isSoftwareGl;
-
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1 : 2));
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = isLight ? 1.1 : 1.25;
@@ -4326,7 +4496,7 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
     // 4. OrbitControls
     const controls = new OrbitControls(camera, renderer.domElement);
     controlsRef.current = controls;
-    controls.enableDamping = true;
+    controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.06;
     controls.maxPolarAngle = Math.PI / 2 - 0.05; // Stay slightly above ground
     controls.minDistance = 8;
@@ -4339,10 +4509,9 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
     controls.addEventListener('start', cancelCameraAnim);
 
     // 5. Lighting
-    // Cinematic Hemisphere Light (Sky illumination + Ground bounce)
     const hemiLight = new THREE.HemisphereLight(
-      isLight ? 0xe0f2fe : 0xd1d5db, // Sky color
-      isLight ? 0x9ca287 : 0x737984, // Ground/Grass bounce color
+      isLight ? 0xe0f2fe : 0xd1d5db,
+      isLight ? 0x9ca287 : 0x737984,
       isLight ? 0.78 : 0.58
     );
     hemiLightRef.current = hemiLight;
@@ -4360,7 +4529,7 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
       isLight ? 2.1 : 1.7
     );
     sunLight.position.set(35, 60, 45);
-    sunLight.castShadow = true;
+    sunLight.castShadow = !isSoftwareGl;
     const shadowSize = isSoftwareGl ? 1024 : 2048;
     sunLight.shadow.mapSize.width = shadowSize;
     sunLight.shadow.mapSize.height = shadowSize;
@@ -4392,16 +4561,13 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
     scene.add(sunSphereMesh);
 
     // 6. Ground & Environment
-    // Create a procedural grass/garden texture for the ground
     const createGroundTexture = () => {
       const canvas = document.createElement('canvas');
       canvas.width = 512;
       canvas.height = 512;
       const ctx = canvas.getContext('2d')!;
-      // Base green/grey
       ctx.fillStyle = isLight ? '#626b4e' : '#60646a';
       ctx.fillRect(0, 0, 512, 512);
-      // Add organic noise/texture
       for (let i = 0; i < 8000; i++) {
         ctx.fillStyle = `rgba(0, 0, 0, ${Math.random() * 0.1})`;
         ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
@@ -4435,12 +4601,11 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
     grid.material.transparent = true;
     scene.add(grid);
 
-    // 6.1 3D Ground Compass Rose (Kuzey / Güney / Doğu / Batı)
+    // 6.1 3D Ground Compass Rose
     const compassGroup = new THREE.Group();
     compassGroup.position.y = -0.04;
     compassGroupRef.current = compassGroup;
 
-    // Outer compass ring
     const ringGeo = new THREE.RingGeometry(24, 24.6, 64);
     const ringMat = new THREE.MeshBasicMaterial({
       color: isLight ? 0x6366f1 : 0x818cf8,
@@ -4452,7 +4617,6 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
     ringMesh.rotation.x = -Math.PI / 2;
     compassGroup.add(ringMesh);
 
-    // North Pointer (Red Arrow pointing -Z)
     const northArrowShape = new THREE.Shape();
     northArrowShape.moveTo(0, 27);
     northArrowShape.lineTo(2.2, 23);
@@ -4464,7 +4628,6 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
     northMesh.rotation.x = -Math.PI / 2;
     compassGroup.add(northMesh);
 
-    // South Pointer (Blue Arrow pointing +Z)
     const southArrowShape = new THREE.Shape();
     southArrowShape.moveTo(0, -27);
     southArrowShape.lineTo(2.2, -23);
@@ -4480,7 +4643,7 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
     
     // 6.2 Roads Group
     const roadsGroup = new THREE.Group();
-    roadsGroup.position.y = -0.05;
+    roadsGroup.position.y = 0;
     roadsGroupRef.current = roadsGroup;
     scene.add(roadsGroup);
 
@@ -4492,34 +4655,24 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
     shadowPlane.receiveShadow = true;
     scene.add(shadowPlane);
 
-    // Build model
-    buildScene();
-
-    // Resize observer & window resize handler
-    const handleResize = () => {
-      if (!containerRef.current || !rendererRef.current || !cameraRef.current) return;
-      const w = containerRef.current.clientWidth || 800;
-      const h = containerRef.current.clientHeight || 550;
-      if (w > 0 && h > 0) {
-        cameraRef.current.aspect = w / h;
-        cameraRef.current.updateProjectionMatrix();
-        rendererRef.current.setSize(w, h);
-      }
-    };
-
-    const resizeObserver = new ResizeObserver(handleResize);
-    resizeObserver.observe(container);
-    window.addEventListener('resize', handleResize);
-
-    // Animation Loop with smooth camera damping
+    // Coalesced On-Demand Rendering Loop (0% GPU/CPU usage when static!)
+    let renderRequested = false;
+    let isDisposed = false;
     let prevTime = performance.now();
-    const animate = () => {
-      animationFrameRef.current = requestAnimationFrame(animate);
+    const prevCamPos = new THREE.Vector3().copy(camera.position);
+    const prevTarget = new THREE.Vector3().copy(controls.target);
+
+    const renderFrame = () => {
+      renderRequested = false;
+      animationFrameRef.current = null;
+      if (isDisposed || !rendererRef.current || !sceneRef.current || !cameraRef.current || !controlsRef.current) return;
+
       const now = performance.now();
       const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
       prevTime = now;
 
-      if (cameraAnimRef.current.active && cameraRef.current && controlsRef.current) {
+      let keepAnimating = false;
+      if (cameraAnimRef.current.active) {
         const cam = cameraRef.current;
         const ctrl = controlsRef.current;
         const targetPos = cameraAnimRef.current.pos;
@@ -4536,17 +4689,57 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           cam.position.copy(targetPos);
           ctrl.target.copy(targetLook);
           cameraAnimRef.current.active = false;
+        } else {
+          keepAnimating = true;
         }
       }
 
-      if (controlsRef.current) controlsRef.current.update();
-      if (rendererRef.current && sceneRef.current && cameraRef.current) {
-        rendererRef.current.render(sceneRef.current, cameraRef.current);
+      const controlsUpdated = controlsRef.current.update();
+      const camMoved =
+        prevCamPos.distanceToSquared(cameraRef.current.position) > 1e-8 ||
+        prevTarget.distanceToSquared(controlsRef.current.target) > 1e-8;
+      prevCamPos.copy(cameraRef.current.position);
+      prevTarget.copy(controlsRef.current.target);
+
+      rendererRef.current.render(sceneRef.current, cameraRef.current);
+
+      if (keepAnimating || controlsUpdated || camMoved || controlsRef.current.autoRotate) {
+        scheduleRender();
       }
     };
-    animate();
+
+    const scheduleRender = () => {
+      if (isDisposed || renderRequested) return;
+      renderRequested = true;
+      animationFrameRef.current = requestAnimationFrame(renderFrame);
+    };
+    requestRenderRef.current = scheduleRender;
+    controls.addEventListener('change', scheduleRender);
+
+    // Build initial model & render first frame
+    buildScene();
+    scheduleRender();
+
+    // Resize observer & window resize handler
+    const handleResize = () => {
+      if (!containerRef.current || !rendererRef.current || !cameraRef.current) return;
+      const w = containerRef.current.clientWidth || 800;
+      const h = containerRef.current.clientHeight || 550;
+      if (w > 0 && h > 0) {
+        cameraRef.current.aspect = w / h;
+        cameraRef.current.updateProjectionMatrix();
+        rendererRef.current.setSize(w, h);
+        scheduleRender();
+      }
+    };
+
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(container);
+    window.addEventListener('resize', handleResize);
 
     return () => {
+      isDisposed = true;
+      requestRenderRef.current = null;
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current);
         animationFrameRef.current = null;
@@ -4555,8 +4748,8 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
       window.removeEventListener('resize', handleResize);
       resizeObserver.disconnect();
       controls.removeEventListener('start', cancelCameraAnim);
+      controls.removeEventListener('change', scheduleRender);
 
-      // Dispose OrbitControls
       if (controlsRef.current) {
         controlsRef.current.dispose();
         controlsRef.current = null;
@@ -4572,39 +4765,12 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
       }
       hemiLightRef.current = null;
 
-      // Comprehensive Three.js Memory Cleanup
       if (sceneRef.current) {
-        sceneRef.current.traverse((object) => {
-          if (object instanceof THREE.Mesh) {
-            if (object.geometry) {
-              object.geometry.dispose();
-            }
-            if (object.material) {
-              if (Array.isArray(object.material)) {
-                object.material.forEach((mat) => {
-                  if (mat.map) mat.map.dispose();
-                  if (mat.lightMap) mat.lightMap.dispose();
-                  if (mat.bumpMap) mat.bumpMap.dispose();
-                  if (mat.normalMap) mat.normalMap.dispose();
-                  if (mat.specularMap) mat.specularMap.dispose();
-                  mat.dispose();
-                });
-              } else {
-                if (object.material.map) object.material.map.dispose();
-                if (object.material.lightMap) object.material.lightMap.dispose();
-                if (object.material.bumpMap) object.material.bumpMap.dispose();
-                if (object.material.normalMap) object.material.normalMap.dispose();
-                if (object.material.specularMap) object.material.specularMap.dispose();
-                object.material.dispose();
-              }
-            }
-          }
-        });
+        disposeObject3DTree(sceneRef.current);
         sceneRef.current.clear();
         sceneRef.current = null;
       }
 
-      // Force WebGL Context Loss & Renderer Disposal
       if (rendererRef.current) {
         rendererRef.current.dispose();
         if (typeof rendererRef.current.forceContextLoss === 'function') {
@@ -4622,25 +4788,40 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
     };
   }, [isLight, rendererAttempt]);
 
-  // Re-build geometry on params change
+  // Re-build geometry on params change (without rebuilding on explodeRatio slider)
   useEffect(() => {
     buildScene();
   }, [buildScene]);
 
+  // Lightweight floor & roof Y-offset update when explodeRatio slider changes
+  useEffect(() => {
+    if (!buildingGroupRef.current) return;
+    const stepOffset = explodeRatio * 4.5;
+    buildingGroupRef.current.children.forEach((child) => {
+      if (child.userData?.isFloorGroup || child.userData?.isRoofGroup) {
+        const order = typeof child.userData.floorOrderFromGround === 'number' ? child.userData.floorOrderFromGround : 0;
+        child.position.y = order * stepOffset;
+      }
+    });
+    requestRenderRef.current?.();
+  }, [explodeRatio, params, selectedFloor]);
+
   // Lightweight toggle for road labels without rebuilding building geometry
   useEffect(() => {
     if (!roadsGroupRef.current) return;
-    roadsGroupRef.current.children.forEach((child) => {
+    roadsGroupRef.current.traverse((child) => {
       if (child.userData?.isRoadLabel) {
         child.visible = showStreetNames;
       }
     });
+    requestRenderRef.current?.();
   }, [showStreetNames]);
 
-  // Synchronize Solar Light, Sun Sphere & Building Compass Orientation
+  // Synchronize Auto-Rotate & request fresh frame
   useEffect(() => {
     if (controlsRef.current) {
       controlsRef.current.autoRotate = isAutoRotate;
+      requestRenderRef.current?.();
     }
   }, [isAutoRotate]);
 
@@ -4683,20 +4864,16 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
       
       if (effectiveSunAltitude > 0) {
         if (effectiveSunAltitude < 15) {
-          // Golden Sunset warm illumination
           sunLightRef.current.intensity = Math.max(1.8, Math.sin(altRad) * 3.6);
           sunLightRef.current.color.setHex(0xff7b25);
         } else if (effectiveSunAltitude < 32) {
-          // Warm morning / late afternoon light
           sunLightRef.current.intensity = Math.max(1.3, Math.sin(altRad) * 2.2);
           sunLightRef.current.color.setHex(0xffdf99);
         } else {
-          // Crisp midday sunlight
           sunLightRef.current.intensity = isLight ? 1.85 : 1.55;
           sunLightRef.current.color.setHex(0xfffaed);
         }
       } else {
-        // Night / twilight blue hour
         sunLightRef.current.intensity = 0.25;
         sunLightRef.current.color.setHex(0x38bdf8);
       }
@@ -4753,10 +4930,11 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
     if (groundGridRef.current) groundGridRef.current.visible = !presentationMode || solarMode;
     if (compassGroupRef.current) compassGroupRef.current.visible = !presentationMode || solarMode;
 
+    requestRenderRef.current?.();
   }, [solarMode, lightingMode, sunAltitude, sunAzimuth, effectiveSurfaceRotation, isLight, isGray, presentationMode, rendererAttempt]);
 
-  // Smooth Camera presets
-  const applyCameraPreset = useCallback((preset: CameraPresetType) => {
+  // Smooth Camera presets (supports immediate snap for studio capture)
+  const applyCameraPreset = useCallback((preset: CameraPresetType, immediate: boolean = false) => {
     if (!cameraRef.current || !controlsRef.current) return;
     setCameraPreset(preset);
     const H = (params?.floorHeight || 2.95) * (params?.floorCount || 5);
@@ -4791,11 +4969,24 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         break;
     }
 
+    if (immediate) {
+      cameraAnimRef.current.active = false;
+      cameraRef.current.position.copy(nextPos);
+      controlsRef.current.target.copy(nextTarget);
+      controlsRef.current.update();
+      if (rendererRef.current && sceneRef.current) {
+        rendererRef.current.render(sceneRef.current, cameraRef.current);
+      }
+      requestRenderRef.current?.();
+      return;
+    }
+
     cameraAnimRef.current = {
       active: true,
       pos: nextPos,
       target: nextTarget,
     };
+    requestRenderRef.current?.();
   }, [params, selectedFloor]);
 
   const zoomCamera = (factor: number) => {
@@ -4808,6 +4999,7 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
     const distance = THREE.MathUtils.clamp(offset.length() * factor, controls.minDistance, controls.maxDistance);
     camera.position.copy(controls.target).add(offset.setLength(distance));
     controls.update();
+    requestRenderRef.current?.();
   };
 
   useEffect(() => {
@@ -4821,7 +5013,8 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
 
   // Download screenshot as PNG
   const handleDownloadSnapshot = () => {
-    if (!rendererRef.current) return;
+    if (!rendererRef.current || !sceneRef.current || !cameraRef.current) return;
+    rendererRef.current.render(sceneRef.current, cameraRef.current);
     const dataUrl = rendererRef.current.domElement.toDataURL('image/png');
     const a = document.createElement('a');
     a.href = dataUrl;
@@ -5128,7 +5321,7 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
                 Zemin{params.floorCount > 1 ? ` + ${params.floorCount - 1} Normal Kat` : ''}{params.basementCount > 0 ? ` + ${params.basementCount} Bodrum` : ''} ({params.roomType}) · Kat Başına {params.flatsPerFloor} Daire
               </span>
               <span className={`text-[10px] font-mono tabular-nums ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                Ön: {params.facadeWidth.toFixed(1)}m × Yan: {params.facadeDepth.toFixed(1)}m
+                Ön: {resolvedFootprint.W.toFixed(1)}m × Yan: {resolvedFootprint.D.toFixed(1)}m
                 {landArea && landArea > 0 ? ` · Arsa: ${Math.round(landArea)} m²` : ''}
                 {' '}· Çatı:{' '}
                 {params.roofType === 'duplex'
@@ -5613,7 +5806,7 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           <div className="text-[11px] text-slate-300 space-y-1 font-mono tabular-nums">
             <p className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block shrink-0" />
-              <span><strong>Geometrik Sınır Kutusu (BB):</strong> {(params.facadeWidth || 14).toFixed(1)}m × {(params.facadeDepth || 16).toFixed(1)}m</span>
+              <span><strong>Geometrik Sınır Kutusu (BB):</strong> {resolvedFootprint.W.toFixed(1)}m × {resolvedFootprint.D.toFixed(1)}m</span>
             </p>
             <p className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block shrink-0" />
@@ -5642,7 +5835,8 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
         onApplyLightingPreset={(preset) => {
           handleApplyLightingPreset(preset);
         }}
-        currentLightingPreset={activeLightingPreset}
+        onApplyCameraPreset={(preset) => applyCameraPreset(preset, true)}
+        currentLightingPreset={effectiveLightingPreset}
         currentSunTimeHour={sunTimeHour}
       />
     </div>

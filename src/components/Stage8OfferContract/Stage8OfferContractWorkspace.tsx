@@ -60,6 +60,7 @@ export interface Stage8OfferContractWorkspaceProps {
   evaluation?: WorkbenchEvaluation;
   theme?: AppTheme;
   activeSection?: Stage8TabId;
+  sectionRequestTick?: number;
   onChangeActiveSection?: (tab: Stage8TabId) => void;
 }
 
@@ -74,6 +75,7 @@ export const Stage8OfferContractWorkspace: React.FC<Stage8OfferContractWorkspace
   evaluation,
   theme = 'light',
   activeSection,
+  sectionRequestTick = 0,
   onChangeActiveSection,
 }) => {
   const { profile } = useCompanyProfile();
@@ -95,7 +97,7 @@ export const Stage8OfferContractWorkspace: React.FC<Stage8OfferContractWorkspace
       if (activeSection === 'contract') setOutputDocKind('contract');
       else if (activeSection === 'offer') setOutputDocKind('offer');
     }
-  }, [activeSection]);
+  }, [activeSection, sectionRequestTick]);
 
   const setActiveTab = (next: Stage8TabId) => {
     setInternalTab(next);

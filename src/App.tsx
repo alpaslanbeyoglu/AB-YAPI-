@@ -47,9 +47,8 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
 const BuildingModelTab = lazyWithRetry(() => import('./components/BuildingModelTab').then(m => ({ default: m.BuildingModelTab })));
 const CostDetailsTab = lazyWithRetry(() => import('./components/CostDetailsTab').then(m => ({ default: m.CostDetailsTab })));
 const OwnersTab = lazyWithRetry(() => import('./components/OwnersTab').then(m => ({ default: m.OwnersTab })));
-const OfferTab = lazyWithRetry(() => import('./components/OfferTab').then(m => ({ default: m.OfferTab })));
+const Stage8OfferContractWorkspace = lazyWithRetry(() => import('./components/Stage8OfferContract/Stage8OfferContractWorkspace').then(m => ({ default: m.Stage8OfferContractWorkspace })));
 const ConstructionProgressTab = lazyWithRetry(() => import('./components/ConstructionProgressTab').then(m => ({ default: m.ConstructionProgressTab })));
-const ContractTab = lazyWithRetry(() => import('./components/ContractTab').then(m => ({ default: m.ContractTab })));
 const SpecificationTab = lazyWithRetry(() => import('./components/SpecificationTab').then(m => ({ default: m.SpecificationTab })));
 const AdminReportTab = lazyWithRetry(() => import('./components/AdminReportTab').then(m => ({ default: m.AdminReportTab })));
 const CompanyProfileTab = lazyWithRetry(() => import('./components/CompanyProfileTab').then(m => ({ default: m.CompanyProfileTab })));
@@ -578,7 +577,9 @@ export default function App() {
         return {
           ...DEFAULT_PARAMS,
           ...parsed,
-          profitRate: 0,
+          profitRate: Number.isFinite(Number(parsed.profitRate))
+            ? Math.max(0, Math.min(100, Number(parsed.profitRate)))
+            : DEFAULT_PARAMS.profitRate,
           floorCount: fc,
           flatsPerFloor: fpf,
           flatCount: fcCorrected,
@@ -2084,19 +2085,19 @@ const handleQuickSave = () => {
           )}
 
           {activeTab === 'teklif' && (
-            <OfferTab
+            <Stage8OfferContractWorkspace
               params={params}
               results={results}
               onUpdateParam={(key, val) => updateCalculatorParams({ [key]: val })}
               onUpdateAllParams={updateCalculatorParams}
               onNavigateToSurec={() => setActiveTab('surec')}
               onSaveOffer={saveProjectToArchive}
-              onNavigateToContract={() => setActiveTab('sozlesme')}
               evaluation={evaluateWorkbenchProject(params, results, historyList.some((h) => h.projectAddress === params.projectAddress))}
               onSelectWorkbenchStage={(stage, focusFieldId) => {
                 navigateToWorkbenchStage(stage, focusFieldId);
               }}
               theme={theme}
+              activeSection="offer"
             />
           )}
 
@@ -2120,11 +2121,19 @@ const handleQuickSave = () => {
           ))}
 
           {activeTab === 'sozlesme' && (
-            <ContractTab
+            <Stage8OfferContractWorkspace
               params={params}
               results={results}
               onUpdateParam={(key, val) => updateCalculatorParams({ [key]: val })}
+              onUpdateAllParams={updateCalculatorParams}
+              onNavigateToSurec={() => setActiveTab('surec')}
+              onSaveOffer={saveProjectToArchive}
+              evaluation={evaluateWorkbenchProject(params, results, historyList.some((h) => h.projectAddress === params.projectAddress))}
+              onSelectWorkbenchStage={(stage, focusFieldId) => {
+                navigateToWorkbenchStage(stage, focusFieldId);
+              }}
               theme={theme}
+              activeSection="contract"
             />
           )}
 

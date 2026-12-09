@@ -59,8 +59,6 @@ import { jsPDF } from 'jspdf';
 import { renderElementToCanvas } from '../utils/pdfExport';
 import { ProjectParams, CalculationResult, FlatItem, AppTheme, FlatCalcResult, LandownerItem } from '../types';
 import { OfficialOwnerReportModal } from './OfficialOwnerReportModal';
-import { ReconciliationDiagnosticModal } from './ReconciliationDiagnosticModal';
-import { IstanbulRealEstateValuationModal } from './IstanbulRealEstateValuationModal';
 import { calculateFootprint } from '../utils/footprintUtils';
 import { calculateCantileverDetails, calculateFlatCount } from '../utils/calculatorEngine';
 import {
@@ -250,12 +248,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   // Official Report Modal State
   const [isReportModalOpen, setIsReportModalOpen] = useState<boolean>(false);
   const [reportModalFlatId, setReportModalFlatId] = useState<number | null>(null);
-
-  // Reconciliation Diagnostic Modal State
-  const [isDiagnosticModalOpen, setIsDiagnosticModalOpen] = useState<boolean>(false);
-
-  // Istanbul Real Estate Valuation Modal State
-  const [isValuationModalOpen, setIsValuationModalOpen] = useState<boolean>(false);
 
   useEffect(() => {
     if (selectedFlatId === null) return;
@@ -1982,7 +1974,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           <div className="p-6 space-y-6">
             {/* Ödeme Modeli Seçici (Aşamalı vs Taksitli vs Hibrit) */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+              <label className={`block text-xs font-bold uppercase tracking-wider mb-2 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                 Ödeme ve Hakediş Tahsilat Modeli:
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1991,20 +1983,24 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                   onClick={() => updateParam('paymentPlanType', 'stages')}
                   className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                     (params.paymentPlanType || 'stages') === 'stages'
-                      ? 'bg-indigo-50 border-indigo-500 text-indigo-950 ring-2 ring-indigo-500/20 shadow-sm'
+                      ? isDark
+                        ? 'bg-indigo-950/50 border-indigo-500 text-indigo-100 ring-2 ring-indigo-500/25 shadow-sm'
+                        : 'bg-indigo-50 border-indigo-500 text-indigo-950 ring-2 ring-indigo-500/20 shadow-sm'
+                      : isDark
+                      ? 'bg-slate-900 border-slate-700 hover:border-slate-600 text-slate-200'
                       : 'bg-white border-slate-200 hover:border-slate-300 text-slate-700'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="font-bold text-xs flex items-center gap-1.5">
-                      <Layers className="w-4 h-4 text-indigo-600" />
+                      <Layers className={`w-4 h-4 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
                       5 Kademeli Fiziki Hakediş
                     </span>
                     {(params.paymentPlanType || 'stages') === 'stages' && (
-                      <span className="w-2 h-2 rounded-full bg-indigo-600" />
+                      <span className="w-2 h-2 rounded-full bg-indigo-500" />
                     )}
                   </div>
-                  <p className="text-[11px] text-slate-500 leading-tight">
+                  <p className={`text-[11px] leading-tight ${mutedText}`}>
                     Sözleşme, temel, kaba, ince ve iskân fiziki inşaat ilerleme yüzdelerine göre 5 kademeli tahsilat.
                   </p>
                 </button>
@@ -2014,20 +2010,24 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                   onClick={() => updateParam('paymentPlanType', 'installments')}
                   className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                     params.paymentPlanType === 'installments'
-                      ? 'bg-emerald-50 border-emerald-500 text-emerald-950 ring-2 ring-emerald-500/20 shadow-sm'
+                      ? isDark
+                        ? 'bg-emerald-950/50 border-emerald-500 text-emerald-100 ring-2 ring-emerald-500/25 shadow-sm'
+                        : 'bg-emerald-50 border-emerald-500 text-emerald-950 ring-2 ring-emerald-500/20 shadow-sm'
+                      : isDark
+                      ? 'bg-slate-900 border-slate-700 hover:border-slate-600 text-slate-200'
                       : 'bg-white border-slate-200 hover:border-slate-300 text-slate-700'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="font-bold text-xs flex items-center gap-1.5">
-                      <Calendar className="w-4 h-4 text-emerald-600" />
+                      <Calendar className={`w-4 h-4 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
                       Aylık Eşit Taksitli Ödeme
                     </span>
                     {params.paymentPlanType === 'installments' && (
-                      <span className="w-2 h-2 rounded-full bg-emerald-600" />
+                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
                     )}
                   </div>
-                  <p className="text-[11px] text-slate-500 leading-tight">
+                  <p className={`text-[11px] leading-tight ${mutedText}`}>
                     Kalan borcun {params.installmentCount || 12} aya bölünerek eşit vadelerle tahsil edilmesi.
                   </p>
                 </button>
@@ -2037,20 +2037,24 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                   onClick={() => updateParam('paymentPlanType', 'hybrid')}
                   className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                     params.paymentPlanType === 'hybrid'
-                      ? 'bg-purple-50 border-purple-500 text-purple-950 ring-2 ring-purple-500/20 shadow-sm'
+                      ? isDark
+                        ? 'bg-purple-950/50 border-purple-500 text-purple-100 ring-2 ring-purple-500/25 shadow-sm'
+                        : 'bg-purple-50 border-purple-500 text-purple-950 ring-2 ring-purple-500/20 shadow-sm'
+                      : isDark
+                      ? 'bg-slate-900 border-slate-700 hover:border-slate-600 text-slate-200'
                       : 'bg-white border-slate-200 hover:border-slate-300 text-slate-700'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="font-bold text-xs flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-purple-600" />
+                      <Sparkles className={`w-4 h-4 ${isDark ? 'text-purple-400' : 'text-purple-600'}`} />
                       Karma (Ara Ödemeli + Taksit)
                     </span>
                     {params.paymentPlanType === 'hybrid' && (
-                      <span className="w-2 h-2 rounded-full bg-purple-600" />
+                      <span className="w-2 h-2 rounded-full bg-purple-500" />
                     )}
                   </div>
-                  <p className="text-[11px] text-slate-500 leading-tight">
+                  <p className={`text-[11px] leading-tight ${mutedText}`}>
                     Peşinat + Kaba/İskân Ara Ödemesi + Kalan tutarın aylık eşit taksitlere yayılması.
                   </p>
                 </button>
@@ -2062,17 +2066,21 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
               <div className="space-y-6 animate-fade-in">
                 {/* Live Percentage Validation Bar */}
                 <div
-                  className={`p-4 rounded-2xl text-xs flex items-center justify-between font-semibold border ${
+                  className={`p-4 rounded-2xl text-xs flex flex-wrap items-center justify-between gap-2 font-semibold border ${
                     isStageValid
-                      ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                      ? isDark
+                        ? 'bg-emerald-950/40 text-emerald-200 border-emerald-800/70'
+                        : 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                      : isDark
+                      ? 'bg-rose-950/40 text-rose-200 border-rose-800/70'
                       : 'bg-rose-50 text-rose-900 border-rose-300'
                   }`}
                 >
                   <div className="flex items-center gap-2">
                     {isStageValid ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
+                      <CheckCircle2 className={`w-4 h-4 shrink-0 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} aria-hidden="true" />
                     ) : (
-                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" aria-hidden="true" />
+                      <AlertTriangle className={`w-4 h-4 shrink-0 ${isDark ? 'text-rose-400' : 'text-rose-600'}`} aria-hidden="true" />
                     )}
                     <span>
                       {isStageValid
@@ -2080,14 +2088,16 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                         : `Hatalı Dağılım: Toplam yüzde %100 olmalıdır. (Şu an: %${stageTotal.toFixed(1)})`}
                     </span>
                   </div>
-                  <span className="font-mono tabular-nums bg-white/60 px-3 py-1 rounded-lg border border-slate-200/40">
+                  <span className={`font-mono tabular-nums px-3 py-1 rounded-lg border ${
+                    isDark ? 'bg-slate-900/70 border-slate-700/80' : 'bg-white/60 border-slate-200/40'
+                  }`}>
                     {params.stage1Pay} + {params.stage2Pay} + {params.stage3Pay} + {params.stage4Pay} + {params.stage5Pay} = %{stageTotal.toFixed(1)}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-5 gap-4">
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                    <label className={`block text-[11px] font-bold uppercase tracking-wider mb-1.5 ${mutedText}`}>
                       1. Aşama % (Sözleşme / Peşinat):
                     </label>
                     <input
@@ -2098,7 +2108,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                    <label className={`block text-[11px] font-bold uppercase tracking-wider mb-1.5 ${mutedText}`}>
                       2. Aşama % (Subasman / Temel):
                     </label>
                     <input
@@ -2109,7 +2119,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                    <label className={`block text-[11px] font-bold uppercase tracking-wider mb-1.5 ${mutedText}`}>
                       3. Aşama % (Kaba İnşaat Bitimi):
                     </label>
                     <input
@@ -2120,7 +2130,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                    <label className={`block text-[11px] font-bold uppercase tracking-wider mb-1.5 ${mutedText}`}>
                       4. Aşama % (İnce İnşaat & Tesisat):
                     </label>
                     <input
@@ -2131,7 +2141,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                    <label className={`block text-[11px] font-bold uppercase tracking-wider mb-1.5 ${mutedText}`}>
                       5. Aşama % (İskân & Teslim):
                     </label>
                     <input
@@ -2144,35 +2154,35 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                 </div>
 
                 {/* Cash Flow Projections Table */}
-                <div className="overflow-x-auto border border-slate-200/60 rounded-2xl">
+                <div className={`overflow-x-auto border rounded-2xl ${tableWrapperBorder}`}>
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider">
+                      <tr className={`border-b font-bold uppercase tracking-wider ${tableHeadBg}`}>
                         <th className="p-3">İnşaat Ödeme Aşaması</th>
                         <th className="p-3 text-right">Oran</th>
-                        <th className="p-3 text-right text-indigo-700">Malik Geliri</th>
-                        <th className="p-3 text-right text-rose-700">Tahmini Gider</th>
+                        <th className={`p-3 text-right ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>Malik Geliri</th>
+                        <th className={`p-3 text-right ${isDark ? 'text-rose-300' : 'text-rose-700'}`}>Tahmini Gider</th>
                         <th className="p-3 text-right">Dönem Dengesi</th>
                         <th className="p-3 text-right">Kümülatif Kasa</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 font-medium">
+                    <tbody className={`divide-y font-medium ${tableDivide}`}>
                       {results.cashFlowRows?.map((row) => (
-                        <tr key={row.stageNumber} className="hover:bg-slate-50/50">
-                          <td className="p-3 font-semibold text-slate-800">{row.name}</td>
-                          <td className="p-3 text-right font-mono text-slate-600">
+                        <tr key={row.stageNumber} className={isDark ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50/50'}>
+                          <td className={`p-3 font-semibold ${strongText}`}>{row.name}</td>
+                          <td className={`p-3 text-right font-mono ${mutedText}`}>
                             %{row.stageNumber === 1 ? params.stage1Pay : row.stageNumber === 2 ? params.stage2Pay : row.stageNumber === 3 ? params.stage3Pay : row.stageNumber === 4 ? params.stage4Pay : params.stage5Pay}
                           </td>
-                          <td className="p-3 text-right font-mono text-indigo-700">
+                          <td className={`p-3 text-right font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
                             {row.income.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                           </td>
-                          <td className="p-3 text-right font-mono text-rose-700">
+                          <td className={`p-3 text-right font-mono ${isDark ? 'text-rose-300' : 'text-rose-700'}`}>
                             {row.expense.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                           </td>
-                          <td className={`p-3 text-right font-mono ${row.periodBalance >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                          <td className={`p-3 text-right font-mono ${row.periodBalance >= 0 ? (isDark ? 'text-emerald-400' : 'text-emerald-700') : (isDark ? 'text-rose-400' : 'text-rose-600')}`}>
                             {row.periodBalance >= 0 ? '+' : ''}{row.periodBalance.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                           </td>
-                          <td className={`p-3 text-right font-mono font-bold ${row.cumulativeBalance >= 0 ? 'text-indigo-700' : 'text-rose-700'}`}>
+                          <td className={`p-3 text-right font-mono font-bold ${row.cumulativeBalance >= 0 ? (isDark ? 'text-indigo-300' : 'text-indigo-700') : (isDark ? 'text-rose-400' : 'text-rose-700')}`}>
                             {row.cumulativeBalance.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                           </td>
                         </tr>
@@ -2190,16 +2200,16 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                 <div className={`p-5 rounded-2xl border ${innerCardBg} space-y-4`}>
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                      <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
-                        <Clock className="w-4 h-4 text-emerald-600" />
+                      <h4 className={`text-xs font-bold uppercase tracking-wider flex items-center gap-2 ${titleText}`}>
+                        <Clock className={`w-4 h-4 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
                         Taksit Vadesi & Süresi Seçimi
                       </h4>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
+                      <p className={`text-[11px] mt-0.5 ${mutedText}`}>
                         Kat maliklerinin net kalan borçları seçilen vade boyunca eşit aylık taksitlere bölünür.
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-slate-600">Özel Vade (Ay):</span>
+                      <span className={`text-xs font-bold ${mutedText}`}>Özel Vade (Ay):</span>
                       <input
                         type="number"
                         min="1"
@@ -2221,6 +2231,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                         className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                           (params.installmentCount || 12) === months
                             ? 'bg-emerald-600 text-white shadow-sm'
+                            : isDark
+                            ? 'bg-slate-900 text-slate-200 border border-slate-700 hover:border-slate-500'
                             : 'bg-white text-slate-700 border border-slate-200 hover:border-slate-300'
                         }`}
                       >
@@ -2234,6 +2246,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                         className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                           (params.installmentCount || 12) === results.finalMonths
                             ? 'bg-emerald-700 text-white shadow-sm'
+                            : isDark
+                            ? 'bg-emerald-950/50 text-emerald-300 border border-emerald-800 hover:bg-emerald-900/50'
                             : 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
                         }`}
                       >
@@ -2246,65 +2260,65 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                 {/* Taksit Finansal Gösterge Kartları */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div className={`p-4 rounded-2xl border ${innerCardBg} space-y-1`}>
-                    <span className="block text-[10px] uppercase font-bold text-slate-500 tracking-wider">Toplam Taksitlenecek Borç</span>
-                    <span className="block text-lg font-extrabold font-mono text-slate-900">
+                    <span className={`block text-[10px] uppercase font-bold tracking-wider ${mutedText}`}>Toplam Taksitlenecek Borç</span>
+                    <span className={`block text-lg font-extrabold font-mono ${strongText}`}>
                       {totalRemainingDebt.toLocaleString('tr-TR')} <span className="text-xs">TL</span>
                     </span>
-                    <span className="block text-[10px] text-slate-500">
+                    <span className={`block text-[10px] ${mutedText}`}>
                       {ownerFlats.length} Hak Sahibi Bölümü
                     </span>
                   </div>
 
                   <div className={`p-4 rounded-2xl border ${innerCardBg} space-y-1`}>
-                    <span className="block text-[10px] uppercase font-bold text-slate-500 tracking-wider">Aylık Toplam Şantiye Geliri</span>
-                    <span className="block text-lg font-extrabold font-mono text-emerald-700">
+                    <span className={`block text-[10px] uppercase font-bold tracking-wider ${mutedText}`}>Aylık Toplam Şantiye Geliri</span>
+                    <span className={`block text-lg font-extrabold font-mono ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
                       {(results.totalMonthlyInstallments || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} <span className="text-xs">TL/Ay</span>
                     </span>
-                    <span className="block text-[10px] text-slate-500">
+                    <span className={`block text-[10px] ${mutedText}`}>
                       Her ay kasaya girecek toplam taksit
                     </span>
                   </div>
 
                   <div className={`p-4 rounded-2xl border ${innerCardBg} space-y-1`}>
-                    <span className="block text-[10px] uppercase font-bold text-slate-500 tracking-wider">Bölüm Başı Ortalama Taksit</span>
-                    <span className="block text-lg font-extrabold font-mono text-indigo-700">
+                    <span className={`block text-[10px] uppercase font-bold tracking-wider ${mutedText}`}>Bölüm Başı Ortalama Taksit</span>
+                    <span className={`block text-lg font-extrabold font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
                       {(ownerFlats.length > 0 && results.totalMonthlyInstallments
                         ? results.totalMonthlyInstallments / ownerFlats.length
                         : 0
                       ).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}{' '}
                       <span className="text-xs">TL/Ay</span>
                     </span>
-                    <span className="block text-[10px] text-slate-500">
+                    <span className={`block text-[10px] ${mutedText}`}>
                       Ortalama 1 bağımsız bölüm yükü
                     </span>
                   </div>
 
                   <div className={`p-4 rounded-2xl border ${innerCardBg} space-y-1`}>
-                    <span className="block text-[10px] uppercase font-bold text-slate-500 tracking-wider">Vade & Taksit Süresi</span>
-                    <span className="block text-lg font-extrabold font-mono text-purple-700">
+                    <span className={`block text-[10px] uppercase font-bold tracking-wider ${mutedText}`}>Vade & Taksit Süresi</span>
+                    <span className={`block text-lg font-extrabold font-mono ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>
                       {params.installmentCount || 12} <span className="text-xs">Ay Vadeli</span>
                     </span>
-                    <span className="block text-[10px] text-slate-500">
+                    <span className={`block text-[10px] ${mutedText}`}>
                       Her ayın 1-5'i arası tahsilat
                     </span>
                   </div>
                 </div>
 
                 {/* Bağımsız Bölüm Bazlı Aylık Taksit Tablosu */}
-                <div className="overflow-x-auto border border-slate-200/60 rounded-2xl">
+                <div className={`overflow-x-auto border rounded-2xl ${tableWrapperBorder}`}>
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider">
+                      <tr className={`border-b font-bold uppercase tracking-wider ${tableHeadBg}`}>
                         <th className="p-3">Bağımsız Bölüm / Hak Sahibi</th>
                         <th className="p-3 text-right">Bölüm Payı Bedeli</th>
-                        <th className="p-3 text-right text-indigo-700">Peşinat</th>
-                        <th className="p-3 text-right text-emerald-700">Dönüşüm Desteği</th>
+                        <th className={`p-3 text-right ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>Peşinat</th>
+                        <th className={`p-3 text-right ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>Dönüşüm Desteği</th>
                         <th className="p-3 text-right">Net Kalan Borç</th>
                         <th className="p-3 text-center">Vade</th>
-                        <th className="p-3 text-right text-emerald-800 font-bold bg-emerald-50/50">Aylık Taksit Tutarı</th>
+                        <th className={`p-3 text-right font-bold ${isDark ? 'text-emerald-300 bg-emerald-950/30' : 'text-emerald-800 bg-emerald-50/50'}`}>Aylık Taksit Tutarı</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 font-medium">
+                    <tbody className={`divide-y font-medium ${tableDivide}`}>
                       {results.flatResults
                         .filter((f) => !f.isContractorShare)
                         .map((flat) => {
@@ -2312,31 +2326,31 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                           return (
                             <tr
                               key={flat.id}
-                              className="hover:bg-slate-50 transition-colors"
+                              className={`transition-colors ${isDark ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50'}`}
                             >
-                              <td className="p-3 font-semibold text-slate-900">
+                              <td className={`p-3 font-semibold ${strongText}`}>
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span>
                                     {formatIndependentUnitTitle(flat)} ({flat.name})
                                   </span>
                                   {flat.flatType === 'shop' && flat.hasBasementAnnex && (
-                                    <span className="text-[10px] font-medium text-slate-500">
+                                    <span className={`text-[10px] font-medium ${mutedText}`}>
                                       · Zemin + Bodrum Eklenti
                                     </span>
                                   )}
                                 </div>
                               </td>
-                              <td className="p-3 text-right font-mono text-slate-700">
+                              <td className={`p-3 text-right font-mono ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
                                 {flat.grossPay.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                               </td>
-                              <td className="p-3 text-right font-mono text-indigo-700">
+                              <td className={`p-3 text-right font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
                                 {flat.downPayment.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                               </td>
-                              <td className="p-3 text-right font-mono text-emerald-700 font-semibold">
+                              <td className={`p-3 text-right font-mono font-semibold ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
                                 {totalSupport > 0 ? (
                                   <div>
                                     <div>-{totalSupport.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL</div>
-                                    <div className="text-[10px] text-slate-500 font-normal">
+                                    <div className={`text-[10px] font-normal ${mutedText}`}>
                                       {(flat.usedGrant || 0) > 0 ? `Hibe: ${(flat.usedGrant || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}` : ''}
                                       {(flat.usedGrant || 0) > 0 && (flat.usedCredit || 0) > 0 ? ' + ' : ''}
                                       {(flat.usedCredit || 0) > 0 ? `Kredi: ${(flat.usedCredit || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}` : ''}
@@ -2346,13 +2360,13 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                   '-'
                                 )}
                               </td>
-                              <td className="p-3 text-right font-mono font-bold text-slate-900">
+                              <td className={`p-3 text-right font-mono font-bold ${strongText}`}>
                                 {flat.netRemainingDebt.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                               </td>
-                              <td className="p-3 text-center font-mono text-slate-600">
+                              <td className={`p-3 text-center font-mono ${mutedText}`}>
                                 {flat.netRemainingDebt > 0 ? `${params.installmentCount || 12} Ay` : '-'}
                               </td>
-                              <td className="p-3 text-right font-mono font-bold text-emerald-800 bg-emerald-50/50">
+                              <td className={`p-3 text-right font-mono font-bold ${isDark ? 'text-emerald-300 bg-emerald-950/25' : 'text-emerald-800 bg-emerald-50/50'}`}>
                                 {flat.netRemainingDebt > 0
                                   ? `${flat.monthlyInstallment.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL / Ay`
                                   : '0 TL'}
@@ -2369,9 +2383,13 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             {/* SEÇENEK 3: KARMA / HİBRİT PLAN (PEŞİNAT + ARA ÖDEMELER + AYLIK TAKSİT) */}
             {params.paymentPlanType === 'hybrid' && (
               <div className="space-y-6 animate-fade-in">
-                <div className="bg-purple-50/60 border border-purple-200 rounded-2xl p-4 text-xs text-purple-900 leading-relaxed">
-                  <h5 className="font-bold text-purple-900 mb-1 flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-purple-600" />
+                <div className={`border rounded-2xl p-4 text-xs leading-relaxed ${
+                  isDark
+                    ? 'bg-purple-950/35 border-purple-800/70 text-purple-200'
+                    : 'bg-purple-50/60 border-purple-200 text-purple-900'
+                }`}>
+                  <h5 className={`font-bold mb-1 flex items-center gap-1.5 ${isDark ? 'text-purple-200' : 'text-purple-900'}`}>
+                    <Sparkles className={`w-4 h-4 ${isDark ? 'text-purple-400' : 'text-purple-600'}`} />
                     Karma / Hibrit Ödeme Modeli Açıklaması:
                   </h5>
                   <p>
@@ -2379,22 +2397,22 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                   </p>
                 </div>
 
-                <div className="overflow-x-auto border border-slate-200/60 rounded-2xl">
+                <div className={`overflow-x-auto border rounded-2xl ${tableWrapperBorder}`}>
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider">
+                      <tr className={`border-b font-bold uppercase tracking-wider ${tableHeadBg}`}>
                         <th className="p-3">Bağımsız Bölüm / Malik</th>
-                        <th className="p-3 text-right text-indigo-800 bg-indigo-50/30">Peşinat Ödemesi</th>
+                        <th className={`p-3 text-right ${isDark ? 'text-indigo-300 bg-indigo-950/30' : 'text-indigo-800 bg-indigo-50/30'}`}>Peşinat Ödemesi</th>
                         <th className="p-3 text-right">Kalan Net Borç</th>
-                        <th className="p-3 text-right text-indigo-700">1. Ara Ödeme (%25)</th>
-                        <th className="p-3 text-right text-purple-700">2. Ara Ödeme (%15 İskân)</th>
-                        <th className="p-3 text-right text-slate-700">Taksitlendirilen Bakiye (%60)</th>
-                        <th className="p-3 text-right text-emerald-800 font-bold bg-emerald-50/50">
+                        <th className={`p-3 text-right ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>1. Ara Ödeme (%25)</th>
+                        <th className={`p-3 text-right ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>2. Ara Ödeme (%15 İskân)</th>
+                        <th className="p-3 text-right">Taksitlendirilen Bakiye (%60)</th>
+                        <th className={`p-3 text-right font-bold ${isDark ? 'text-emerald-300 bg-emerald-950/30' : 'text-emerald-800 bg-emerald-50/50'}`}>
                           Aylık Taksit ({params.installmentCount || 12} Ay)
                         </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 font-medium">
+                    <tbody className={`divide-y font-medium ${tableDivide}`}>
                       {results.flatResults
                         .filter((f) => !f.isContractorShare)
                         .map((flat) => {
@@ -2404,20 +2422,20 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                         const hybridMonthly = Math.round(remainingToInstallments / Math.max(1, params.installmentCount || 12));
 
                         return (
-                          <tr key={flat.id} className="hover:bg-slate-50 transition-colors">
-                            <td className="p-3 font-semibold text-slate-900">
+                          <tr key={flat.id} className={`transition-colors ${isDark ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50'}`}>
+                            <td className={`p-3 font-semibold ${strongText}`}>
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span>
                                   {formatIndependentUnitTitle(flat)} ({flat.name})
                                 </span>
                                 {flat.flatType === 'shop' && flat.hasBasementAnnex && (
-                                  <span className="text-[10px] font-medium text-slate-500">
+                                  <span className={`text-[10px] font-medium ${mutedText}`}>
                                     · Zemin + Bodrum Eklenti
                                   </span>
                                 )}
                               </div>
                             </td>
-                            <td className="p-2 text-right bg-indigo-50/30">
+                            <td className={`p-2 text-right ${isDark ? 'bg-indigo-950/20' : 'bg-indigo-50/30'}`}>
                               <div className="relative">
                                 <input
                                   type="number"
@@ -2427,24 +2445,28 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                     const fIdx = params.flats.findIndex(f => f.id === flat.id);
                                     if (fIdx !== -1) handleFlatChange(fIdx, 'downPayment', val);
                                   }}
-                                  className="w-full text-right font-mono font-bold text-indigo-700 bg-white border border-indigo-200 rounded-lg px-2 py-1 focus:ring-2 focus:ring-indigo-400 outline-none text-xs"
+                                  className={`w-full text-right font-mono font-bold border rounded-lg px-2 py-1 focus:ring-2 focus:ring-indigo-400 outline-none text-xs ${
+                                    isDark
+                                      ? 'text-indigo-200 bg-slate-900 border-indigo-700/70'
+                                      : 'text-indigo-700 bg-white border-indigo-200'
+                                  }`}
                                 />
-                                <span className="absolute left-2 top-1.5 text-[9px] text-indigo-400 font-bold">₺</span>
+                                <span className={`absolute left-2 top-1.5 text-[9px] font-bold ${isDark ? 'text-indigo-400' : 'text-indigo-400'}`}>₺</span>
                               </div>
                             </td>
-                            <td className="p-3 text-right font-mono text-slate-900 font-bold">
+                            <td className={`p-3 text-right font-mono font-bold ${strongText}`}>
                               {flat.netRemainingDebt.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                             </td>
-                            <td className="p-3 text-right font-mono text-indigo-700">
+                            <td className={`p-3 text-right font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
                               {interim1.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                             </td>
-                            <td className="p-3 text-right font-mono text-purple-700">
+                            <td className={`p-3 text-right font-mono ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>
                               {interim2.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                             </td>
-                            <td className="p-3 text-right font-mono text-slate-700 font-semibold">
+                            <td className={`p-3 text-right font-mono font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
                               {remainingToInstallments.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                             </td>
-                            <td className="p-3 text-right font-mono font-bold text-emerald-800 bg-emerald-50/50">
+                            <td className={`p-3 text-right font-mono font-bold ${isDark ? 'text-emerald-300 bg-emerald-950/25' : 'text-emerald-800 bg-emerald-50/50'}`}>
                               {flat.netRemainingDebt > 0 ? `${hybridMonthly.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL / Ay` : '0 TL'}
                             </td>
                           </tr>
@@ -2515,8 +2537,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
               <div className={`p-5 rounded-2xl border ${innerCardBg} space-y-4`}>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Award className="w-4 h-4 text-amber-600" />
-                    <h4 className="text-xs font-bold uppercase text-slate-800">
+                    <Award className={`w-4 h-4 ${isDark ? 'text-amber-400' : 'text-amber-600'}`} />
+                    <h4 className={`text-xs font-bold uppercase ${titleText}`}>
                       A) Şerefiye (Kat, Cephe & Konum) Dağıtımı
                     </h4>
                   </div>
@@ -2534,39 +2556,51 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                   </label>
                 </div>
 
-                <p className="text-xs text-slate-600 leading-relaxed">
+                <p className={`text-xs leading-relaxed ${mutedText}`}>
                   Şerefiye çarpanı aktif edildiğinde, binanın toplam inşaat maliyet havuzu <strong>asla değişmez</strong>;
                   ancak zemin kat ile manzaralı üst kat ve güney cephe dairelerin katkı payı oranları adil olarak ağırlıklandırılır.
                 </p>
 
                 {/* Hızlı Şablon Butonları */}
-                <div className="pt-2 border-t border-slate-200/80 space-y-2">
-                  <span className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                <div className={`pt-2 border-t space-y-2 ${isDark ? 'border-slate-800' : 'border-slate-200/80'}`}>
+                  <span className={`block text-[10px] font-bold uppercase tracking-wider ${mutedText}`}>
                     Hızlı Şerefiye Şablonları:
                   </span>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => handleApplyAutoSerefiye('standard')}
-                      className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+                      className={`px-3 py-1.5 border rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                        isDark
+                          ? 'bg-amber-950/40 hover:bg-amber-950/70 text-amber-200 border-amber-700/70'
+                          : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                      }`}
                     >
-                      <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                      <Sparkles className={`w-3.5 h-3.5 ${isDark ? 'text-amber-400' : 'text-amber-600'}`} />
                       <span>Standart Kat & Cephe Dağıtımı</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => handleApplyAutoSerefiye('luxury')}
-                      className="px-3 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+                      className={`px-3 py-1.5 border rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                        isDark
+                          ? 'bg-purple-950/40 hover:bg-purple-950/70 text-purple-200 border-purple-700/70'
+                          : 'bg-purple-50 hover:bg-purple-100 text-purple-800 border-purple-200'
+                      }`}
                     >
-                      <TrendingUp className="w-3.5 h-3.5 text-purple-600" />
+                      <TrendingUp className={`w-3.5 h-3.5 ${isDark ? 'text-purple-400' : 'text-purple-600'}`} />
                       <span>Lüks / Üst Kat Ağırlıklı</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => handleApplyAutoSerefiye('reset')}
-                      className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+                      className={`px-3 py-1.5 border rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                        isDark
+                          ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+                      }`}
                     >
-                      <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
+                      <RefreshCw className={`w-3.5 h-3.5 ${mutedText}`} />
                       <span>Sıfırla (Eşit 1.00)</span>
                     </button>
                   </div>
@@ -2577,8 +2611,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
               <div className={`p-5 rounded-2xl border ${innerCardBg} space-y-4`}>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Scale className="w-4 h-4 text-emerald-600" />
-                    <h4 className="text-xs font-bold uppercase text-slate-800">
+                    <Scale className={`w-4 h-4 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
+                    <h4 className={`text-xs font-bold uppercase ${titleText}`}>
                       B) Arsa Payı (KMK) Mahsuplaşma & Dengeleme
                     </h4>
                   </div>
@@ -2596,14 +2630,14 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                   </label>
                 </div>
 
-                <p className="text-xs text-slate-600 leading-relaxed">
+                <p className={`text-xs leading-relaxed ${mutedText}`}>
                   Kat maliklerinin tapudaki mevcut arsa payı hisse oranı ile yeni projede aldıkları bağımsız bölümün değeri
                   karşılaştırılır. Arsa payından daha küçük daire alan maliklere <strong>alacak/mahsup hakkı</strong>, daha büyük daire alanlara <strong>dengeleme borcu</strong> yansıtılır.
                 </p>
 
-                <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
+                <div className={`pt-2 border-t flex flex-wrap items-center justify-between gap-3 ${isDark ? 'border-slate-800' : 'border-slate-200/80'}`}>
                   <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-bold text-slate-600">Toplam Arsa Paydası:</span>
+                    <span className={`text-[11px] font-bold ${mutedText}`}>Toplam Arsa Paydası:</span>
                     <input
                       type="number"
                       min="1"
@@ -2620,19 +2654,27 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                     <button
                       type="button"
                       onClick={() => handleApplyAutoLandShare('proportional')}
-                      className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+                      className={`px-3 py-1.5 border rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                        isDark
+                          ? 'bg-emerald-950/40 hover:bg-emerald-950/70 text-emerald-200 border-emerald-700/70'
+                          : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                      }`}
                       title="Her dairenin arsa payını brüt m² alanına orantılı olarak dağıtır"
                     >
-                      <Compass className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                      <Compass className={`w-3.5 h-3.5 ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`} aria-hidden="true" />
                       <span>m² Alanına Orantılı Dağıt</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => handleApplyAutoLandShare('equal')}
-                      className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+                      className={`px-3 py-1.5 border rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                        isDark
+                          ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+                      }`}
                       title="Tüm dairelere eşit hisse payı dağıtır"
                     >
-                      <Scale className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
+                      <Scale className={`w-3.5 h-3.5 ${mutedText}`} aria-hidden="true" />
                       <span>Eşit Dağıt</span>
                     </button>
                   </div>
@@ -2641,39 +2683,54 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             </div>
 
             {/* C) Şerefiye & Arsa Payı Özet Metrik Şeridi */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 bg-amber-50/50 rounded-xl border border-amber-200/70 space-y-0.5">
-                <span className="text-[10px] uppercase font-bold text-amber-800 block">Şerefiye Durumu</span>
-                <strong className="text-sm font-mono text-amber-950 font-bold">
-                  {params.enableSerefiye ? 'Aktif (Ağırlıklı)' : 'Pasif (Eşit Dağılım)'}
-                </strong>
-                <span className="text-[10px] text-amber-700 block">Toplam inşaat maliyeti korunur</span>
-              </div>
+            {(() => {
+              const multipliers = params.flats.map((f) => f.serefiyeMultiplier || 1.0);
+              const maxSerefiye = multipliers.length > 0 ? Math.max(...multipliers) : 1.0;
+              const minSerefiye = multipliers.length > 0 ? Math.min(...multipliers) : 1.0;
+              return (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <div className={`p-3 rounded-xl border space-y-0.5 ${
+                    isDark ? 'bg-amber-950/30 border-amber-800/60' : 'bg-amber-50/50 border-amber-200/70'
+                  }`}>
+                    <span className={`text-[10px] uppercase font-bold block ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>Şerefiye Durumu</span>
+                    <strong className={`text-sm font-mono font-bold ${isDark ? 'text-amber-100' : 'text-amber-950'}`}>
+                      {params.enableSerefiye ? 'Aktif (Ağırlıklı)' : 'Pasif (Eşit Dağılım)'}
+                    </strong>
+                    <span className={`text-[10px] block ${isDark ? 'text-amber-300/80' : 'text-amber-700'}`}>Toplam inşaat maliyeti korunur</span>
+                  </div>
 
-              <div className="p-3 bg-indigo-50/50 rounded-xl border border-indigo-200/70 space-y-0.5">
-                <span className="text-[10px] uppercase font-bold text-indigo-800 block">En Yüksek Şerefiye</span>
-                <strong className="text-sm font-mono text-indigo-950 font-bold">
-                  {Math.max(...params.flats.map((f) => f.serefiyeMultiplier || 1.0)).toFixed(2)}x
-                </strong>
-                <span className="text-[10px] text-indigo-700 block">Üst Kat / Dubleks / Güney</span>
-              </div>
+                  <div className={`p-3 rounded-xl border space-y-0.5 ${
+                    isDark ? 'bg-indigo-950/30 border-indigo-800/60' : 'bg-indigo-50/50 border-indigo-200/70'
+                  }`}>
+                    <span className={`text-[10px] uppercase font-bold block ${isDark ? 'text-indigo-300' : 'text-indigo-800'}`}>En Yüksek Şerefiye</span>
+                    <strong className={`text-sm font-mono font-bold ${isDark ? 'text-indigo-100' : 'text-indigo-950'}`}>
+                      {maxSerefiye.toFixed(2)}x
+                    </strong>
+                    <span className={`text-[10px] block ${isDark ? 'text-indigo-300/80' : 'text-indigo-700'}`}>Üst Kat / Dubleks / Güney</span>
+                  </div>
 
-              <div className="p-3 bg-slate-100/70 rounded-xl border border-slate-200 space-y-0.5">
-                <span className="text-[10px] uppercase font-bold text-slate-600 block">En Düşük Şerefiye</span>
-                <strong className="text-sm font-mono text-slate-900 font-bold">
-                  {Math.min(...params.flats.map((f) => f.serefiyeMultiplier || 1.0)).toFixed(2)}x
-                </strong>
-                <span className="text-[10px] text-slate-500 block">Zemin Kat / Arka Cephe</span>
-              </div>
+                  <div className={`p-3 rounded-xl border space-y-0.5 ${
+                    isDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-100/70 border-slate-200'
+                  }`}>
+                    <span className={`text-[10px] uppercase font-bold block ${mutedText}`}>En Düşük Şerefiye</span>
+                    <strong className={`text-sm font-mono font-bold ${strongText}`}>
+                      {minSerefiye.toFixed(2)}x
+                    </strong>
+                    <span className={`text-[10px] block ${mutedText}`}>Zemin Kat / Arka Cephe</span>
+                  </div>
 
-              <div className="p-3 bg-emerald-50/50 rounded-xl border border-emerald-200/70 space-y-0.5">
-                <span className="text-[10px] uppercase font-bold text-emerald-800 block">Arsa Payı Dengesi</span>
-                <strong className="text-sm font-mono text-emerald-950 font-bold">
-                  {params.enableLandShareBalancing ? 'Mahsuplaşma Aktif' : 'Standart'}
-                </strong>
-                <span className="text-[10px] text-emerald-700 block">Payda: /{params.totalLandShareDenominator || 1000}</span>
-              </div>
-            </div>
+                  <div className={`p-3 rounded-xl border space-y-0.5 ${
+                    isDark ? 'bg-emerald-950/30 border-emerald-800/60' : 'bg-emerald-50/50 border-emerald-200/70'
+                  }`}>
+                    <span className={`text-[10px] uppercase font-bold block ${isDark ? 'text-emerald-300' : 'text-emerald-800'}`}>Arsa Payı Dengesi</span>
+                    <strong className={`text-sm font-mono font-bold ${isDark ? 'text-emerald-100' : 'text-emerald-950'}`}>
+                      {params.enableLandShareBalancing ? 'Mahsuplaşma Aktif' : 'Standart'}
+                    </strong>
+                    <span className={`text-[10px] block ${isDark ? 'text-emerald-300/80' : 'text-emerald-700'}`}>Payda: /{params.totalLandShareDenominator || 1000}</span>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
       </div>
@@ -2957,17 +3014,17 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             {isScenarioPanelOpen && (
               <div className="p-5 space-y-4">
                 {/* Hedef Oran vs Fiili Tahsis Ayrımı ve Görsel Paylaşım Çubuğu */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-center p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
+                <div className={`grid grid-cols-1 lg:grid-cols-3 gap-4 items-center p-4 rounded-2xl border ${innerCardBg}`}>
                   <div className="space-y-1.5 lg:col-span-2">
-                    <div className="flex items-center justify-between text-xs font-bold">
-                      <span className="text-emerald-800">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                      <span className={isDark ? 'text-emerald-300' : 'text-emerald-800'}>
                         Arsa Malikleri (Manuel Tahsis): %{shareAudit.actualOwnerSharePct.toFixed(1)} ({shareAudit.ownerUnitsCount} bölüm • {Math.round(shareAudit.ownerArea)} m²)
                       </span>
-                      <span className="text-indigo-800">
+                      <span className={isDark ? 'text-indigo-300' : 'text-indigo-800'}>
                         Müteahhit: %{shareAudit.actualContractorSharePct.toFixed(1)} ({shareAudit.contractorUnitsCount} bölüm • {Math.round(shareAudit.contractorArea)} m²)
                       </span>
                     </div>
-                    <div className="h-3 w-full rounded-full bg-slate-200 overflow-hidden flex">
+                    <div className={`h-3 w-full rounded-full overflow-hidden flex ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`}>
                       <div
                         className="h-full bg-emerald-500 transition-all duration-300"
                         style={{ width: `${Math.min(100, Math.max(0, shareAudit.actualOwnerSharePct))}%` }}
@@ -2977,20 +3034,22 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                         style={{ width: `${Math.min(100, Math.max(0, shareAudit.actualContractorSharePct))}%` }}
                       />
                     </div>
-                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 pt-1">
+                    <div className={`flex flex-wrap items-center gap-3 text-[11px] pt-1 ${mutedText}`}>
                       <span>
-                        <strong className="text-slate-800">Otomatik Hedef Oran:</strong> %{shareAudit.targetContractorRate} Müteahhit / %{100 - shareAudit.targetContractorRate} Malik
+                        <strong className={strongText}>Otomatik Hedef Oran:</strong> %{shareAudit.targetContractorRate} Müteahhit / %{100 - shareAudit.targetContractorRate} Malik
                       </span>
                       <span>•</span>
                       <span>
-                        <strong className="text-slate-800">Fiili Tahsis:</strong> %{shareAudit.actualContractorSharePct.toFixed(1)} Müteahhit / %{shareAudit.actualOwnerSharePct.toFixed(1)} Malik
+                        <strong className={strongText}>Fiili Tahsis:</strong> %{shareAudit.actualContractorSharePct.toFixed(1)} Müteahhit / %{shareAudit.actualOwnerSharePct.toFixed(1)} Malik
                       </span>
                     </div>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-end gap-2">
-                    <div className="flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200">
-                      <span className="text-[11px] font-bold text-slate-600">Hedef Müteahhit %:</span>
+                    <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border ${
+                      isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+                    }`}>
+                      <span className={`text-[11px] font-bold ${mutedText}`}>Hedef Müteahhit %:</span>
                       <input
                         type="number"
                         min="0"
@@ -3001,7 +3060,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                           updateParam('contractorShareRate', rate);
                           if (onCalculate) onCalculate();
                         }}
-                        className="w-16 text-xs font-mono font-bold text-right px-1.5 py-1 rounded-lg border border-slate-200 bg-slate-50"
+                        className={`w-16 text-xs font-mono font-bold text-right px-1.5 py-1 rounded-lg border ${inputBg}`}
                       />
                     </div>
                     <button
@@ -3016,10 +3075,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                 </div>
 
                 {/* Paylaşım Senaryosu Karşılaştırma Tablosu */}
-                <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+                <div className={`overflow-x-auto border rounded-2xl ${tableWrapperBorder}`}>
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                      <tr className={`border-b text-[10px] font-bold uppercase tracking-wider ${tableHeadBg}`}>
                         <th className="py-2.5 px-3">Senaryo (Müteahhit / Malik)</th>
                         <th className="py-2.5 px-3 text-right">Müteahhit (Yaklaşık)</th>
                         <th className="py-2.5 px-3 text-right">Malik (Yaklaşık)</th>
@@ -3028,36 +3087,50 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                         <th className="py-2.5 px-3 text-center">Uygula</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 font-mono">
+                    <tbody className={`divide-y font-mono ${tableDivide}`}>
                       {scenarioRows.map((row) => (
                         <tr
                           key={row.rate}
-                          className={row.isCurrentTarget ? 'bg-indigo-50/70 font-bold' : 'hover:bg-slate-50'}
+                          className={
+                            row.isCurrentTarget
+                              ? isDark
+                                ? 'bg-indigo-950/50 font-bold'
+                                : 'bg-indigo-50/70 font-bold'
+                              : isDark
+                              ? 'hover:bg-slate-800/50'
+                              : 'hover:bg-slate-50'
+                          }
                         >
                           <td className="py-2 px-3 font-sans">
-                            <span className="font-bold text-slate-900">%{row.rate} / %{row.ownerRate}</span>
+                            <span className={`font-bold ${strongText}`}>%{row.rate} / %{row.ownerRate}</span>
                             {row.isCurrentTarget && (
                               <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-indigo-600 text-white font-bold">
                                 Aktif Hedef
                               </span>
                             )}
                           </td>
-                          <td className="py-2 px-3 text-right text-indigo-800">
+                          <td className={`py-2 px-3 text-right ${isDark ? 'text-indigo-300' : 'text-indigo-800'}`}>
                             ~{row.projContractorUnits} Bölüm • {row.projContractorArea.toLocaleString('tr-TR')} m²
                           </td>
-                          <td className="py-2 px-3 text-right text-emerald-800">
+                          <td className={`py-2 px-3 text-right ${isDark ? 'text-emerald-300' : 'text-emerald-800'}`}>
                             ~{row.projOwnerUnits} Bölüm • {row.projOwnerArea.toLocaleString('tr-TR')} m²
                           </td>
-                          <td className="py-2 px-3 text-right text-slate-900">
+                          <td className={`py-2 px-3 text-right ${strongText}`}>
                             {row.projContractorValue.toLocaleString('tr-TR')} ₺
                           </td>
                           <td className="py-2 px-3 text-right">
                             <span
                               className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                                 row.costCoverageRatio >= 120
-                                  ? 'bg-emerald-100 text-emerald-800'
+                                  ? isDark
+                                    ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-800/60'
+                                    : 'bg-emerald-100 text-emerald-800'
                                   : row.costCoverageRatio >= 100
-                                  ? 'bg-amber-100 text-amber-800'
+                                  ? isDark
+                                    ? 'bg-amber-950/60 text-amber-300 border border-amber-800/60'
+                                    : 'bg-amber-100 text-amber-800'
+                                  : isDark
+                                  ? 'bg-rose-950/60 text-rose-300 border border-rose-800/60'
                                   : 'bg-rose-100 text-rose-800'
                               }`}
                             >
@@ -3073,7 +3146,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                     updateParam('contractorShareRate', row.rate);
                                     if (onCalculate) onCalculate();
                                   }}
-                                  className="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 text-indigo-700 text-[10px] font-bold cursor-pointer"
+                                  className={`px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer ${
+                                    isDark
+                                      ? 'bg-slate-900 border-slate-700 hover:bg-indigo-950/60 text-indigo-300'
+                                      : 'bg-white border-slate-200 hover:bg-indigo-50 text-indigo-700'
+                                  }`}
                                 >
                                   Hedef Yap
                                 </button>
@@ -3081,7 +3158,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleAutoAllocateByRate(row.rate)}
-                                className="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold cursor-pointer"
+                                className={`px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer ${
+                                  isDark
+                                    ? 'bg-indigo-950/50 hover:bg-indigo-900/60 text-indigo-200 border-indigo-700/70'
+                                    : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200'
+                                }`}
                               >
                                 Bölüm Ata
                               </button>
@@ -5980,9 +6061,14 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                   const roofType = params.roofType || 'gable';
                                   const roofAtticArea = roofType === 'mansard' ? Math.round(upperFloorArea * 0.70 * 100) / 100 : 0;
                                   let equalVal = parseFloat((upperFloorArea / flatsPerFloor).toFixed(2));
-                                  if (currentFlat.flatType === 'shop' || currentFlat.flatType === 'basement_shop') {
+                                  if (currentFlat.flatType === 'shop') {
                                     const shopCount = Math.max(1, params.shopCount || 1);
                                     equalVal = parseFloat((baseArea / shopCount).toFixed(2));
+                                  } else if (currentFlat.flatType === 'basement_shop') {
+                                    const basementShopCount = Math.max(1, params.basementShopCount || 1);
+                                    equalVal = parseFloat((baseArea / basementShopCount).toFixed(2));
+                                  } else if (currentFlat.flatType === 'basement_flat' || (currentFlat.floorNumber !== undefined && currentFlat.floorNumber < 0)) {
+                                    equalVal = parseFloat((baseArea / flatsPerFloor).toFixed(2));
                                   } else if (currentFlat.flatType === 'mansard') {
                                     const mansardFlats = params.flats.filter(f => f.flatType === 'mansard');
                                     const mCount = mansardFlats.length > 0 ? mansardFlats.length : (params.mansardFlatCount || flatsPerFloor);
@@ -6478,6 +6564,15 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                   </strong>
                                 </div>
                               ))}
+                              {(params.installmentCount || 12) > 12 && (
+                                <div className={`text-center text-[10px] font-sans py-1.5 rounded-lg border ${
+                                  isDark
+                                    ? 'bg-slate-800/40 border-slate-700/60 text-slate-400'
+                                    : 'bg-slate-50 border-slate-200/70 text-slate-500'
+                                }`}>
+                                  … ve kalan {(params.installmentCount || 12) - 12} ay aynı tutardan (toplam {params.installmentCount} ay vade)
+                                </div>
+                              )}
                             </div>
                           ) : params.paymentPlanType === 'hybrid' ? (
                             <div className="space-y-1.5 font-mono text-[11px]">
@@ -6606,39 +6701,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         params={params}
         results={results}
         initialFlatId={reportModalFlatId}
-      />
-
-      {/* Anlık Mali Mutabakat Teşhis Paneli Modalı */}
-      <ReconciliationDiagnosticModal
-        isOpen={isDiagnosticModalOpen}
-        onClose={() => setIsDiagnosticModalOpen(false)}
-        params={params}
-        results={results}
-        onSyncParams={onChangeParams}
-        theme={theme}
-      />
-
-      {/* İstanbul Emlak Değerleme Modalı */}
-      <IstanbulRealEstateValuationModal
-        isOpen={isValuationModalOpen}
-        onClose={() => setIsValuationModalOpen(false)}
-        params={params}
-        flats={params.flats || []}
-        totalConstructionCost={results.grandTotal || 0}
-        onUpdateFlats={(updatedFlats) => {
-          onChangeParams({
-            ...params,
-            flats: updatedFlats,
-          });
-          if (onCalculate) onCalculate();
-        }}
-        onUpdateParams={(updatedParams) => {
-          onChangeParams({
-            ...params,
-            ...updatedParams,
-          });
-        }}
-        theme={theme}
       />
     </div>
   );

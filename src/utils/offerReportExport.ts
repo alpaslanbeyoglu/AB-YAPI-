@@ -31,8 +31,16 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
     dualOffer,
     publicNotes,
     additionalClauses,
+    commitments,
     attachments,
   } = payload;
+
+  const warrantyStructureYears = commitments?.warrantyStructureYears ?? 20;
+  const warrantyFinishYears = commitments?.warrantyFinishYears ?? 5;
+  const warrantyMechanicalYears = commitments?.warrantyMechanicalYears ?? 2;
+  const delayPenaltyText =
+    commitments?.delayPenaltyText ||
+    'Süresi aşılırsa gecikilen her ay için hak sahiplerine emsal kira bedeli tutarında gecikme tazminatı nakden ödenir.';
 
   const vis = branding.visibility;
   const e = escapeHtml;
@@ -652,13 +660,19 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="display:flex;flex-direction:column;gap:6px;">
             ${project.shopUnitsCount > 0 ? `
             <div style="background:#f8fafc;padding:6px 10px;border-radius:8px;border:1px solid #f1f5f9;display:flex;justify-content:space-between;align-items:center;">
-              <span style="font-size:10px;font-weight:600;color:#334155;">🏪 Zemin Kat Ticari Dükkanlar:</span>
+              <span style="font-size:10px;font-weight:600;color:#334155;">🏪 Ticari Dükkanlar:</span>
               <span style="font-size:10px;font-weight:bold;color:#0f172a;">${project.shopUnitsCount} adet dükkan, yaklaşık ~${project.avgShopArea} m²</span>
             </div>` : ''}
+            ${project.normalUnitsCount > 0 ? `
             <div style="background:#f8fafc;padding:6px 10px;border-radius:8px;border:1px solid #f1f5f9;display:flex;justify-content:space-between;align-items:center;">
               <span style="font-size:10px;font-weight:600;color:#334155;">🏢 Modern Yaşam Daireleri:</span>
-              <span style="font-size:10px;font-weight:bold;color:#0f172a;">Kat başına ${project.flatsPerFloor} adet, yaklaşık ~${project.avgNormalArea} m² brüt alan</span>
-            </div>
+              <span style="font-size:10px;font-weight:bold;color:#0f172a;">${project.normalUnitsCount} adet daire (Kat başına ${project.flatsPerFloor}), yaklaşık ~${project.avgNormalArea} m² brüt</span>
+            </div>` : ''}
+            ${(project.basementFlatUnitsCount || 0) > 0 ? `
+            <div style="background:#f8fafc;padding:6px 10px;border-radius:8px;border:1px solid #f1f5f9;display:flex;justify-content:space-between;align-items:center;">
+              <span style="font-size:10px;font-weight:600;color:#334155;">🧱 Bodrum Kat Konut Birimleri:</span>
+              <span style="font-size:10px;font-weight:bold;color:#0f172a;">${project.basementFlatUnitsCount} adet, yaklaşık ~${project.avgBasementUnitArea || 0} m² brüt</span>
+            </div>` : ''}
             ${project.mansardUnitsCount > 0 ? `
             <div style="background:#f8fafc;padding:6px 10px;border-radius:8px;border:1px solid #f1f5f9;display:flex;justify-content:space-between;align-items:center;">
               <span style="font-size:10px;font-weight:600;color:#334155;">🏚️ Mansart ve Çatı Özel Birimler:</span>
@@ -667,10 +681,12 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           </div>
 
           <div style="margin-top:10px;background:#f0fdf4;border:1px solid #bbf7d0;border-left:3px solid #16a34a;border-radius:8px;padding:8px 10px;">
-            <div style="font-size:10px;font-weight:bold;color:#166534;margin-bottom:2px;">💎 İmar Teşvik Avantajı ve Finansman Modeli</div>
+            <div style="font-size:10px;font-weight:bold;color:#166534;margin-bottom:2px;">💎 ${project.hasZoningOrIncentiveBonus ? 'İmar Teşvik Avantajı ve Finansman Modeli' : 'Yapım ve Finansman Modeli'}</div>
             <p style="font-size:9px;color:#14532d;margin:0;line-height:1.4;">
               ${sharing.contractorUnitsCount > 0
-                ? `Mevcut imar planındaki teşviklerden yararlanılarak kazanılan ${sharing.contractorUnitsCount} adet bağımsız bölümün mülkiyeti finansman karşılığı olarak yükleniciye tahsis edilmiştir. Bu model sayesinde hak sahiplerinin finansman yükü azaltılmıştır.`
+                ? (project.hasZoningOrIncentiveBonus
+                    ? `Mevcut imar planındaki teşviklerden yararlanılarak kazanılan ${sharing.contractorUnitsCount} adet bağımsız bölümün mülkiyeti finansman karşılığı olarak yükleniciye tahsis edilmiştir. Bu model sayesinde hak sahiplerinin finansman yükü azaltılmıştır.`
+                    : `Arsa payı karşılığı model kapsamında ${sharing.contractorUnitsCount} adet bağımsız bölümün mülkiyeti yapım finansmanı karşılığı yükleniciye tahsis edilmiştir; hak sahiplerinden nakit yapım bedeli talep edilmez.`)
                 : 'Projede tüm bağımsız bölümler hak sahiplerine tahsis edilmiş olup yapım bedeli belirlenen ödeme planı dahilinde karşılanacaktır.'}
             </p>
           </div>
@@ -778,13 +794,13 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
       <div class="card-muted" style="border-left:3px solid #4f46e5; margin-bottom:8px;">
         <div style="font-weight:bold;font-size:10px;color:#1e1b4b;margin-bottom:2px;">🏛️ Yasal Garanti (TBK m. 478)</div>
         <p style="font-size:8.5px;color:#475569;margin:0;line-height:1.35;">
-          Taşıyıcı karkas sistemde <strong>20 Yıl</strong>, ince işçilik ve cephede <strong>5 Yıl</strong>, mekanik/asansör sistemlerinde <strong>2 Yıl</strong> resmî garanti geçerlidir.
+          Taşıyıcı karkas sistemde <strong>${warrantyStructureYears} Yıl</strong>, ince işçilik ve cephede <strong>${warrantyFinishYears} Yıl</strong>, mekanik/asansör sistemlerinde <strong>${warrantyMechanicalYears} Yıl</strong> resmî garanti geçerlidir.
         </p>
       </div>
       <div class="card-muted" style="border-left:3px solid #059669; margin-bottom:8px;">
-        <div style="font-weight:bold;font-size:10px;color:#064e3b;margin-bottom:2px;">🏠 Kesin Teslim & Kira Desteği</div>
+        <div style="font-weight:bold;font-size:10px;color:#064e3b;margin-bottom:2px;">🏠 Kesin Teslim &amp; Gecikme Tazminatı</div>
         <p style="font-size:8.5px;color:#475569;margin:0;line-height:1.35;">
-          Süresi aşılırsa gecikilen her ay için hak sahiplerine emsal kira bedeli tutarında gecikme tazminatı nakden ödenir.
+          ${e(delayPenaltyText)}
         </p>
       </div>
       <div class="card-muted" style="border-left:3px solid #0284c7; margin-bottom:8px;">
@@ -1027,7 +1043,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           <div style="font-size:7.5px; color:#64748b; font-family:sans-serif;">Otomatik Dizel Jeneratör & ATS</div>
         </div>
 
-        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+        <div class="pdf-atomic" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
           <div style="height:26px; display:flex; align-items:center; justify-content:center; margin-bottom:4px;">
             <svg width="85" height="22" viewBox="0 0 110 30" style="background:#334155; border-radius:4px;">
               <text x="55" y="20" font-family="sans-serif" font-weight="900" font-size="13" fill="#ffffff" text-anchor="middle">LAMAR</text>

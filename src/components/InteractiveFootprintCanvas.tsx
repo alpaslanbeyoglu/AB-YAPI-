@@ -9,10 +9,8 @@ import {
   Maximize2,
   Grid,
   CheckCircle2,
-  Layers,
   Sparkles,
   Compass,
-  DoorOpen,
   Home,
   Sliders,
   Eye,
@@ -28,16 +26,12 @@ import {
   ArrowUp,
   ArrowDown,
   ArrowLeft,
-  Car,
   Building2,
   Check,
 } from 'lucide-react';
 import {
   PolygonPoint,
-  FacadeDetailConfig,
   AppTheme,
-  RoadConfig,
-  RoadType,
 } from '../types';
 import {
   POLYGON_PRESETS,
@@ -45,46 +39,22 @@ import {
   calculatePolygonPerimeter,
   getPolygonEdges,
   getPolygonBounds,
-  generateFacadeConfigs,
   normalizePolygonAndAlignToGrid,
   validatePolygonFootprint,
-  isPointInPolygon,
-  getPolygonCentroid,
+  getSquareSvgViewportMetrics,
+  clientCoordsToBaseSvg,
+  clientCoordsToWorldMeters,
 } from '../utils/footprintUtils';
 
 export interface InteractiveFootprintCanvasProps {
   points?: PolygonPoint[];
   onChangePoints: (newPoints: PolygonPoint[]) => void;
-  facadeConfigs?: FacadeDetailConfig[];
-  onChangeFacadeConfigs?: (configs: FacadeDetailConfig[]) => void;
   mainEntranceIndex?: number;
-  onChangeMainEntranceIndex?: (index: number) => void;
   flatsPerFloor?: number;
   theme?: AppTheme;
   compact?: boolean;
   selectedEdgeIndex?: number | null;
   onSelectEdgeIndex?: (index: number | null) => void;
-  // Enhanced features requested by user:
-  roads?: RoadConfig[];
-  onChangeRoads?: (roads: RoadConfig[]) => void;
-  stairWidth?: number;
-  stairDepth?: number;
-  elevatorWidth?: number;
-  elevatorDepth?: number;
-  elevatorCount?: number;
-  coreOffsetX?: number;
-  coreOffsetY?: number;
-  corePositionPreset?: 'center' | 'entrance' | 'rear' | 'left' | 'right' | 'custom';
-  onChangeCoreParams?: (params: {
-    stairWidth?: number;
-    stairDepth?: number;
-    elevatorWidth?: number;
-    elevatorDepth?: number;
-    elevatorCount?: number;
-    coreOffsetX?: number;
-    coreOffsetY?: number;
-    corePositionPreset?: 'center' | 'entrance' | 'rear' | 'left' | 'right' | 'custom';
-  }) => void;
 }
 
 export type CanvasToolMode = 'select' | 'addPoint' | 'pan';
@@ -92,26 +62,11 @@ export type CanvasToolMode = 'select' | 'addPoint' | 'pan';
 export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProps> = ({
   points: propPoints,
   onChangePoints,
-  facadeConfigs,
-  onChangeFacadeConfigs,
   mainEntranceIndex = 0,
-  onChangeMainEntranceIndex,
-  flatsPerFloor = 2,
   theme = 'light',
   compact = false,
   selectedEdgeIndex: propSelectedEdgeIndex,
   onSelectEdgeIndex,
-  roads = [],
-  onChangeRoads,
-  stairWidth = 2.6,
-  stairDepth = 4.8,
-  elevatorWidth = 1.8,
-  elevatorDepth = 2.0,
-  elevatorCount = 1,
-  coreOffsetX = 0,
-  coreOffsetY = 0,
-  corePositionPreset = 'center',
-  onChangeCoreParams,
 }) => {
   const points = (propPoints && propPoints.length >= 3) ? propPoints : POLYGON_PRESETS.rectangle.points;
   const isDark = theme === 'dark';
@@ -150,7 +105,7 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
 
   // Active selections
   const [selectedPointIndex, setSelectedPointIndex] = useState<number | null>(null);
-  const [internalSelectedEdgeIndex, setInternalSelectedEdgeIndex] = useState<number | null>(0);
+  const [internalSelectedEdgeIndex, setInternalSelectedEdgeIndex] = useState<number | null>(null);
   const selectedEdgeIndex = propSelectedEdgeIndex !== undefined ? propSelectedEdgeIndex : internalSelectedEdgeIndex;
   const setSelectedEdgeIndex = (idx: number | null) => {
     setInternalSelectedEdgeIndex(idx);
@@ -162,13 +117,6 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
   // Dragging state
   const [isDraggingPoint, setIsDraggingPoint] = useState<boolean>(false);
   const [draggedPointIndex, setDraggedPointIndex] = useState<number | null>(null);
-  const [isDraggingCore, setIsDraggingCore] = useState<boolean>(false);
-  const coreDragStartRef = useRef<{ mouseX: number; mouseY: number; initialOffsetX: number; initialOffsetY: number }>({
-    mouseX: 0,
-    mouseY: 0,
-    initialOffsetX: 0,
-    initialOffsetY: 0,
-  });
 
   // History for Undo / Redo
   const [history, setHistory] = useState<PolygonPoint[][]>([points]);
@@ -228,14 +176,7 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
   const perimeter = calculatePolygonPerimeter(points);
   const edges = getPolygonEdges(points);
   const bounds = getPolygonBounds(points);
-  const centroid = getPolygonCentroid(points);
   const validation = validatePolygonFootprint(points, gridStep);
-
-  // Active feature tab in sidebar
-  const [activeTab, setActiveTab] = useState<'edges' | 'core'>('edges');
-
-  // Sync facade configurations when edges change
-  const currentFacadeConfigs = generateFacadeConfigs(points, facadeConfigs, mainEntranceIndex);
 
   // Helper to extract mouse/touch client coords safely
   const getClientCoords = (e: React.MouseEvent | React.TouchEvent | MouseEvent | TouchEvent) => {
@@ -255,26 +196,19 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
     (clientX: number, clientY: number): { x: number; y: number } | null => {
       if (!svgRef.current) return null;
       const rect = svgRef.current.getBoundingClientRect();
-      const normX = (clientX - rect.left) / rect.width;
-      const normY = (clientY - rect.top) / rect.height;
-
-      const baseSvgX = normX * viewBoxSize - halfSize;
-      const baseSvgY = normY * viewBoxSize - halfSize;
-
-      let meterX = (baseSvgX - panX) / zoom;
-      let meterY = (baseSvgY - panY) / zoom;
-
-      if (snapToGrid) {
-        meterX = Math.round(meterX / gridStep) * gridStep;
-        meterY = Math.round(meterY / gridStep) * gridStep;
-      }
-
-      return {
-        x: Math.round(meterX * 100) / 100,
-        y: Math.round(meterY * 100) / 100,
-      };
+      return clientCoordsToWorldMeters(
+        clientX,
+        clientY,
+        rect,
+        viewBoxSize,
+        panX,
+        panY,
+        zoom,
+        snapToGrid,
+        gridStep
+      );
     },
-    [snapToGrid, gridStep, viewBoxSize, halfSize, zoom, panX, panY]
+    [snapToGrid, gridStep, viewBoxSize, zoom, panX, panY]
   );
 
   // Wheel zoom centered on cursor
@@ -286,21 +220,15 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
       e.preventDefault();
       const zoomIntensity = 0.08;
       const rect = svg.getBoundingClientRect();
-      const mouseX = e.clientX - rect.left;
-      const mouseY = e.clientY - rect.top;
-
-      const normX = mouseX / rect.width;
-      const normY = mouseY / rect.height;
-
-      const baseSvgX = normX * viewBoxSize - halfSize;
-      const baseSvgY = normY * viewBoxSize - halfSize;
+      const baseSvg = clientCoordsToBaseSvg(e.clientX, e.clientY, rect, viewBoxSize);
+      if (!baseSvg) return;
 
       const oldZoom = zoom;
       const wheel = e.deltaY < 0 ? 1 : -1;
       const newZoom = Math.max(0.6, Math.min(5.0, zoom + wheel * zoomIntensity));
 
-      setPanX(prev => baseSvgX - (baseSvgX - prev) * (newZoom / oldZoom));
-      setPanY(prev => baseSvgY - (baseSvgY - prev) * (newZoom / oldZoom));
+      setPanX(prev => baseSvg.x - (baseSvg.x - prev) * (newZoom / oldZoom));
+      setPanY(prev => baseSvg.y - (baseSvg.y - prev) * (newZoom / oldZoom));
       setZoom(newZoom);
     };
 
@@ -308,11 +236,11 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
     return () => {
       svg.removeEventListener('wheel', handleWheel);
     };
-  }, [zoom, panX, panY, viewBoxSize, halfSize]);
+  }, [zoom, panX, panY, viewBoxSize]);
 
   // Window-level dragging listener so fast mouse moves or drags never drop or misfire
   useEffect(() => {
-    if (!isDraggingPoint && !isPanning && !isDraggingCore) return;
+    if (!isDraggingPoint && !isPanning) return;
 
     const handleWindowPointerMove = (e: PointerEvent) => {
       hasMovedRef.current = true;
@@ -331,46 +259,17 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
         onChangePoints(updated);
       }
 
-      // Handle Core Dragging
-      if (isDraggingCore && onChangeCoreParams) {
-        if (!svgRef.current) return;
-        const rect = svgRef.current.getBoundingClientRect();
-        const deltaPxX = e.clientX - coreDragStartRef.current.mouseX;
-        const deltaPxY = e.clientY - coreDragStartRef.current.mouseY;
-
-        const deltaMetersX = (deltaPxX / rect.width) * (viewBoxSize / zoom);
-        const deltaMetersY = (deltaPxY / rect.height) * (viewBoxSize / zoom);
-
-        let newOffsetX = coreDragStartRef.current.initialOffsetX + deltaMetersX;
-        let newOffsetY = coreDragStartRef.current.initialOffsetY + deltaMetersY;
-
-        if (snapToGrid) {
-          newOffsetX = Math.round(newOffsetX / gridStep) * gridStep;
-          newOffsetY = Math.round(newOffsetY / gridStep) * gridStep;
-        }
-
-        // Clamp inside bounding box
-        const maxDistX = Math.max(1, bounds.width / 2 - 2);
-        const maxDistY = Math.max(1, bounds.depth / 2 - 2);
-        newOffsetX = Math.max(-maxDistX, Math.min(maxDistX, newOffsetX));
-        newOffsetY = Math.max(-maxDistY, Math.min(maxDistY, newOffsetY));
-
-        onChangeCoreParams({
-          coreOffsetX: Math.round(newOffsetX * 10) / 10,
-          coreOffsetY: Math.round(newOffsetY * 10) / 10,
-          corePositionPreset: 'custom',
-        });
-      }
-
       // Handle Pan
       if (isPanning) {
         if (!svgRef.current) return;
         const rect = svgRef.current.getBoundingClientRect();
+        const metrics = getSquareSvgViewportMetrics(rect);
+        if (!metrics) return;
         const deltaPxX = e.clientX - panStartRef.current.clientX;
         const deltaPxY = e.clientY - panStartRef.current.clientY;
 
-        const deltaSvgX = (deltaPxX / rect.width) * viewBoxSize;
-        const deltaSvgY = (deltaPxY / rect.height) * viewBoxSize;
+        const deltaSvgX = (deltaPxX / metrics.renderedSize) * viewBoxSize;
+        const deltaSvgY = (deltaPxY / metrics.renderedSize) * viewBoxSize;
 
         setPanX(panStartRef.current.panX + deltaSvgX);
         setPanY(panStartRef.current.panY + deltaSvgY);
@@ -383,9 +282,6 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
         setDraggedPointIndex(null);
         // Save current state to history
         commitPointsWithHistory(points);
-      }
-      if (isDraggingCore) {
-        setIsDraggingCore(false);
       }
       if (isPanning) {
         setIsPanning(false);
@@ -402,18 +298,11 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
     isDraggingPoint,
     draggedPointIndex,
     isPanning,
-    isDraggingCore,
     points,
     screenToMeters,
     commitPointsWithHistory,
     onChangePoints,
-    onChangeCoreParams,
     viewBoxSize,
-    zoom,
-    snapToGrid,
-    gridStep,
-    bounds.width,
-    bounds.depth,
   ]);
 
   // Canvas Mouse Down: Starts pan in 'pan' or 'select' mode when not hitting a vertex
@@ -487,20 +376,6 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
     setIsDraggingPoint(true);
   };
 
-  // Start dragging circulation core
-  const handleCorePointerDown = (e: React.PointerEvent) => {
-    e.stopPropagation();
-    hasMovedRef.current = false;
-    coreDragStartRef.current = {
-      mouseX: e.clientX,
-      mouseY: e.clientY,
-      initialOffsetX: coreOffsetX || 0,
-      initialOffsetY: coreOffsetY || 0,
-    };
-    setIsDraggingCore(true);
-    setActiveTab('core');
-  };
-
   // Split an edge at its exact midpoint (1-click fail-safe vertex addition)
   const handleSplitEdge = (edgeIdx: number, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -561,105 +436,6 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
     commitPointsWithHistory(newPoints);
   };
 
-  // Change Edge Length
-  const handleChangeEdgeLength = (edgeIdx: number, newLengthM: number, mode: 'extendEnd' | 'symmetric' = 'extendEnd') => {
-    if (edgeIdx < 0 || edgeIdx >= points.length) return;
-    const safeLen = Math.max(1.0, Math.min(80.0, typeof newLengthM === 'number' && !isNaN(newLengthM) ? newLengthM : 10.0));
-
-    const n = points.length;
-    const p1 = points[edgeIdx];
-    const p2 = points[(edgeIdx + 1) % n];
-
-    const dx = p2.x - p1.x;
-    const dy = p2.y - p1.y;
-    const curLen = Math.hypot(dx, dy);
-    if (curLen < 0.001) return;
-
-    let updatedPoints: PolygonPoint[];
-
-    if (mode === 'symmetric') {
-      const midX = (p1.x + p2.x) / 2;
-      const midY = (p1.y + p2.y) / 2;
-      const halfLen = safeLen / 2;
-      const unitX = dx / curLen;
-      const unitY = dy / curLen;
-
-      updatedPoints = points.map((p, idx) => {
-        if (idx === edgeIdx) {
-          return {
-            ...p,
-            x: Math.round((midX - unitX * halfLen) * 10) / 10,
-            y: Math.round((midY - unitY * halfLen) * 10) / 10,
-          };
-        }
-        if (idx === (edgeIdx + 1) % n) {
-          return {
-            ...p,
-            x: Math.round((midX + unitX * halfLen) * 10) / 10,
-            y: Math.round((midY + unitY * halfLen) * 10) / 10,
-          };
-        }
-        return p;
-      });
-    } else {
-      // Extend end vertex along edge vector
-      const scale = safeLen / curLen;
-      const deltaX = dx * (scale - 1);
-      const deltaY = dy * (scale - 1);
-
-      updatedPoints = points.map((p, idx) => {
-        if (idx === (edgeIdx + 1) % n) {
-          return {
-            ...p,
-            x: Math.round((p.x + deltaX) * 10) / 10,
-            y: Math.round((p.y + deltaY) * 10) / 10,
-          };
-        }
-        return p;
-      });
-    }
-
-    commitPointsWithHistory(updatedPoints);
-  };
-
-  // Make Edge Perfectly Orthogonal (Snap to 0, 90, 180, 270 degrees)
-  const handleOrthogonalizeEdge = (edgeIdx: number) => {
-    if (edgeIdx < 0 || edgeIdx >= points.length) return;
-    const n = points.length;
-    const p1 = points[edgeIdx];
-    const p2 = points[(edgeIdx + 1) % n];
-
-    const dx = p2.x - p1.x;
-    const dy = p2.y - p1.y;
-    const len = Math.hypot(dx, dy);
-
-    const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
-    const absAngle = (angleDeg + 360) % 360;
-
-    const targets = [0, 90, 180, 270, 360];
-    let closestTarget = targets[0];
-    let minDiff = Infinity;
-    for (const tgt of targets) {
-      const diff = Math.abs(absAngle - tgt);
-      if (diff < minDiff) {
-        minDiff = diff;
-        closestTarget = tgt % 360;
-      }
-    }
-
-    const rad = (closestTarget * Math.PI) / 180;
-    const newX = Math.round((p1.x + Math.cos(rad) * len) * 10) / 10;
-    const newY = Math.round((p1.y + Math.sin(rad) * len) * 10) / 10;
-
-    const updated = points.map((p, idx) => {
-      if (idx === (edgeIdx + 1) % n) {
-        return { ...p, x: newX, y: newY };
-      }
-      return p;
-    });
-    commitPointsWithHistory(updated);
-  };
-
   // Geometric Normalization & Structural Grid Alignment
   const handleNormalizeAndAlign = () => {
     const { normalizedPoints, actionsTaken } = normalizePolygonAndAlignToGrid(points, {
@@ -681,126 +457,8 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
     }
   };
 
-  // ROAD MANAGEMENT: Add, Update, or Remove Road on a Facade/Edge
-  const handleToggleRoadOnFacade = (facadeIdx: number, roadType: RoadType = 'road', customName?: string) => {
-    if (!onChangeRoads) return;
-    const existing = roads.find(r => r.facadeIndex === facadeIdx);
-
-    if (existing) {
-      // Remove road
-      const updated = roads.filter(r => r.facadeIndex !== facadeIdx);
-      onChangeRoads(updated);
-    } else {
-      // Add road
-      const defaultWidth = roadType === 'street' ? 7 : roadType === 'road' ? 12 : roadType === 'avenue' ? 20 : 35;
-      const defaultName = roadType === 'street' ? `${facadeIdx + 1}. Sokak` : roadType === 'avenue' ? `${facadeIdx + 1}. Cadde` : `${facadeIdx + 1}. Ön Yol`;
-      const newRoad: RoadConfig = {
-        id: `road_${Date.now()}_${facadeIdx}`,
-        facadeIndex: facadeIdx,
-        type: roadType,
-        name: customName || defaultName,
-        width: defaultWidth,
-      };
-      onChangeRoads([...roads, newRoad]);
-    }
-  };
-
-  const handleUpdateRoadType = (facadeIdx: number, newType: RoadType) => {
-    if (!onChangeRoads) return;
-    const defaultWidth = newType === 'street' ? 7 : newType === 'road' ? 12 : newType === 'avenue' ? 20 : 35;
-    const updated = roads.map(r => {
-      if (r.facadeIndex === facadeIdx) {
-        return { ...r, type: newType, width: defaultWidth };
-      }
-      return r;
-    });
-    onChangeRoads(updated);
-  };
-
-  const handleUpdateRoadName = (facadeIdx: number, newName: string) => {
-    if (!onChangeRoads) return;
-    const updated = roads.map(r => {
-      if (r.facadeIndex === facadeIdx) {
-        return { ...r, name: newName };
-      }
-      return r;
-    });
-    onChangeRoads(updated);
-  };
-
-  // ENTRANCE MANAGEMENT: Select Main Building Entrance
-  const handleSetMainEntrance = (idx: number) => {
-    if (onChangeMainEntranceIndex) {
-      onChangeMainEntranceIndex(idx);
-    }
-    if (onChangeFacadeConfigs) {
-      const updated = currentFacadeConfigs.map((cfg, i) => ({
-        ...cfg,
-        isEntrance: i === idx,
-      }));
-      onChangeFacadeConfigs(updated);
-    }
-  };
-
-  // CORE PRESET MANAGEMENT
-  const handleApplyCorePreset = (preset: 'center' | 'entrance' | 'rear' | 'left' | 'right') => {
-    if (!onChangeCoreParams) return;
-    let offX = 0;
-    let offY = 0;
-
-    const wHalf = bounds.width / 4;
-    const dHalf = bounds.depth / 4;
-
-    if (preset === 'center') {
-      offX = 0;
-      offY = 0;
-    } else if (preset === 'entrance') {
-      // Find entrance edge midpoint relative to centroid
-      const entEdge = edges[mainEntranceIndex] || edges[0];
-      if (entEdge) {
-        offX = Math.round((entEdge.midpoint.x - centroid.x) * 0.45 * 10) / 10;
-        offY = Math.round((entEdge.midpoint.y - centroid.y) * 0.45 * 10) / 10;
-      } else {
-        offY = dHalf * 0.8;
-      }
-    } else if (preset === 'rear') {
-      offY = -dHalf * 0.9;
-    } else if (preset === 'left') {
-      offX = -wHalf * 0.9;
-    } else if (preset === 'right') {
-      offX = wHalf * 0.9;
-    }
-
-    onChangeCoreParams({
-      coreOffsetX: offX,
-      coreOffsetY: offY,
-      corePositionPreset: preset,
-    });
-  };
-
-  // Facade config individual update
-  const handleUpdateFacadeConfig = (idx: number, updates: Partial<FacadeDetailConfig>) => {
-    if (!onChangeFacadeConfigs) return;
-    const updated = currentFacadeConfigs.map((cfg, i) => {
-      if (i === idx) {
-        return { ...cfg, ...updates };
-      }
-      return cfg;
-    });
-    onChangeFacadeConfigs(updated);
-  };
-
   // Convert points to SVG polygon points string
   const polygonPointsStr = points.map(p => `${p.x},${p.y}`).join(' ');
-
-  // Computed Circulation Core Center Coordinates
-  const effectiveCoreCenterX = bounds.centerX + (coreOffsetX || 0);
-  const effectiveCoreCenterY = bounds.centerY + (coreOffsetY || 0);
-
-  // Selected edge object
-  const currentSelectedEdge = selectedEdgeIndex !== null ? edges[selectedEdgeIndex] : null;
-  const currentEdgeRoad = selectedEdgeIndex !== null ? roads.find(r => r.facadeIndex === selectedEdgeIndex) : null;
-  const isSelectedEdgeEntrance = selectedEdgeIndex === mainEntranceIndex;
 
   return (
     <div className="space-y-3">
@@ -1039,10 +697,8 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
         </div>
       )}
 
-      {/* 🔄 RESPONSIVE CAD GRID LAYOUT: If compact, full width single column; otherwise Left Canvas + Right Sidebar */}
-      <div className={compact ? "w-full space-y-3" : "grid grid-cols-1 lg:grid-cols-[1fr_450px] gap-6 items-start"}>
-        {/* Left Column: Canvas, Modes, Vertex Fine-Tuning */}
-        <div className={`space-y-3 ${compact ? 'w-full' : 'lg:sticky lg:top-6'}`}>
+      {/* FULL-WIDTH 2D POLYGON DRAWING CANVAS */}
+      <div className="w-full space-y-3">
           {/* ⚠️ TOOLBAR ACTIVE MODE NOTIFICATION BANNER */}
           {toolMode === 'addPoint' && (
         <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl flex items-center justify-between text-xs text-emerald-900 animate-fadeIn">
@@ -1097,11 +753,6 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
               <pattern id="hatch-arch" width="1.2" height="1.2" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
                 <line x1="0" y1="0" x2="0" y2="1.2" stroke="rgba(99, 102, 241, 0.28)" strokeWidth="0.16" />
               </pattern>
-              {/* Asphalt road pattern */}
-              <pattern id="road-asphalt" width="2" height="2" patternUnits="userSpaceOnUse">
-                <rect width="2" height="2" fill="#1e293b" />
-                <line x1="0" y1="1" x2="2" y2="1" stroke="rgba(255,255,255,0.04)" strokeWidth="0.1" strokeDasharray="0.3,0.3" />
-              </pattern>
             </defs>
 
             {/* Transform Container with Pan & Zoom */}
@@ -1114,119 +765,19 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
               <line x1="-150" y1="0" x2="150" y2="0" stroke="rgba(255,255,255,0.18)" strokeWidth="0.06" strokeDasharray="0.4,0.4" />
               <line x1="0" y1="-150" x2="0" y2="150" stroke="rgba(255,255,255,0.18)" strokeWidth="0.06" strokeDasharray="0.4,0.4" />
 
-              {/* 🛣️ 2D ROADS RENDERING ON ATTACHED FACADES */}
-              {roads.map(road => {
-                const edge = edges[road.facadeIndex];
-                if (!edge) return null;
-
-                const p1 = edge.start;
-                const p2 = edge.end;
-                const dx = p2.x - p1.x;
-                const dy = p2.y - p1.y;
-                const len = Math.hypot(dx, dy);
-                if (len < 0.1) return null;
-
-                // Outward normal vector perpendicular to edge (CCW winding points outside)
-                // Normal = (dy / len, -dx / len)
-                const nx = dy / len;
-                const ny = -dx / len;
-
-                const roadW = Math.max(3, Math.min(15, (road.width || 12) * 0.45)); // Scaled for clean 2D representation
-
-                // 4 corners of road strip
-                const r1x = p1.x;
-                const r1y = p1.y;
-                const r2x = p2.x;
-                const r2y = p2.y;
-                const r3x = p2.x + nx * roadW;
-                const r3y = p2.y + ny * roadW;
-                const r4x = p1.x + nx * roadW;
-                const r4y = p1.y + ny * roadW;
-
-                const midRoadX = edge.midpoint.x + nx * (roadW * 0.5);
-                const midRoadY = edge.midpoint.y + ny * (roadW * 0.5);
-
-                const roadAngle = (Math.atan2(dy, dx) * 180) / Math.PI;
-
-                return (
-                  <g key={`road-polygon-${road.id}`} className="cursor-pointer" onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedEdgeIndex(road.facadeIndex);
-                    setActiveTab('edges');
-                  }}>
-                    {/* Road Pavement Ribbon */}
-                    <polygon
-                      points={`${r1x},${r1y} ${r2x},${r2y} ${r3x},${r3y} ${r4x},${r4y}`}
-                      fill="#1e293b"
-                      stroke="#475569"
-                      strokeWidth="0.1"
-                    />
-
-                    {/* Road Centerline dashed stripe */}
-                    <line
-                      x1={(r1x + r4x) / 2}
-                      y1={(r1y + r4y) / 2}
-                      x2={(r2x + r3x) / 2}
-                      y2={(r2y + r3y) / 2}
-                      stroke="#facc15"
-                      strokeWidth="0.12"
-                      strokeDasharray="0.8,0.5"
-                    />
-
-                    {/* Sidewalk Curb line */}
-                    <line
-                      x1={r1x}
-                      y1={r1y}
-                      x2={r2x}
-                      y2={r2y}
-                      stroke="#94a3b8"
-                      strokeWidth="0.16"
-                    />
-
-                    {/* Road Name Badge */}
-                    <g transform={`translate(${midRoadX}, ${midRoadY})`}>
-                      <rect
-                        x="-2.6"
-                        y="-0.5"
-                        width="5.2"
-                        height="1.0"
-                        rx="0.25"
-                        fill="#0f172a"
-                        stroke="#f59e0b"
-                        strokeWidth="0.08"
-                      />
-                      <text
-                        x="0"
-                        y="0.2"
-                        fill="#fde68a"
-                        fontSize="0.46"
-                        fontWeight="bold"
-                        textAnchor="middle"
-                      >
-                        🛣️ {road.name || 'İmar Yolu'} ({road.width || 12}m)
-                      </text>
-                    </g>
-                  </g>
-                );
-              })}
-
-              {/* Filled Building Polygon Footprint */}
-              {edges.map((edge, idx) => (
-                <line
-                  key={`edge-${idx}`}
-                  x1={edge.start.x}
-                  y1={edge.start.y}
-                  x2={edge.end.x}
-                  y2={edge.end.y}
-                  stroke={selectedEdgeIndex === idx ? '#f59e0b' : 'rgba(99, 102, 241, 0.4)'}
-                  strokeWidth={selectedEdgeIndex === idx ? '0.4' : '0.12'}
-                  className="cursor-pointer hover:stroke-amber-400"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedEdgeIndex(idx);
-                  }}
-                />
-              ))}
+              {/* Filled Building Polygon Footprint + Architectural Hatch */}
+              <polygon
+                points={polygonPointsStr}
+                fill={validation.isValid ? 'rgba(99, 102, 241, 0.18)' : 'rgba(239, 68, 68, 0.18)'}
+                stroke="none"
+                className="pointer-events-none"
+              />
+              <polygon
+                points={polygonPointsStr}
+                fill="url(#hatch-arch)"
+                stroke="none"
+                className="pointer-events-none"
+              />
 
               {/* 🚪 MAIN BUILDING ENTRANCE AWNING & ENTRY ARROW */}
               {(() => {
@@ -1301,7 +852,6 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
               {edges.map((edge, idx) => {
                 const isEntrance = idx === mainEntranceIndex;
                 const isSelected = selectedEdgeIndex === idx;
-                const hasRoad = roads.some(r => r.facadeIndex === idx);
 
                 return (
                   <g key={`edge-${idx}`}>
@@ -1316,8 +866,6 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
                           ? '#22c55e'
                           : isSelected
                           ? '#a855f7'
-                          : hasRoad
-                          ? '#f59e0b'
                           : '#38bdf8'
                       }
                       strokeWidth={isSelected ? '0.45' : isEntrance ? '0.38' : '0.28'}
@@ -1326,7 +874,6 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
                       onClick={(e) => {
                         e.stopPropagation();
                         setSelectedEdgeIndex(idx);
-                        setActiveTab('edges');
                       }}
                     />
 
@@ -1338,7 +885,6 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
                         onClick={(e) => {
                           e.stopPropagation();
                           setSelectedEdgeIndex(idx);
-                          setActiveTab('edges');
                         }}
                       >
                         <circle
@@ -1348,8 +894,6 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
                               ? '#15803d'
                               : isSelected
                               ? '#7e22ce'
-                              : hasRoad
-                              ? '#b45309'
                               : '#1e293b'
                           }
                           stroke={isSelected ? '#d8b4fe' : '#94a3b8'}
@@ -1591,229 +1135,6 @@ export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProp
           )}
         </div>
       </div>
-    </div> {/* Closes Left Column */}
-
-    {/* Right Column: Active Controls Panel (ONLY shown when NOT compact) */}
-    {!compact && (
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden lg:sticky lg:top-6 lg:max-h-[calc(100vh-100px)] lg:overflow-y-auto">
-        {/* Panel Header */}
-        <div className="border-b border-slate-200 bg-slate-50/80 p-3 flex items-center gap-2">
-          <Ruler className="w-4 h-4 text-indigo-600" />
-          <span className="text-xs font-bold text-slate-800">Kenar Boyutu & Geometri (Cepheler ve Giriş)</span>
-        </div>
-
-        {/* TAB 1: KENAR UZUNLUĞU DEĞİŞTİRME, YOL EKLEME & GİRİŞ SEÇME */}
-        <div className="p-4 space-y-4">
-          {/* Edge Selector Carousel / Pills */}
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-2">
-                Düzenlemek İstediğiniz Cepheyi / Kenarı Seçin:
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {edges.map((edge, idx) => {
-                  const isSelected = selectedEdgeIndex === idx;
-                  const isEntrance = idx === mainEntranceIndex;
-                  const road = roads.find(r => r.facadeIndex === idx);
-
-                  return (
-                    <button
-                      key={`edge-btn-${idx}`}
-                      type="button"
-                      onClick={() => setSelectedEdgeIndex(idx)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
-                        isSelected
-                          ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100'
-                          : isEntrance
-                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-300'
-                          : road
-                          ? 'bg-amber-50 text-amber-800 border border-amber-300'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                    >
-                      <span className="w-4 h-4 rounded-full bg-black/10 flex items-center justify-center text-[10px]">
-                        {idx + 1}
-                      </span>
-                      <span>K{edge.startIndex + 1}→K{edge.endIndex + 1}</span>
-                      <span className="opacity-80 font-mono">({edge.length}m)</span>
-                      {isEntrance && <span>🚪</span>}
-                      {road && <span>🛣️</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Selected Edge Details & Controls Box */}
-            {currentSelectedEdge && selectedEdgeIndex !== null && (
-              <div className="p-4 bg-slate-50/90 rounded-2xl border border-indigo-200 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
-                  <div className="flex items-center gap-2">
-                    <span className="w-7 h-7 rounded-xl bg-indigo-600 text-white text-xs font-bold flex items-center justify-center">
-                      {selectedEdgeIndex + 1}
-                    </span>
-                    <div>
-                      <span className="text-sm font-bold text-slate-900 block">
-                        {currentFacadeConfigs[selectedEdgeIndex]?.name || `${selectedEdgeIndex + 1}. Cephe`}
-                      </span>
-                      <span className="text-[11px] text-slate-500">
-                        Köşeler: K{currentSelectedEdge.startIndex + 1} ({currentSelectedEdge.start.x}m, {currentSelectedEdge.start.y}m) → K{currentSelectedEdge.endIndex + 1} ({currentSelectedEdge.end.x}m, {currentSelectedEdge.end.y}m)
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* 🚪 1-CLICK MAIN ENTRANCE TOGGLE BUTTON */}
-                  <button
-                    type="button"
-                    onClick={() => handleSetMainEntrance(selectedEdgeIndex)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-                      isSelectedEdgeEntrance
-                        ? 'bg-emerald-600 text-white shadow-sm'
-                        : 'bg-white text-emerald-700 border border-emerald-300 hover:bg-emerald-50'
-                    }`}
-                  >
-                    <DoorOpen className="w-4 h-4" />
-                    <span>{isSelectedEdgeEntrance ? '✓ Ana Bina Girişi' : '🚪 Bu Cepheyi Ana Giriş Yap'}</span>
-                  </button>
-                </div>
-
-                {/* 1. KENAR UZUNLUĞUNU DEĞİŞTİRME KONTROLLERİ */}
-                <div className="bg-white p-3.5 rounded-xl border border-slate-200 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Ruler className="w-4 h-4 text-indigo-600" />
-                      <span className="text-xs font-bold text-slate-800">
-                        Kenar Uzunluğu (Metre):
-                      </span>
-                    </div>
-                    <span className="text-xs font-mono font-bold text-indigo-600">
-                      Açı: {currentSelectedEdge.angleDeg}°
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {/* Stepper buttons */}
-                    <button
-                      type="button"
-                      onClick={() => handleChangeEdgeLength(selectedEdgeIndex, currentSelectedEdge.length - 1.0)}
-                      className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold"
-                    >
-                      -1m
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleChangeEdgeLength(selectedEdgeIndex, currentSelectedEdge.length - 0.5)}
-                      className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold"
-                    >
-                      -0.5m
-                    </button>
-
-                    {/* Numeric Input */}
-                    <div className="flex items-center gap-1 px-3 py-1.5 bg-indigo-50/50 rounded-xl border border-indigo-300">
-                      <input
-                        type="number"
-                        step="0.1"
-                        min="1"
-                        max="80"
-                        value={currentSelectedEdge.length}
-                        onChange={(e) => handleChangeEdgeLength(selectedEdgeIndex, parseFloat(e.target.value))}
-                        className="w-20 bg-transparent text-sm font-mono font-bold text-indigo-900 focus:outline-none text-center"
-                      />
-                      <span className="text-xs font-bold text-indigo-600">m</span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleChangeEdgeLength(selectedEdgeIndex, currentSelectedEdge.length + 0.5)}
-                      className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold"
-                    >
-                      +0.5m
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleChangeEdgeLength(selectedEdgeIndex, currentSelectedEdge.length + 1.0)}
-                      className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold"
-                    >
-                      +1m
-                    </button>
-
-                    {/* Orthogonal Snap Button */}
-                    <button
-                      type="button"
-                      onClick={() => handleOrthogonalizeEdge(selectedEdgeIndex)}
-                      className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs font-bold ml-auto"
-                      title="Kenarı en yakın 90° dik veya yatay aksa hizalar"
-                    >
-                      ⚡ 90° Dikleştir
-                    </button>
-                  </div>
-                </div>
-
-                {/* 2. CEPHEYE YOL EKLEME KONTROLLERİ */}
-                <div className="bg-white p-3.5 rounded-xl border border-slate-200 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Car className="w-4 h-4 text-amber-600" />
-                      <span className="text-xs font-bold text-slate-800">
-                        Bu Cepheye Yol Durumu:
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleToggleRoadOnFacade(selectedEdgeIndex)}
-                      className={`px-3 py-1 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-                        currentEdgeRoad
-                          ? 'bg-red-50 text-red-700 border border-red-200 hover:bg-red-100'
-                          : 'bg-amber-500 text-white hover:bg-amber-600 shadow-sm'
-                      }`}
-                    >
-                      {currentEdgeRoad ? <Trash2 className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-                      <span>{currentEdgeRoad ? 'Yolu Kaldır' : '🛣️ Cepheye Yol Ekle'}</span>
-                    </button>
-                  </div>
-
-                  {currentEdgeRoad ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs">
-                      <div>
-                        <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
-                          Yol Genişliği / Tipi:
-                        </label>
-                        <select
-                          value={currentEdgeRoad.type}
-                          onChange={(e) => handleUpdateRoadType(selectedEdgeIndex, e.target.value as RoadType)}
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-800"
-                        >
-                          <option value="street">Sokak (7 metre genişlik)</option>
-                          <option value="road">İmar Yolu (12 metre genişlik)</option>
-                          <option value="avenue">Cadde (20 metre genişlik)</option>
-                          <option value="highway">Bulvar / Anayol (35 metre genişlik)</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
-                          Yol Adı (İsteğe Bağlı):
-                        </label>
-                        <input
-                          type="text"
-                          value={currentEdgeRoad.name || ''}
-                          onChange={(e) => handleUpdateRoadName(selectedEdgeIndex, e.target.value)}
-                          placeholder="Örn: Atatürk Cad., 104. Sokak"
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-800"
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-[11px] text-slate-500">
-                      Bu cephede şu an yol tanımlı değildir (komşu parsel / bahçe çekme mesafesi olarak değerlendirilir). Yol eklemek için yukarıdaki butona tıklayınız.
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   </div>
 );

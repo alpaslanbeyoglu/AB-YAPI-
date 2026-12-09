@@ -142,4 +142,31 @@ describe('contractDocumentEngine', () => {
     expect(filtered).toContain('[data-print-section="ek1_tablo"] { display: none !important;');
     expect(filtered).toContain('BÖLÜM I: TARAFLAR');
   });
+
+  it('uses 10/25/30/25/10 stage defaults and renders parkingFeeMode and securityRetentionPercent clauses', () => {
+    const paramsIncluded = createBaseParams({
+      parkingFeeMode: 'included',
+      contractConfig: {
+        securityRetentionPercent: 5,
+      },
+    });
+    const resIncluded = calculateProject(paramsIncluded);
+    const modelIncluded = buildContractDocumentModel(paramsIncluded, resIncluded);
+    const htmlIncluded = renderContractDocumentHtml(modelIncluded);
+
+    expect(modelIncluded.paymentPlanSummaryLabel).toBe(
+      '5 Aşamalı Hakediş (%10/%25/%30/%25/%10)'
+    );
+    expect(htmlIncluded).toContain('Otopark Bedeli Sorumluluğu');
+    expect(htmlIncluded).toContain('teklif bedeline dahil olup');
+    expect(htmlIncluded).toContain('%5 oranında kesin teminat kesintisi');
+
+    const paramsExcluded = createBaseParams({
+      parkingFeeMode: 'excluded',
+    });
+    const htmlExcluded = renderContractDocumentHtml(
+      buildContractDocumentModel(paramsExcluded, calculateProject(paramsExcluded))
+    );
+    expect(htmlExcluded).toContain('yapım bedeli dışında olup');
+  });
 });

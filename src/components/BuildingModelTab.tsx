@@ -354,7 +354,7 @@ export const BuildingModelTab: React.FC<BuildingModelTabProps> = ({
             </div>
 
             <div className="space-y-3">
-              {!facadeEditorOpen && (
+              <div className={facadeEditorOpen ? 'hidden' : 'block'}>
                 <ThreeBuildingView
                   params={modelParams}
                   theme={theme}
@@ -367,9 +367,20 @@ export const BuildingModelTab: React.FC<BuildingModelTabProps> = ({
                   surfaceRotation={modelParams.surfaceRotation || 0}
                   buildingRotation={modelParams.surfaceRotation || 0}
                   onUpdateColors={(colors) => updateParams(colors)}
+                  onUpdateFacadeStyle={(styleId) => {
+                    const style = FACADE_STYLES.find((option) => option.id === styleId);
+                    if (style) {
+                      updateParams({
+                        facadeStyle: style.id,
+                        wallColor: style.wallColorHex,
+                        accentColor: style.accentColorHex,
+                        wallPattern: style.wallPattern,
+                      });
+                    }
+                  }}
                   onUpdateBuildingRotation={(rot) => updateParams({ surfaceRotation: rot, buildingRotation: rot })}
                 />
-              )}
+              </div>
               {!presentationMode && (
                 <div>
                   <button

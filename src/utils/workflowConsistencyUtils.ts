@@ -1854,16 +1854,20 @@ export function buildCommonCategoryTakeoffItems(
   );
 
   return [
-    {
-      id: 'o1',
-      category: 'ortak',
-      name: params.manualEqualExtraCostLabel || 'Ortak Ekstra Malik Gideri',
-      unit: 'Lump-sum',
-      quantity: 1,
-      unitPrice: safeManualExtraCost,
-      total: safeManualExtraCost,
-      laborShare: 0,
-    },
+    ...(safeManualExtraCost > 0
+      ? [
+          {
+            id: 'o1',
+            category: 'ortak' as const,
+            name: params.manualEqualExtraCostLabel || 'Ortak Ekstra Malik Gideri',
+            unit: 'Lump-sum',
+            quantity: 1,
+            unitPrice: safeManualExtraCost,
+            total: safeManualExtraCost,
+            laborShare: 0,
+          },
+        ]
+      : []),
     ...(params.hasInflationBuffer && results.inflationBufferAmount
       ? [
           {
@@ -3589,12 +3593,36 @@ export function updateCentralOwnerSharePercent(
   const contractorFlats = flats.filter(
     (f) => Boolean(f.isContractorShare) || contractorSet.has(f.id)
   );
-  const contractorPoolNum = contractorFlats.reduce(
-    (s, f) => s + (f.landShareNumerator || 0),
+  const rawTotalNum = flats.reduce(
+    (s, f) => s + Math.max(0, f.landShareNumerator || 0),
     0
   );
-  const totalOwnerPoolNum = Math.max(1, denom - contractorPoolNum);
+  const rawContractorPoolNum = contractorFlats.reduce(
+    (s, f) => s + Math.max(0, f.landShareNumerator || 0),
+    0
+  );
 
+  const normalizedContractorShareMap = new Map<number, number>();
+  let contractorPoolNum = rawContractorPoolNum;
+  if (contractorFlats.length > 0 && (rawContractorPoolNum >= denom || rawTotalNum > denom * 1.05)) {
+    const totalArea = flats.reduce((s, f) => s + Math.max(1, f.area || 0), 0);
+    const contractorArea = contractorFlats.reduce((s, f) => s + Math.max(1, f.area || 0), 0);
+    contractorPoolNum = Math.min(
+      denom - 1,
+      Math.max(0, Math.round((contractorArea / Math.max(1, totalArea)) * denom))
+    );
+    let cAcc = 0;
+    contractorFlats.forEach((cf, idx) => {
+      const isLast = idx === contractorFlats.length - 1;
+      const share = isLast
+        ? Math.max(0, contractorPoolNum - cAcc)
+        : Math.round((Math.max(1, cf.area || 0) / Math.max(1, contractorArea)) * contractorPoolNum);
+      cAcc += share;
+      normalizedContractorShareMap.set(cf.id, share);
+    });
+  }
+
+  const totalOwnerPoolNum = Math.max(1, denom - Math.min(contractorPoolNum, denom - 1));
   const targetOwnerTotalNum = Math.round((clampedPct / 100) * totalOwnerPoolNum);
   const unitsOfOwner = ownerFlats.filter((f) => f.ownerId === ownerId);
 
@@ -3619,6 +3647,12 @@ export function updateCentralOwnerSharePercent(
             landShareNumerator: unitShareMap.get(f.id)!,
             landShareDenominator: denom,
           }
+        : normalizedContractorShareMap.has(f.id)
+        ? {
+            ...f,
+            landShareNumerator: normalizedContractorShareMap.get(f.id)!,
+            landShareDenominator: denom,
+          }
         : f
     );
 
@@ -3639,14 +3673,27 @@ export function updateCentralOwnerSharePercent(
     };
   }
 
+  const nextFlats =
+    normalizedContractorShareMap.size > 0
+      ? flats.map((f) =>
+          normalizedContractorShareMap.has(f.id)
+            ? {
+                ...f,
+                landShareNumerator: normalizedContractorShareMap.get(f.id)!,
+                landShareDenominator: denom,
+              }
+            : f
+        )
+      : flats;
+
   return {
-    flats,
+    flats: nextFlats,
     landowners: landowners.map((o) =>
       o.id === ownerId
         ? {
             ...o,
             sharePercent: parseFloat(clampedPct.toFixed(2)),
-            landShareNumerator: Math.round((clampedPct / 100) * denom),
+            landShareNumerator: targetOwnerTotalNum,
             landShareDenominator: denom,
           }
         : o

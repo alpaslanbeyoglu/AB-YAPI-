@@ -227,14 +227,30 @@ export function ArchitecturalModelDetails({
               ];
               const cfg = activeCfgs[fIdx];
               if (cfg && (cfg as any).isAdjacent) {
-                updateFacadeDetail(fIdx, {
-                  isAdjacent: false,
-                  isBlankWall: false,
-                  windowCountPerFloor: 2,
-                  hasBalcony: true,
-                  balconyCountPerFloor: 1,
-                  cantileverDepth: currentDefaultCantilever,
+                const updatedCfgs = activeCfgs.map((c, idx) =>
+                  idx === fIdx
+                    ? {
+                        ...c,
+                        isAdjacent: false,
+                        isBlankWall: false,
+                        windowCountPerFloor: 2,
+                        hasBalcony: true,
+                        balconyCountPerFloor: 1,
+                        cantileverDepth: currentDefaultCantilever,
+                      }
+                    : c
+                );
+                const updatedCantilevers = [...(modelParams.facadeCantilevers || Array(updatedCfgs.length).fill(currentDefaultCantilever))];
+                while (updatedCantilevers.length < updatedCfgs.length) {
+                  updatedCantilevers.push(currentDefaultCantilever);
+                }
+                updatedCantilevers[fIdx] = currentDefaultCantilever;
+                updateParams({
+                  facadeConfigs: updatedCfgs,
+                  facadeCantilevers: updatedCantilevers,
+                  roads: nextRoads,
                 });
+                return;
               }
               updateParams({ roads: nextRoads });
             }

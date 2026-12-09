@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { A4_MM, A4_PX, computeSmartPageSlices } from './a4Pagination';
 import { calculateProject, DEFAULT_PARAMS } from './calculatorEngine';
 import { generateOfferHtml } from './offerReportExport';
-import { generateContractHtml } from './reportExport';
+import { buildContractDocumentModel, renderContractDocumentHtml } from './contractDocumentEngine';
 
 describe('a4Pagination', () => {
   it('defines consistent A4 portrait geometry (210x297mm, 14/12/16mm margins, 186x267mm usable)', () => {
@@ -121,7 +121,7 @@ describe('a4Pagination', () => {
       { ...DEFAULT_PARAMS, showIntroPresentation: true, showCompanyHistory: true },
       res
     );
-    const contractHtml = generateContractHtml(DEFAULT_PARAMS, res);
+    const contractHtml = renderContractDocumentHtml(buildContractDocumentModel(DEFAULT_PARAMS, res));
 
     for (const html of [offerHtml, contractHtml]) {
       expect(html).toContain('size: A4 portrait;');

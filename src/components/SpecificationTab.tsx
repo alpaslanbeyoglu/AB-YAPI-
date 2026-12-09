@@ -142,9 +142,10 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
   };
 
   // Helper to highlight search keywords dynamically
-  const highlightText = (text: string) => {
-    if (!searchQuery.trim()) return text;
-    const parts = text.split(new RegExp(`(${searchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'));
+  const highlightText = (text?: string | null) => {
+    const safeText = text ?? '';
+    if (!safeText || !searchQuery.trim()) return safeText;
+    const parts = safeText.split(new RegExp(`(${searchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'));
     return parts.map((part, i) =>
       part.toLowerCase() === searchQuery.toLowerCase() ? (
         <mark key={i} className="bg-amber-200 text-amber-900 rounded font-semibold px-0.5">
@@ -803,8 +804,8 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
                             <div>{unitTitle}</div>
                             <div className="text-[11px] text-slate-500 font-normal">{floorText}</div>
                           </td>
-                          <td className="p-3 font-medium text-slate-900">{highlightText(flat.name)}</td>
-                          <td className="p-3 font-mono tabular-nums text-slate-600">{highlightText(flat.tc)}</td>
+                          <td className="p-3 font-medium text-slate-900">{highlightText(flat.name || 'Atanmamış')}</td>
+                          <td className="p-3 font-mono tabular-nums text-slate-600">{highlightText(flat.tc || '—')}</td>
                           <td className="p-3 text-slate-700 font-medium">{unitTypeBadge}</td>
                           <td className="p-3 text-right font-semibold font-mono tabular-nums">{Math.max(0, flat.area || 0)} m²</td>
                           <td className="p-3 text-center">

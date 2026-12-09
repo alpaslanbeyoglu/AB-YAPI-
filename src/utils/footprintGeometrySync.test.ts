@@ -11,6 +11,8 @@ import {
   isAxisAlignedRectanglePolygon,
   resolveThreeBuildingFootprint,
   calculatePolygonArea,
+  clientCoordsToBaseSvg,
+  clientCoordsToWorldMeters,
   InteractiveFacadeUpdateResult,
 } from './footprintUtils';
 import { DEFAULT_PARAMS } from './calculatorEngine';
@@ -304,5 +306,34 @@ describe('Footprint & 3D Geometry Synchronization (Phase 1 Fix)', () => {
     expect(updated3D.isCustomPoly).toBe(false);
     expect(updated3D.W).toBeCloseTo(expectedUpdatedFp.effectiveWidth, 1);
     expect(updated3D.D).toBeCloseTo(expectedUpdatedFp.effectiveDepth, 1);
+  });
+
+  it('8. SVG 2D Tuval koordinat dönüşümü: dikdörtgen kapsayıcıda (800x460) letterbox boşluğunu koruyarak doğru metre üretir', () => {
+    const rect = { left: 100, top: 50, width: 800, height: 460 };
+    const viewBoxSize = 36;
+    const pxPerMeter = 460 / 36;
+
+    // Tam merkez: (100 + 400, 50 + 230) -> (0, 0)
+    expect(clientCoordsToBaseSvg(500, 280, rect, viewBoxSize)).toEqual({ x: 0, y: 0 });
+
+    // Dünyada (+10m, -5m) noktası ekranda (500 + 10*pxPerMeter, 280 - 5*pxPerMeter) konumundadır
+    const targetX = 500 + 10 * pxPerMeter;
+    const targetY = 280 - 5 * pxPerMeter;
+    const world = clientCoordsToWorldMeters(targetX, targetY, rect, viewBoxSize, 0, 0, 1, true, 0.5);
+    expect(world).toEqual({ x: 10, y: -5 });
+
+    // Pan ve zoom altındayken de aynı doğruluk korunur
+    const zoomed = clientCoordsToWorldMeters(
+      500 + (2 + 2 * 5) * pxPerMeter,
+      280 + (-3 + 2 * -4) * pxPerMeter,
+      rect,
+      viewBoxSize,
+      2,
+      -3,
+      2,
+      true,
+      0.5
+    );
+    expect(zoomed).toEqual({ x: 5, y: -4 });
   });
 });

@@ -20,8 +20,9 @@ import {
   CheckCircle2,
   Share2,
 } from 'lucide-react';
-import { BuildingModelParams, FacadeStyleType, LightingPresetType } from '../types';
-import { FACADE_STYLES, getFacadeStyleConfig } from '../utils/buildingModelUtils';
+import { BuildingModelParams, CameraPresetType, FacadeStyleType, LightingPresetType } from '../types';
+import { FACADE_STYLES, calculateBuildingMetrics, getFacadeStyleConfig } from '../utils/buildingModelUtils';
+import { resolveThreeBuildingFootprint } from '../utils/footprintUtils';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
 import { processLogoForPageEmbed } from '../utils/logoProcessor';
 
@@ -35,6 +36,7 @@ interface PhotorealisticRenderModalProps {
   onAttachToOffer?: (dataUrl: string) => void;
   onApplyFacadeStyle?: (style: FacadeStyleType) => void;
   onApplyLightingPreset?: (preset: LightingPresetType) => void;
+  onApplyCameraPreset?: (preset: CameraPresetType) => void;
   currentLightingPreset?: LightingPresetType;
   currentSunTimeHour?: number;
 }
@@ -49,6 +51,7 @@ export const PhotorealisticRenderModal: React.FC<PhotorealisticRenderModalProps>
   onAttachToOffer,
   onApplyFacadeStyle,
   onApplyLightingPreset,
+  onApplyCameraPreset,
   currentLightingPreset = 'sunset',
   currentSunTimeHour = 19.2,
 }) => {
@@ -59,24 +62,42 @@ export const PhotorealisticRenderModal: React.FC<PhotorealisticRenderModalProps>
   const [selectedLighting, setSelectedLighting] = useState<LightingPresetType>(
     currentLightingPreset || 'sunset'
   );
-  const [selectedCameraAngle, setSelectedCameraAngle] = useState<'iso' | 'street' | 'front' | 'aerial'>('iso');
+  const [selectedCameraAngle, setSelectedCameraAngle] = useState<CameraPresetType>('iso');
   const [resolution, setResolution] = useState<'4k' | '1080p' | 'social'>('4k');
   const [renderEngine, setRenderEngine] = useState<'studio' | 'ai_archviz'>('studio');
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
   const [aiRenderUrl, setAiRenderUrl] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [attachedSuccess, setAttachedSuccess] = useState(false);
   const [isRenderingStudio, setIsRenderingStudio] = useState(false);
   const [studioRenderUrl, setStudioRenderUrl] = useState<string | null>(null);
 
-  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  // Sync selected facade with model params
+  // Sync selected facade & lighting with model params
   useEffect(() => {
     if (params.facadeStyle) {
       setSelectedFacade(params.facadeStyle);
     }
   }, [params.facadeStyle]);
+
+  useEffect(() => {
+    if (currentLightingPreset) {
+      setSelectedLighting(currentLightingPreset);
+    }
+  }, [currentLightingPreset]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setAttachedSuccess(false);
+      return;
+    }
+    if (renderEngine !== 'studio') return;
+    const timer = window.setTimeout(() => {
+      generateStudioRender();
+    }, 220);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, renderEngine, selectedFacade, selectedLighting, selectedCameraAngle, resolution]);
 
   // Generate composite studio render with professional architectural title block
   const generateStudioRender = () => {
@@ -220,9 +241,11 @@ export const PhotorealisticRenderModal: React.FC<PhotorealisticRenderModalProps>
 
         ctx.fillStyle = '#94a3b8';
         ctx.font = `500 ${fontSizeSub * 0.9}px "Plus Jakarta Sans", monospace, sans-serif`;
-        const widthM = params.facadeWidth?.toFixed(1) || '14.0';
-        const depthM = params.facadeDepth?.toFixed(1) || '18.0';
-        const totalFlats = (params.floorCount || 5) * (params.flatsPerFloor || 2);
+        const footprint = resolveThreeBuildingFootprint(params);
+        const metrics = calculateBuildingMetrics(params);
+        const widthM = footprint.W.toFixed(1);
+        const depthM = footprint.D.toFixed(1);
+        const totalFlats = metrics.totalFlats;
         ctx.fillText(
           `ÖLÇÜ: ${widthM}m × ${depthM}m  |  ${totalFlats} BAĞIMSIZ BÖLÜM  |  ÇÖZÜNÜRLÜK: ${targetW}×${targetH}`,
           textLeft,
@@ -315,7 +338,15 @@ export const PhotorealisticRenderModal: React.FC<PhotorealisticRenderModalProps>
         ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.font = `bold ${Math.round(titleH * 0.22)}px "Plus Jakarta Sans", system-ui, sans-serif`;
-        ctx.fillText(`AB YAPI | ${params.floorCount} KATLI MİMARİ PROJE`, titleX + 28, titleY + titleH * 0.32);
+        const brandTitle =
+          (projectName && projectName.trim()) ||
+          (profile?.companyName && profile.companyName.trim()) ||
+          'AB YAPI';
+        ctx.fillText(
+          `${brandTitle} | ${params.floorCount} KATLI MİMARİ PROJE`.slice(0, 42),
+          titleX + 28,
+          titleY + titleH * 0.32
+        );
 
         // Add Logo (Embedded without Box, Background Removed)
         if (profile?.logoBase64) {
@@ -359,14 +390,15 @@ export const PhotorealisticRenderModal: React.FC<PhotorealisticRenderModalProps>
     setIsGeneratingAi(true);
     setAiError(null);
     try {
+      const footprint = resolveThreeBuildingFootprint(params);
       const payload = {
         drawingType: 'photorealistic_render',
         styleTheme: 'colored_presentation',
         aspectRatio: resolution === 'social' ? '1:1' : '16:9',
-        customPromptNote: `Modern architectural exterior render of a residential building. Facade style: ${selectedFacade}. Lighting atmosphere: ${selectedLighting} golden hour sunset lighting with rich warm reflections. High resolution architectural photography.`,
+        customPromptNote: `Modern architectural exterior render of a residential building. Camera angle: ${selectedCameraAngle}. Facade style: ${selectedFacade}. Lighting atmosphere: ${selectedLighting} golden hour sunset lighting with rich warm reflections. High resolution architectural photography.`,
         projectData: {
-          facadeWidth: params.facadeWidth || 14,
-          facadeDepth: params.facadeDepth || 18,
+          facadeWidth: Number(footprint.W.toFixed(1)),
+          facadeDepth: Number(footprint.D.toFixed(1)),
           floorCount: params.floorCount || 5,
           flatsPerFloor: params.flatsPerFloor || 2,
           hasGroundFloorShop: params.hasGroundFloorShop || false,
@@ -443,7 +475,7 @@ export const PhotorealisticRenderModal: React.FC<PhotorealisticRenderModalProps>
   const activeImageUrl = renderEngine === 'ai_archviz' && aiRenderUrl ? aiRenderUrl : studioRenderUrl;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-md animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/90 animate-fade-in">
       <div className="relative w-full max-w-6xl max-h-[95vh] bg-slate-900 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col text-slate-100">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between flex-wrap gap-3 bg-slate-900/90">
@@ -655,7 +687,41 @@ export const PhotorealisticRenderModal: React.FC<PhotorealisticRenderModalProps>
               </div>
             </div>
 
-            {/* 3. Render Çözünürlüğü */}
+            {/* 3. Kamera Açısı */}
+            <div className="space-y-2">
+              <label className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                <Compass className="w-4 h-4 text-sky-400" />
+                Kamera Açısı
+              </label>
+              <div className="grid grid-cols-4 gap-2">
+                {(
+                  [
+                    { id: 'iso', label: 'İzometrik' },
+                    { id: 'front', label: 'Ön Cephe' },
+                    { id: 'right', label: 'Yan Cephe' },
+                    { id: 'top', label: 'Kuş Bakışı' },
+                  ] as const
+                ).map((cam) => (
+                  <button
+                    key={cam.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCameraAngle(cam.id);
+                      onApplyCameraPreset?.(cam.id);
+                    }}
+                    className={`p-2 rounded-xl border text-center transition-all text-[11px] ${
+                      selectedCameraAngle === cam.id
+                        ? 'bg-sky-600 text-white border-sky-400 shadow-sm font-bold'
+                        : 'bg-slate-800/50 border-slate-700 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                    }`}
+                  >
+                    {cam.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 4. Render Çözünürlüğü */}
             <div className="space-y-2">
               <label className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
                 <Sliders className="w-4 h-4 text-slate-400" />
@@ -743,7 +809,7 @@ export const PhotorealisticRenderModal: React.FC<PhotorealisticRenderModalProps>
             {/* Render Canvas Container */}
             <div className="relative flex-1 min-h-[380px] sm:min-h-[460px] rounded-2xl bg-slate-950 border border-slate-800 overflow-hidden flex items-center justify-center shadow-inner group">
               {isRenderingStudio || isGeneratingAi ? (
-                <div className="flex flex-col items-center gap-3 p-8 text-center animate-pulse">
+                <div className="flex flex-col items-center gap-3 p-8 text-center">
                   <div className="p-4 rounded-2xl bg-indigo-600/20 border border-indigo-500/40 text-indigo-400">
                     <Sparkles className="w-8 h-8 animate-spin" />
                   </div>
@@ -834,13 +900,21 @@ export const PhotorealisticRenderModal: React.FC<PhotorealisticRenderModalProps>
                   <button
                     type="button"
                     onClick={() => {
-                      if (activeImageUrl) onAttachToOffer(activeImageUrl);
+                      if (activeImageUrl) {
+                        onAttachToOffer(activeImageUrl);
+                        setAttachedSuccess(true);
+                        window.setTimeout(() => setAttachedSuccess(false), 3000);
+                      }
                     }}
                     disabled={!activeImageUrl}
-                    className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg shadow-indigo-900/30 transition-all flex items-center gap-1.5 disabled:opacity-50"
+                    className={`px-4 py-2.5 rounded-xl text-white text-xs font-bold shadow-lg transition-all flex items-center gap-1.5 disabled:opacity-50 ${
+                      attachedSuccess
+                        ? 'bg-emerald-600 hover:bg-emerald-500 shadow-emerald-900/30'
+                        : 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-900/30'
+                    }`}
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Teklife Görsel Ekle</span>
+                    <span>{attachedSuccess ? 'Teklife Eklendi' : 'Teklife Görsel Ekle'}</span>
                   </button>
                 )}
                 <button

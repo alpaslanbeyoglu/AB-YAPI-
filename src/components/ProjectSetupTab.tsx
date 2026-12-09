@@ -6,8 +6,6 @@ import {
   ShopLocation,
   AppTheme,
   PolygonPoint,
-  FacadeDetailConfig,
-  RoadConfig,
   FootprintInputMode,
   CustomFacadeSide,
   RoomType,
@@ -246,6 +244,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
   const [stage5SubView, setStage5SubView] = useState<'spec' | 'takeoff' | 'comfort'>('spec');
   const [stage6SubView, setStage6SubView] = useState<'cost' | 'admin_report'>('cost');
   const [stage8SubView, setStage8SubView] = useState<'offer' | 'contract'>('offer');
+  const [stage8NavTick, setStage8NavTick] = useState<number>(0);
 
   const focusDomTarget = (focusFieldId?: string, highlight = false) => {
     if (!focusFieldId) return;
@@ -296,6 +295,9 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
       setStage8SubView((prev) =>
         resolveStage8SubViewForNavigation(prev, navigationRequest.stage8SubView)
       );
+      if (navigationRequest.stage8SubView) {
+        setStage8NavTick((n) => n + 1);
+      }
     }
 
     focusDomTarget(navigationRequest.focusFieldId, true);
@@ -323,6 +325,9 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
       setStage8SubView((prev) =>
         resolveStage8SubViewForNavigation(prev, options?.stage8SubView)
       );
+      if (options?.stage8SubView) {
+        setStage8NavTick((n) => n + 1);
+      }
     }
 
     focusDomTarget(focusFieldId, false);
@@ -1624,20 +1629,6 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
           onBaseAreaInputChange={handleBaseAreaInputChange}
           onPolygonPointsChange={handlePolygonPointsChange}
           onApplyPreset={handleApplyPreset}
-          onUpdateFacadeConfigs={(configs) => {
-            onChangeParams({ facadeConfigs: configs });
-            if (!onUpdateBuildingModelParams) {
-              setInternalBuildingModelParams((prev) => ({ ...prev, facadeConfigs: configs }));
-            }
-          }}
-          onUpdateMainEntranceIndex={(idx) => {
-            onChangeParams({ mainEntranceFacadeIndex: idx });
-            if (!onUpdateBuildingModelParams) {
-              setInternalBuildingModelParams((prev) => ({ ...prev, mainEntranceFacadeIndex: idx }));
-            }
-          }}
-          onUpdateRoads={(newRoads) => handleUpdateBuildingModel({ roads: newRoads })}
-          onUpdateCoreParams={(coreUpdates) => handleUpdateBuildingModel(coreUpdates)}
           onRequestDeleteBuilding={(b) => setPendingDeleteBuilding(b)}
           onGoToStage={goToStage}
           parkingAndAuditSlot={
@@ -2110,7 +2101,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                     <span className={`font-bold block ${textTitle}`}>Mevzuat & Canlı Piyasa Bilgisi:</span>
                     <ul className="list-disc pl-3.5 space-y-0.5">
                       <li>Metrekare başına malzeme ve işçilik dahil güncel maliyet: <strong>750 TL/m²</strong>.</li>
-                      <li>Hesaplanan konut alanı: <strong>{Math.max(0, results.totalArea - (params.hasGroundFloorShop ? activeBaseArea : 0)).toLocaleString('tr-TR')} m²</strong>.</li>
+                      <li>Hesaplanan konut alanı: <strong>{Math.max(0, results.totalArea - (params.hasGroundFloorShop ? activeBaseArea : 0) - (params.basementPurpose === 'commercial_shop' && (params.basementCount ?? 1) > 0 ? activeBaseArea : 0)).toLocaleString('tr-TR')} m²</strong>.</li>
                     </ul>
                   </div>
                 </div>
@@ -2175,7 +2166,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       </div>
                       <div>
                         <span className={`text-xs font-bold block ${textTitle}`}>A++ Inverter Klima Paketi</span>
-                        <span className="text-[10px] text-purple-700 font-semibold">Salon İklimlendirme & Konfor</span>
+                        <span className={`text-[10px] font-semibold ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>Salon İklimlendirme & Konfor</span>
                       </div>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer">
@@ -2196,13 +2187,17 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   {params.hasAcOption ? (
                     <div className="space-y-2.5 pt-1">
                       <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block">
+                        <label className={`text-[10px] font-bold uppercase tracking-wider block ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                           Salon Ölçüsü & BTU Kapasite Seçimi
                         </label>
                         <select
                           value={params.acType || '18k_btu'}
                           onChange={(e) => onChangeParams({ ...params, acType: e.target.value as any })}
-                          className="w-full text-xs font-black px-2.5 py-2 rounded-xl border border-purple-200 bg-white text-purple-950 focus:outline-hidden focus:ring-2 focus:ring-purple-500/20 shadow-2xs"
+                          className={`w-full text-xs font-black px-2.5 py-2 rounded-xl border focus:outline-hidden focus:ring-2 focus:ring-purple-500/20 shadow-2xs ${
+                            isDark
+                              ? 'border-purple-700/70 bg-slate-900 text-purple-100'
+                              : 'border-purple-200 bg-white text-purple-950'
+                          }`}
                         >
                           {AC_PRESET_OPTIONS.map((opt) => (
                             <option key={opt.id} value={opt.id}>
@@ -2215,18 +2210,18 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       {(() => {
                         const currentAc = getAcOptionById(params.acType || '18k_btu');
                         return (
-                          <div className="text-[11px] text-slate-600 bg-purple-50/60 p-2.5 rounded-lg border border-purple-100 space-y-1.5">
-                            <div className="flex items-center justify-between font-bold text-purple-950">
+                          <div className={`text-[11px] p-2.5 rounded-lg border space-y-1.5 ${isDark ? 'text-slate-300 bg-purple-950/30 border-purple-800/60' : 'text-slate-600 bg-purple-50/60 border-purple-100'}`}>
+                            <div className={`flex items-center justify-between font-bold ${isDark ? 'text-purple-200' : 'text-purple-950'}`}>
                               <span>{currentAc.btu}</span>
-                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-200/80 text-purple-900">{currentAc.energyClass}</span>
+                              <span className={`text-[9px] px-1.5 py-0.5 rounded ${isDark ? 'bg-purple-900/70 text-purple-200' : 'bg-purple-200/80 text-purple-900'}`}>{currentAc.energyClass}</span>
                             </div>
-                            <div className="text-[10px] text-slate-600">
+                            <div className={`text-[10px] ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                               <strong>Uygun Alan:</strong> {currentAc.targetArea} ({currentAc.recommendedRoom})
                             </div>
-                            <div className="text-[10px] text-slate-500 border-t border-purple-100/80 pt-1">
+                            <div className={`text-[10px] border-t pt-1 ${isDark ? 'text-slate-400 border-purple-800/50' : 'text-slate-500 border-purple-100/80'}`}>
                               {currentAc.description}
                             </div>
-                            <div className="text-[10px] text-purple-800 font-semibold pt-0.5">
+                            <div className={`text-[10px] font-semibold pt-0.5 ${isDark ? 'text-purple-300' : 'text-purple-800'}`}>
                               Gaz / Çevre: {currentAc.refrigerant} • Montaj Payı: %{currentAc.laborShare}
                             </div>
                           </div>
@@ -2235,11 +2230,11 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
 
                       <div className="grid grid-cols-2 gap-2 pt-1">
                         <div className="space-y-0.5">
-                          <label className="text-[9px] font-bold text-slate-500 uppercase block">Klima Kapsamı</label>
+                          <label className={`text-[9px] font-bold uppercase block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Klima Kapsamı</label>
                           <select
                             value={params.acScope || 'all_units'}
                             onChange={(e) => onChangeParams({ ...params, acScope: e.target.value as any })}
-                            className="w-full text-[11px] font-semibold px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-800"
+                            className={`w-full text-[11px] font-semibold px-2 py-1.5 rounded-lg border ${inputBg}`}
                           >
                             <option value="all_units">Tüm Birimler ({results.flatCount} Adet)</option>
                             <option value="residential_only">Sadece Konutlar</option>
@@ -2247,7 +2242,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                         </div>
 
                         <div className="space-y-0.5">
-                          <label className="text-[9px] font-bold text-slate-500 uppercase block">Daire Başı Fiyat (TL)</label>
+                          <label className={`text-[9px] font-bold uppercase block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Daire Başı Fiyat (TL)</label>
                           <input
                             type="number"
                             value={params.acCustomPricePerFlat ?? ''}
@@ -2276,7 +2271,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   <div>
                     <span className="text-[10px] font-bold text-slate-400 uppercase block">Ekstra İmalat Bedeli</span>
                     {params.hasAcOption && (
-                      <span className="text-[9px] text-purple-700 font-bold">
+                      <span className={`text-[9px] font-bold ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>
                         {results.acUnitCount || results.flatCount} Daire × {results.acCostPerFlat?.toLocaleString('tr-TR')} TL
                       </span>
                     )}
@@ -2297,7 +2292,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       </div>
                       <div>
                         <span className={`text-xs font-bold block ${textTitle}`}>Termostatik Duş Bataryası</span>
-                        <span className="text-[10px] text-purple-700 font-semibold">38°C Emniyet Kilitli & Haşlanma Korumalı</span>
+                        <span className={`text-[10px] font-semibold ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>38°C Emniyet Kilitli & Haşlanma Korumalı</span>
                       </div>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer">
@@ -2313,7 +2308,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   
                   <div className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${isDark ? 'bg-amber-950/40 border-amber-800/70 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
                     <span>Yalnızca Konut Daireleri İçindir</span>
-                    <span className="text-amber-600 font-normal">(Dükkanlarda duş olmadığından hariç tutulur)</span>
+                    <span className={`font-normal ${isDark ? 'text-amber-300/90' : 'text-amber-600'}`}>(Dükkanlarda duş olmadığından hariç tutulur)</span>
                   </div>
 
                   <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
@@ -2323,15 +2318,15 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   {params.hasThermostaticShowerMixer ? (
                     <div className="space-y-2 pt-1">
                       <div className={`text-[11px] p-2.5 rounded-lg border space-y-1 ${isDark ? 'text-slate-300 bg-purple-950/30 border-purple-800/60' : 'text-slate-600 bg-purple-50/60 border-purple-100'}`}>
-                        <div className="flex items-center justify-between font-bold text-purple-950">
+                        <div className={`flex items-center justify-between font-bold ${isDark ? 'text-purple-200' : 'text-purple-950'}`}>
                           <span>38°C SafeStop Emniyet Kilidi</span>
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-200 text-purple-900 font-bold">%30 Su Tasarrufu</span>
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${isDark ? 'bg-purple-900/70 text-purple-200' : 'bg-purple-200 text-purple-900'}`}>%30 Su Tasarrufu</span>
                         </div>
-                        <ul className="text-[10px] text-slate-600 space-y-0.5 list-disc pl-3.5 pt-0.5">
+                        <ul className={`text-[10px] space-y-0.5 list-disc pl-3.5 pt-0.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                           <li>Ani kombi/basınç dalgalanmasında sıcak su şokunu ve yanmayı sıfırlar.</li>
                           <li>İstenen sıcaklığa anında ulaşarak gereksiz su akıtma süresini önler.</li>
                           {(results.shopUnitsCount || 0) > 0 && (
-                            <li className="text-amber-800 font-medium font-mono text-[9px]">
+                            <li className={`font-medium font-mono text-[9px] ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
                               {results.shopUnitsCount} adet ticari dükkan duş donanımından muaf tutulmuştur ({results.residentialUnitsCount ?? (results.flatCount - (results.shopUnitsCount || 0))} konut daireye uygulanır).
                             </li>
                           )}
@@ -2339,7 +2334,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       </div>
 
                       <div className="space-y-0.5">
-                        <label className="text-[9px] font-bold text-slate-500 uppercase block">Konut Başı Batarya Seti Bedeli (TL)</label>
+                        <label className={`text-[9px] font-bold uppercase block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Konut Başı Batarya Seti Bedeli (TL)</label>
                         <input
                           type="number"
                           value={params.thermostaticMixerPricePerFlat ?? ''}
@@ -2367,9 +2362,9 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   <div>
                     <span className="text-[10px] font-bold text-slate-400 uppercase block">Ekstra İmalat Bedeli</span>
                     {params.hasThermostaticShowerMixer && (
-                      <span className="text-[9px] text-purple-700 font-bold">
+                      <span className={`text-[9px] font-bold ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>
                         {results.thermostaticMixerUnits ?? results.residentialUnitsCount ?? results.flatCount} Konut × {(params.thermostaticMixerPricePerFlat || 6500).toLocaleString('tr-TR')} TL
-                        {(results.shopUnitsCount || 0) > 0 && <span className="text-amber-700 block text-[8px] font-medium">({results.shopUnitsCount} dükkan hariç)</span>}
+                        {(results.shopUnitsCount || 0) > 0 && <span className={`block text-[8px] font-medium ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>({results.shopUnitsCount} dükkan hariç)</span>}
                       </span>
                     )}
                   </div>
@@ -2389,7 +2384,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       </div>
                       <div>
                         <span className={`text-xs font-bold block ${textTitle}`}>Lineer Duş Süzgeci</span>
-                        <span className="text-[10px] text-purple-700 font-semibold">304 Paslanmaz Çelik & Koku Çekvalfli</span>
+                        <span className={`text-[10px] font-semibold ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>304 Paslanmaz Çelik & Koku Çekvalfli</span>
                       </div>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer">
@@ -2405,7 +2400,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   
                   <div className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${isDark ? 'bg-amber-950/40 border-amber-800/70 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
                     <span>Yalnızca Konut Daireleri İçindir</span>
-                    <span className="text-amber-600 font-normal">(Dükkanlarda duş olmadığından hariç tutulur)</span>
+                    <span className={`font-normal ${isDark ? 'text-amber-300/90' : 'text-amber-600'}`}>(Dükkanlarda duş olmadığından hariç tutulur)</span>
                   </div>
 
                   <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
@@ -2415,15 +2410,15 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   {params.hasLinearShowerDrain ? (
                     <div className="space-y-2 pt-1">
                       <div className={`text-[11px] p-2.5 rounded-lg border space-y-1 ${isDark ? 'text-slate-300 bg-purple-950/30 border-purple-800/60' : 'text-slate-600 bg-purple-50/60 border-purple-100'}`}>
-                        <div className="flex items-center justify-between font-bold text-purple-950">
+                        <div className={`flex items-center justify-between font-bold ${isDark ? 'text-purple-200' : 'text-purple-950'}`}>
                           <span>304 Paslanmaz Duş Kanalı</span>
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-200 text-purple-900 font-bold">Koku & Böcek Önleyici</span>
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${isDark ? 'bg-purple-900/70 text-purple-200' : 'bg-purple-200 text-purple-900'}`}>Koku & Böcek Önleyici</span>
                         </div>
-                        <ul className="text-[10px] text-slate-600 space-y-0.5 list-disc pl-3.5 pt-0.5">
+                        <ul className={`text-[10px] space-y-0.5 list-disc pl-3.5 pt-0.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                           <li>Hemzemin duş zeminlerinde kesintisiz mimari akış ve hızlı tahliye.</li>
                           <li>Giderden gelen kötü kokuları ve böcekleri %100 kesen mekanik çekvalf.</li>
                           {(results.shopUnitsCount || 0) > 0 && (
-                            <li className="text-amber-800 font-medium font-mono text-[9px]">
+                            <li className={`font-medium font-mono text-[9px] ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
                               {results.shopUnitsCount} adet ticari dükkan duş donanımından muaf tutulmuştur ({results.residentialUnitsCount ?? (results.flatCount - (results.shopUnitsCount || 0))} konut daireye uygulanır).
                             </li>
                           )}
@@ -2431,7 +2426,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       </div>
 
                       <div className="space-y-0.5">
-                        <label className="text-[9px] font-bold text-slate-500 uppercase block">Konut Başı Duş Kanalı Bedeli (TL)</label>
+                        <label className={`text-[9px] font-bold uppercase block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Konut Başı Duş Kanalı Bedeli (TL)</label>
                         <input
                           type="number"
                           value={params.linearDrainPricePerFlat ?? ''}
@@ -2459,9 +2454,9 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   <div>
                     <span className="text-[10px] font-bold text-slate-400 uppercase block">Ekstra İmalat Bedeli</span>
                     {params.hasLinearShowerDrain && (
-                      <span className="text-[9px] text-purple-700 font-bold">
+                      <span className={`text-[9px] font-bold ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>
                         {results.linearDrainUnits ?? results.residentialUnitsCount ?? results.flatCount} Konut × {(params.linearDrainPricePerFlat || 2800).toLocaleString('tr-TR')} TL
-                        {(results.shopUnitsCount || 0) > 0 && <span className="text-amber-700 block text-[8px] font-medium">({results.shopUnitsCount} dükkan hariç)</span>}
+                        {(results.shopUnitsCount || 0) > 0 && <span className={`block text-[8px] font-medium ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>({results.shopUnitsCount} dükkan hariç)</span>}
                       </span>
                     )}
                   </div>
@@ -2481,7 +2476,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       </div>
                       <div>
                         <span className={`text-xs font-bold block ${textTitle}`}>Nem Sensörlü Banyo Fanı</span>
-                        <span className="text-[10px] text-purple-700 font-semibold">Geri Tepme Klapeli & Ultra Sessiz</span>
+                        <span className={`text-[10px] font-semibold ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>Geri Tepme Klapeli & Ultra Sessiz</span>
                       </div>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer">
@@ -2497,7 +2492,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
 
                   <div className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${isDark ? 'bg-amber-950/40 border-amber-800/70 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
                     <span>Yalnızca Konut Daireleri İçindir</span>
-                    <span className="text-amber-600 font-normal">(Dükkanlarda banyo/duş olmadığından hariç tutulur)</span>
+                    <span className={`font-normal ${isDark ? 'text-amber-300/90' : 'text-amber-600'}`}>(Dükkanlarda banyo/duş olmadığından hariç tutulur)</span>
                   </div>
 
                   <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
@@ -2507,15 +2502,15 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   {params.hasBathroomHumidityFan ? (
                     <div className="space-y-2 pt-1">
                       <div className={`text-[11px] p-2.5 rounded-lg border space-y-1 ${isDark ? 'text-slate-300 bg-purple-950/30 border-purple-800/60' : 'text-slate-600 bg-purple-50/60 border-purple-100'}`}>
-                        <div className="flex items-center justify-between font-bold text-purple-950">
+                        <div className={`flex items-center justify-between font-bold ${isDark ? 'text-purple-200' : 'text-purple-950'}`}>
                           <span>Elektronik Nem Sensörü (Higrostat)</span>
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-200 text-purple-900 font-bold">25 dB Sessiz</span>
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${isDark ? 'bg-purple-900/70 text-purple-200' : 'bg-purple-200 text-purple-900'}`}>25 dB Sessiz</span>
                         </div>
-                        <ul className="text-[10px] text-slate-600 space-y-0.5 list-disc pl-3.5 pt-0.5">
+                        <ul className={`text-[10px] space-y-0.5 list-disc pl-3.5 pt-0.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                           <li>Nem %60 eşiğini aştığında otomatik devreye girer, ortam kuruyunca kapanır.</li>
                           <li>Geri tepme klapesi şafttan diğer katların kokusunun ve haşerenin içeri sızmasını önler.</li>
                           {(results.shopUnitsCount || 0) > 0 && (
-                            <li className="text-amber-800 font-medium font-mono text-[9px]">
+                            <li className={`font-medium font-mono text-[9px] ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
                               {results.shopUnitsCount} adet dükkan muaf tutulmuştur ({results.residentialUnitsCount ?? (results.flatCount - (results.shopUnitsCount || 0))} konuta uygulanır).
                             </li>
                           )}
@@ -2523,7 +2518,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       </div>
 
                       <div className="space-y-0.5">
-                        <label className="text-[9px] font-bold text-slate-500 uppercase block">Konut Başı Nem Sensörlü Fan Bedeli (TL)</label>
+                        <label className={`text-[9px] font-bold uppercase block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Konut Başı Nem Sensörlü Fan Bedeli (TL)</label>
                         <input
                           type="number"
                           value={params.bathroomHumidityFanPricePerFlat ?? ''}
@@ -2551,9 +2546,9 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   <div>
                     <span className="text-[10px] font-bold text-slate-400 uppercase block">Ekstra İmalat Bedeli</span>
                     {params.hasBathroomHumidityFan && (
-                      <span className="text-[9px] text-purple-700 font-bold">
+                      <span className={`text-[9px] font-bold ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>
                         {results.bathroomHumidityFanUnits ?? results.residentialUnitsCount ?? results.flatCount} Konut × {(params.bathroomHumidityFanPricePerFlat || 3200).toLocaleString('tr-TR')} TL
-                        {(results.shopUnitsCount || 0) > 0 && <span className="text-amber-700 block text-[8px] font-medium">({results.shopUnitsCount} dükkan hariç)</span>}
+                        {(results.shopUnitsCount || 0) > 0 && <span className={`block text-[8px] font-medium ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>({results.shopUnitsCount} dükkan hariç)</span>}
                       </span>
                     )}
                   </div>
@@ -2573,7 +2568,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       </div>
                       <div>
                         <span className={`text-xs font-bold block ${textTitle}`}>Fotoselli Mutfak & Banyo Bataryaları</span>
-                        <span className="text-[10px] text-purple-700 font-semibold">Mutfak ve Banyo Lavabosunda Temassız Konfor</span>
+                        <span className={`text-[10px] font-semibold ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>Mutfak ve Banyo Lavabosunda Temassız Konfor</span>
                       </div>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer">
@@ -2589,7 +2584,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
 
                   <div className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${isDark ? 'bg-amber-950/40 border-amber-800/70 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
                     <span>Yalnızca Konut Daireleri İçindir</span>
-                    <span className="text-amber-600 font-normal">(Dükkanlarda konut tipi ıslak hacimler olmadığından hariç tutulur)</span>
+                    <span className={`font-normal ${isDark ? 'text-amber-300/90' : 'text-amber-600'}`}>(Dükkanlarda konut tipi ıslak hacimler olmadığından hariç tutulur)</span>
                   </div>
 
                   <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
@@ -2599,15 +2594,15 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   {params.hasTouchlessKitchenFaucet ? (
                     <div className="space-y-2 pt-1">
                       <div className={`text-[11px] p-2.5 rounded-lg border space-y-1 ${isDark ? 'text-slate-300 bg-purple-950/30 border-purple-800/60' : 'text-slate-600 bg-purple-50/60 border-purple-100'}`}>
-                        <div className="flex items-center justify-between font-bold text-purple-950">
+                        <div className={`flex items-center justify-between font-bold ${isDark ? 'text-purple-200' : 'text-purple-950'}`}>
                           <span>Temassız Kızılötesi Sensör Paketi (2 Adet)</span>
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-200 text-purple-900 font-bold">%40 Su Tasarrufu</span>
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${isDark ? 'bg-purple-900/70 text-purple-200' : 'bg-purple-200 text-purple-900'}`}>%40 Su Tasarrufu</span>
                         </div>
-                        <ul className="text-[10px] text-slate-600 space-y-0.5 list-disc pl-3.5 pt-0.5">
+                        <ul className={`text-[10px] space-y-0.5 list-disc pl-3.5 pt-0.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                           <li>Hem mutfak eviyesinde hem banyo lavabosunda hijyenik ve tam otomatik su kontrolü sağlar.</li>
                           <li>Islak/kirli ellerle bataryaya dokunmayı önler, kireç ve su lekesi birikimini sıfırlar.</li>
                           {(results.shopUnitsCount || 0) > 0 && (
-                            <li className="text-amber-800 font-medium font-mono text-[9px]">
+                            <li className={`font-medium font-mono text-[9px] ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
                               {results.shopUnitsCount} adet dükkan muaf tutulmuştur ({results.residentialUnitsCount ?? (results.flatCount - (results.shopUnitsCount || 0))} konuta uygulanır).
                             </li>
                           )}
@@ -2615,7 +2610,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       </div>
 
                       <div className="space-y-0.5">
-                        <label className="text-[9px] font-bold text-slate-500 uppercase block">Konut Başı Mutfak & Banyo Batarya Seti Bedeli (TL)</label>
+                        <label className={`text-[9px] font-bold uppercase block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Konut Başı Mutfak & Banyo Batarya Seti Bedeli (TL)</label>
                         <input
                           type="number"
                           value={params.touchlessKitchenFaucetPricePerFlat ?? ''}
@@ -2643,9 +2638,9 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   <div>
                     <span className="text-[10px] font-bold text-slate-400 uppercase block">Ekstra İmalat Bedeli</span>
                     {params.hasTouchlessKitchenFaucet && (
-                      <span className="text-[9px] text-purple-700 font-bold">
+                      <span className={`text-[9px] font-bold ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>
                         {results.touchlessKitchenFaucetUnits ?? results.residentialUnitsCount ?? results.flatCount} Konut × {(params.touchlessKitchenFaucetPricePerFlat || 8500).toLocaleString('tr-TR')} TL
-                        {(results.shopUnitsCount || 0) > 0 && <span className="text-amber-700 block text-[8px] font-medium">({results.shopUnitsCount} dükkan hariç)</span>}
+                        {(results.shopUnitsCount || 0) > 0 && <span className={`block text-[8px] font-medium ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>({results.shopUnitsCount} dükkan hariç)</span>}
                       </span>
                     )}
                   </div>
@@ -2665,7 +2660,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       </div>
                       <div>
                         <span className={`text-xs font-bold block ${textTitle}`}>Akıllı Daire Kapısı Motorlu Kilit Sistemi</span>
-                        <span className="text-[10px] text-purple-700 font-semibold">Parmak İzli + Şifreli + Mobil Uygulamalı (DESİ / Kale / Smart)</span>
+                        <span className={`text-[10px] font-semibold ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>Parmak İzli + Şifreli + Mobil Uygulamalı (DESİ / Kale / Smart)</span>
                       </div>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer">
@@ -2681,7 +2676,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
 
                   <div className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${isDark ? 'bg-amber-950/40 border-amber-800/70 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
                     <span>Konut Daire Giriş Kapıları İçin</span>
-                    <span className="text-amber-600 font-normal">(Dükkanlar hariç tüm konut çelik kapılarına entegre edilir)</span>
+                    <span className={`font-normal ${isDark ? 'text-amber-300/90' : 'text-amber-600'}`}>(Dükkanlar hariç tüm konut çelik kapılarına entegre edilir)</span>
                   </div>
 
                   <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
@@ -2691,15 +2686,15 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   {params.hasSmartDoorLock ? (
                     <div className="space-y-2 pt-1">
                       <div className={`text-[11px] p-2.5 rounded-lg border space-y-1 ${isDark ? 'text-slate-300 bg-purple-950/30 border-purple-800/60' : 'text-slate-600 bg-purple-50/60 border-purple-100'}`}>
-                        <div className="flex items-center justify-between font-bold text-purple-950">
+                        <div className={`flex items-center justify-between font-bold ${isDark ? 'text-purple-200' : 'text-purple-950'}`}>
                           <span>DESİ / Kale / Smart Akıllı Motorlu Kilit Entegrasyonu</span>
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-200 text-purple-900 font-bold">Orta Segment Konfor</span>
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${isDark ? 'bg-purple-900/70 text-purple-200' : 'bg-purple-200 text-purple-900'}`}>Orta Segment Konfor</span>
                         </div>
-                        <ul className="text-[10px] text-slate-600 space-y-0.5 list-disc pl-3.5 pt-0.5">
+                        <ul className={`text-[10px] space-y-0.5 list-disc pl-3.5 pt-0.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                           <li><strong>3 Farklı Giriş Yöntemi:</strong> Biyometrik Parmak İzi, Şifreli Tuş Takımı ve Mobil Uygulama ile Uzaktan Açma.</li>
                           <li>Çelik kapı milini motorlu olarak otomatik kilitler ve açar, kapı açık kaldığında uyarı verir.</li>
                           {(results.shopUnitsCount || 0) > 0 && (
-                            <li className="text-amber-800 font-medium font-mono text-[9px]">
+                            <li className={`font-medium font-mono text-[9px] ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
                               {results.shopUnitsCount} adet dükkan muaf tutulmuştur ({results.residentialUnitsCount ?? (results.flatCount - (results.shopUnitsCount || 0))} konut çelik kapısına uygulanır).
                             </li>
                           )}
@@ -2707,7 +2702,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       </div>
 
                       <div className="space-y-0.5">
-                        <label className="text-[9px] font-bold text-slate-500 uppercase block">Konut Başı Akıllı Motorlu Kilit Seti Bedeli (TL)</label>
+                        <label className={`text-[9px] font-bold uppercase block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Konut Başı Akıllı Motorlu Kilit Seti Bedeli (TL)</label>
                         <input
                           type="number"
                           value={params.smartDoorLockPricePerFlat ?? ''}
@@ -2735,9 +2730,9 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   <div>
                     <span className="text-[10px] font-bold text-slate-400 uppercase block">Ekstra İmalat Bedeli</span>
                     {params.hasSmartDoorLock && (
-                      <span className="text-[9px] text-purple-700 font-bold">
+                      <span className={`text-[9px] font-bold ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>
                         {results.smartDoorLockUnits ?? results.residentialUnitsCount ?? results.flatCount} Konut × {(params.smartDoorLockPricePerFlat || 8500).toLocaleString('tr-TR')} TL
-                        {(results.shopUnitsCount || 0) > 0 && <span className="text-amber-700 block text-[8px] font-medium">({results.shopUnitsCount} dükkan hariç)</span>}
+                        {(results.shopUnitsCount || 0) > 0 && <span className={`block text-[8px] font-medium ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>({results.shopUnitsCount} dükkan hariç)</span>}
                       </span>
                     )}
                   </div>
@@ -2757,7 +2752,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       </div>
                       <div>
                         <span className={`text-xs font-bold block ${textTitle}`}>Otomatik Dizel Jeneratör Sistemi</span>
-                        <span className="text-[10px] text-purple-700 font-semibold">Kabinli + Otomatik Transfer Panolu (ATS) (Aksa / Alimar / Teksan)</span>
+                        <span className={`text-[10px] font-semibold ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>Kabinli + Otomatik Transfer Panolu (ATS) (Aksa / Alimar / Teksan)</span>
                       </div>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer">
@@ -2773,7 +2768,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
 
                   <div className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${isDark ? 'bg-amber-950/40 border-amber-800/70 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
                     <span>Kesintisiz Enerji Güvenliği</span>
-                    <span className="text-amber-700 font-normal">(Asansör, hidrofor, yangın pompası & ortak alanlar)</span>
+                    <span className={`font-normal ${isDark ? 'text-amber-300/90' : 'text-amber-700'}`}>(Asansör, hidrofor, yangın pompası & ortak alanlar)</span>
                   </div>
 
                   <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
@@ -2783,12 +2778,20 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   {params.hasGenerator ? (
                     <div className="space-y-2 pt-1">
                       <div className={`text-[11px] p-2.5 rounded-lg border space-y-1 ${isDark ? 'text-slate-300 bg-purple-950/30 border-purple-800/60' : 'text-slate-600 bg-purple-50/60 border-purple-100'}`}>
-                        <div className="flex items-center justify-between font-bold text-purple-950">
+                        <div className={`flex items-center justify-between font-bold ${isDark ? 'text-purple-200' : 'text-purple-950'}`}>
                           <span>Jeneratör Besleme Kapsamı</span>
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-200 text-purple-900 font-bold">Kabinli Dizel</span>
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${isDark ? 'bg-purple-900/70 text-purple-200' : 'bg-purple-200 text-purple-900'}`}>Kabinli Dizel</span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 pt-1">
-                          <label className={`flex items-center gap-1.5 p-2 rounded-lg border cursor-pointer text-[10px] ${params.generatorScope !== 'full_building' ? 'bg-purple-100 border-purple-300 font-bold text-purple-900' : 'bg-white border-slate-200 text-slate-600'}`}>
+                          <label className={`flex items-center gap-1.5 p-2 rounded-lg border cursor-pointer text-[10px] ${
+                            params.generatorScope !== 'full_building'
+                              ? isDark
+                                ? 'bg-purple-900/60 border-purple-600 font-bold text-purple-100'
+                                : 'bg-purple-100 border-purple-300 font-bold text-purple-900'
+                              : isDark
+                              ? 'bg-slate-900 border-slate-700 text-slate-300'
+                              : 'bg-white border-slate-200 text-slate-600'
+                          }`}>
                             <input
                               type="radio"
                               name="generatorScope"
@@ -2798,7 +2801,15 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                             />
                             <span>Ortak Alan & Asansör + Hidrofor</span>
                           </label>
-                          <label className={`flex items-center gap-1.5 p-2 rounded-lg border cursor-pointer text-[10px] ${params.generatorScope === 'full_building' ? 'bg-purple-100 border-purple-300 font-bold text-purple-900' : 'bg-white border-slate-200 text-slate-600'}`}>
+                          <label className={`flex items-center gap-1.5 p-2 rounded-lg border cursor-pointer text-[10px] ${
+                            params.generatorScope === 'full_building'
+                              ? isDark
+                                ? 'bg-purple-900/60 border-purple-600 font-bold text-purple-100'
+                                : 'bg-purple-100 border-purple-300 font-bold text-purple-900'
+                              : isDark
+                              ? 'bg-slate-900 border-slate-700 text-slate-300'
+                              : 'bg-white border-slate-200 text-slate-600'
+                          }`}>
                             <input
                               type="radio"
                               name="generatorScope"
@@ -2812,7 +2823,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       </div>
 
                       <div className="space-y-0.5">
-                        <label className="text-[9px] font-bold text-slate-500 uppercase block">Özel Jeneratör Toplam Bütçesi (İsteğe Bağlı TL - Boş bırakılırsa otomatik hesaplanır)</label>
+                        <label className={`text-[9px] font-bold uppercase block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Özel Jeneratör Toplam Bütçesi (İsteğe Bağlı TL - Boş bırakılırsa otomatik hesaplanır)</label>
                         <input
                           type="number"
                           value={params.generatorPrice ?? ''}
@@ -2840,7 +2851,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   <div>
                     <span className="text-[10px] font-bold text-slate-400 uppercase block">Ekstra İmalat Bedeli</span>
                     {params.hasGenerator && (
-                      <span className="text-[9px] text-purple-700 font-bold">
+                      <span className={`text-[9px] font-bold ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>
                         {params.generatorScope === 'full_building' ? 'Tam Bina Besleme' : 'Ortak Alanlar & Asansör'}
                       </span>
                     )}
@@ -2861,7 +2872,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       </div>
                       <div>
                         <span className={`text-xs font-bold block ${textTitle}`}>Lüks Porselen Mutfak Tezgahı</span>
-                        <span className="text-[10px] text-purple-700 font-semibold">12-15mm Çizilmez & Yanmaz Plaka (Lamar / Neolith / Belenco)</span>
+                        <span className={`text-[10px] font-semibold ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>12-15mm Çizilmez & Yanmaz Plaka (Lamar / Neolith / Belenco)</span>
                       </div>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer">
@@ -2877,7 +2888,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
 
                   <div className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${isDark ? 'bg-amber-950/40 border-amber-800/70 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
                     <span>Konut Mutfakları İçin</span>
-                    <span className="text-amber-600 font-normal">(Sıcak tencere yanığına ve çizilmeye %100 dayanıklı)</span>
+                    <span className={`font-normal ${isDark ? 'text-amber-300/90' : 'text-amber-600'}`}>(Sıcak tencere yanığına ve çizilmeye %100 dayanıklı)</span>
                   </div>
 
                   <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
@@ -2887,15 +2898,15 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   {params.hasPorcelainCountertop ? (
                     <div className="space-y-2 pt-1">
                       <div className={`text-[11px] p-2.5 rounded-lg border space-y-1 ${isDark ? 'text-slate-300 bg-purple-950/30 border-purple-800/60' : 'text-slate-600 bg-purple-50/60 border-purple-100'}`}>
-                        <div className="flex items-center justify-between font-bold text-purple-950">
+                        <div className={`flex items-center justify-between font-bold ${isDark ? 'text-purple-200' : 'text-purple-950'}`}>
                           <span>Lamar / Neolith / Belenco veya muadili Porselen Plaka</span>
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-200 text-purple-900 font-bold">Ultra Dayanıklı</span>
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${isDark ? 'bg-purple-900/70 text-purple-200' : 'bg-purple-200 text-purple-900'}`}>Ultra Dayanıklı</span>
                         </div>
-                        <ul className="text-[10px] text-slate-600 space-y-0.5 list-disc pl-3.5 pt-0.5">
+                        <ul className={`text-[10px] space-y-0.5 list-disc pl-3.5 pt-0.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                           <li><strong>Yanmaz & Çizilmez:</strong> Bıçakla doğrudan üzerinde kesim yapılabilir, sıcaktan sararmaz ve yanmaz.</li>
                           <li>Bakteri barındırmaz, gıda temasına %100 uygundur ve leke tutmaz.</li>
                           {(results.shopUnitsCount || 0) > 0 && (
-                            <li className="text-amber-800 font-medium font-mono text-[9px]">
+                            <li className={`font-medium font-mono text-[9px] ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
                               {results.shopUnitsCount} adet dükkan muaf tutulmuştur ({results.residentialUnitsCount ?? (results.flatCount - (results.shopUnitsCount || 0))} konut mutfağına uygulanır).
                             </li>
                           )}
@@ -2903,7 +2914,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       </div>
 
                       <div className="space-y-0.5">
-                        <label className="text-[9px] font-bold text-slate-500 uppercase block">Konut Başı Porselen Mutfak Tezgahı Bedeli (TL)</label>
+                        <label className={`text-[9px] font-bold uppercase block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Konut Başı Porselen Mutfak Tezgahı Bedeli (TL)</label>
                         <input
                           type="number"
                           value={params.porcelainCountertopPricePerFlat ?? ''}
@@ -2944,6 +2955,36 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {workbenchStage === 6 && (
+        <div
+          className={`${bgCard} rounded-2xl px-5 py-3.5 border flex flex-wrap items-center justify-between gap-3`}
+        >
+          <button
+            type="button"
+            onClick={() => goToStage(5)}
+            className={`min-h-10 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer ${focusRingClass} ${
+              isDark
+                ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                : isGray
+                ? 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>5. Aşama: 3D Tasarım</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => goToStage(7)}
+            className={`min-h-10 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer shrink-0 ${focusRingClass}`}
+          >
+            <span>7. Aşama: Maliyet ve Fizibilite</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -3025,7 +3066,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                         Teslim süresi ve teklif birim m² fiyatı doğrudan maliyet ve takvim hesabını günceller
                       </span>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       {/* Teslim Süresi */}
                       <div>
                         <label htmlFor="stage6DurationSelect" className={`block text-[11px] font-bold uppercase mb-1 ${textMuted}`}>
@@ -3058,11 +3099,34 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                         </div>
                       </div>
 
+                      {/* Müteahhit Kâr / Hizmet Payı (%) */}
+                      <div>
+                        <label htmlFor="stage6ProfitRateInput" className={`block text-[11px] font-bold uppercase mb-1 ${textMuted}`}>
+                          Müteahhit Kâr / Hizmet Payı (%)
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            id="stage6ProfitRateInput"
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="0.5"
+                            value={params.profitRate ?? 0}
+                            onChange={(e) => {
+                              const nextProfit = Math.max(0, Math.min(100, parseFloat(e.target.value) || 0));
+                              onChangeParams({ ...params, profitRate: nextProfit });
+                            }}
+                            className={`w-full min-h-10 text-xs font-mono tabular-nums font-bold px-2.5 py-2 rounded-lg border ${inputBg} ${focusRingClass}`}
+                          />
+                          <span className={`text-xs font-bold shrink-0 ${textMuted}`}>%</span>
+                        </div>
+                      </div>
+
                       <div className="self-end">
                         <button
                           type="button"
                           onClick={() => goToStage(1, 'stage2OfferUnitPriceInput')}
-                          className={`w-full sm:w-auto min-h-10 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${focusRingClass} ${
+                          className={`w-full min-h-10 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${focusRingClass} ${
                             isDark
                               ? 'border-indigo-700 bg-indigo-950/60 hover:bg-indigo-950 text-indigo-200'
                               : 'border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800'
@@ -3124,6 +3188,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                 evaluation={workbenchEvaluation}
                 theme={theme}
                 activeSection={stage8SubView}
+                sectionRequestTick={stage8NavTick}
                 onChangeActiveSection={(tab) => {
                   if (tab === 'offer' || tab === 'contract') {
                     setStage8SubView(tab);

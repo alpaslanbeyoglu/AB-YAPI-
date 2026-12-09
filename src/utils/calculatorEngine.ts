@@ -1755,13 +1755,34 @@ export function calculateProject(params: ProjectParams): CalculationResult {
     const p5 = Math.round(netRemainingDebt * s5 * 100) / 100;
 
     const effectiveInstallmentCount = Math.max(1, installmentCount || 12);
-    const monthlyInstallment = Math.round((netRemainingDebt / effectiveInstallmentCount) * 100) / 100;
+    const hybridInterim1 = paymentPlanType === 'hybrid' ? Math.round(netRemainingDebt * 0.25) : 0;
+    const hybridInterim2 = paymentPlanType === 'hybrid' ? Math.round(netRemainingDebt * 0.15) : 0;
+    const installmentPrincipal = paymentPlanType === 'hybrid'
+      ? Math.max(0, netRemainingDebt - hybridInterim1 - hybridInterim2)
+      : netRemainingDebt;
+    const monthlyInstallment = Math.round((installmentPrincipal / effectiveInstallmentCount) * 100) / 100;
 
-    totalStageIncomes[0] += p1 + paid;
-    totalStageIncomes[1] += p2;
-    totalStageIncomes[2] += p3;
-    totalStageIncomes[3] += p4;
-    totalStageIncomes[4] += p5;
+    if (paymentPlanType === 'installments') {
+      const perStageInstallment = Math.round((netRemainingDebt / 5) * 100) / 100;
+      totalStageIncomes[0] += perStageInstallment + paid;
+      totalStageIncomes[1] += perStageInstallment;
+      totalStageIncomes[2] += perStageInstallment;
+      totalStageIncomes[3] += perStageInstallment;
+      totalStageIncomes[4] += Math.round((netRemainingDebt - perStageInstallment * 4) * 100) / 100;
+    } else if (paymentPlanType === 'hybrid') {
+      const perStageHybridInstallment = Math.round((installmentPrincipal / 5) * 100) / 100;
+      totalStageIncomes[0] += perStageHybridInstallment + paid;
+      totalStageIncomes[1] += perStageHybridInstallment;
+      totalStageIncomes[2] += perStageHybridInstallment + hybridInterim1;
+      totalStageIncomes[3] += perStageHybridInstallment;
+      totalStageIncomes[4] += Math.round((installmentPrincipal - perStageHybridInstallment * 4) * 100) / 100 + hybridInterim2;
+    } else {
+      totalStageIncomes[0] += p1 + paid;
+      totalStageIncomes[1] += p2;
+      totalStageIncomes[2] += p3;
+      totalStageIncomes[3] += p4;
+      totalStageIncomes[4] += p5;
+    }
 
     const flatType = flat.flatType || 'standard';
     let floorNumber = flat.floorNumber;

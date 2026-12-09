@@ -225,7 +225,7 @@ export function evaluateWorkbenchProject(
     const flatsPerFloor = params.flatsPerFloor || 2;
     let minNetRequired = 55;
     if (flatsPerFloor === 2) {
-      minNetRequired = params.roomType === '3+1' ? 90 : 65;
+      minNetRequired = params.roomType === '3+1' ? 78 : 65;
     } else if (flatsPerFloor >= 3 && flatsPerFloor <= 4) {
       minNetRequired = params.roomType === '1+1' ? 35 : 60;
     } else if (flatsPerFloor >= 5) {

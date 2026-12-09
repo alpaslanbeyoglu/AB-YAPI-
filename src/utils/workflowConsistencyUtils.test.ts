@@ -54,7 +54,7 @@ import {
   formatIndependentUnitTitle,
 } from './workflowConsistencyUtils';
 import { buildCustomerOfferPayload, findForbiddenCustomerKeys } from './customerOfferBoundary';
-import { generateContractHtml } from './reportExport';
+import { buildContractDocumentModel, renderContractDocumentHtml } from './contractDocumentEngine';
 import { calculatePolygonArea } from './footprintUtils';
 import type { ProjectParams } from '../types';
 
@@ -731,6 +731,7 @@ describe('FAZ 3 / UYGULAMA 2B: Bağımsız Denetim Tutarsızlık Düzeltmeleri R
       });
       const baseResults = calculateProject(baseParams);
       const baseCommonItems = buildCommonCategoryTakeoffItems(baseParams, baseResults);
+      expect(baseCommonItems).toHaveLength(0);
       const baseTotals = computeTakeoffCategoryTotals([
         {
           id: 'k_all',
@@ -1226,7 +1227,7 @@ describe('FAZ 3 / UYGULAMA 2B: Bağımsız Denetim Tutarsızlık Düzeltmeleri R
         expect(owner2Info.ownerTc).toBe('99887766554');
         expect(owner2Info.landShareText).toBe('280/1000');
 
-        const html = generateContractHtml(state, results);
+        const html = renderContractDocumentHtml(buildContractDocumentModel(state, results));
         expect(html).toContain('ABY-2026-8842');
         expect(html).toContain('Mustafa Demir');
         expect(html).toContain('44556677880');
@@ -2079,6 +2080,42 @@ describe('1. Aşama Merkezi Malik Kayıt Defteri (Single Source of Truth) Senkro
       landowners: distributed.landowners,
     });
     expect(unified.landowners.map((o) => o.sharePercent)).toEqual([50, 30, 20]);
+  });
+
+  it('updateCentralOwnerSharePercent ham (alan*10) müteahhit payı varken malik arsa payını 0/1 seviyesine düşürmez', () => {
+    const project = createSampleProject({
+      floorCount: 2,
+      flatsPerFloor: 2,
+      projectModel: 'contractorShare',
+      totalLandShareDenominator: 1000,
+      landownerCount: 2,
+      landowners: [
+        { id: 'lo_1', name: 'Malik A', sharePercent: 50 },
+        { id: 'lo_2', name: 'Malik B', sharePercent: 50 },
+      ],
+    });
+    const contractorIds = project.flats.slice(2).map((f) => f.id);
+    const rawFlats = project.flats.map((f, idx) => ({
+      ...f,
+      area: 100,
+      landShareNumerator: 1000,
+      isContractorShare: idx >= 2,
+      ownerId: idx === 0 ? 'lo_1' : idx === 1 ? 'lo_2' : undefined,
+    }));
+
+    const patched = updateCentralOwnerSharePercent(
+      { ...project, flats: rawFlats, contractorFlatIds: contractorIds },
+      'lo_1',
+      40
+    );
+    const updatedOwner1 = patched.landowners.find((o) => o.id === 'lo_1')!;
+    expect(updatedOwner1.sharePercent).toBe(40);
+    expect(updatedOwner1.landShareNumerator).toBe(200);
+    expect(patched.flats[0]?.landShareNumerator).toBe(200);
+    const contractorSum = patched.flats
+      .filter((f) => f.isContractorShare)
+      .reduce((s, f) => s + (f.landShareNumerator || 0), 0);
+    expect(contractorSum).toBe(500);
   });
 });
 

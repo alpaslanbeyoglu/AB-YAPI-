@@ -485,6 +485,10 @@ export interface ProjectParams {
 
   // Teklif Kimliği, Geçerlilik, Sürüm & Şirket İçi Gizli Notlar (Faz 1 - Geriye Dönük Uyumlu)
   offerMeta?: OfferMeta;
+  showProjectBrands?: boolean;
+  projectBrandsText?: string;
+  offerCostCoverage?: Record<string, 'included' | 'excluded' | 'unspecified'>;
+  priceAdjustmentMode?: 'fixed' | 'indexed';
 
   // Landowners (Arsa Malikleri Kayıt Defteri - Opsiyonel)
   landownerCount?: number; // 1. aşamada belirlenen toplam arsa sahibi (malik) sayısı
@@ -1143,6 +1147,10 @@ export interface CustomerOfferPayload {
     avgShopArea: number;
     avgNormalArea: number;
     avgMansardArea: number;
+    basementShopUnitsCount?: number;
+    basementFlatUnitsCount?: number;
+    avgBasementUnitArea?: number;
+    hasZoningOrIncentiveBonus?: boolean;
   };
   sharing: {
     totalUnitCount: number;
@@ -1201,6 +1209,14 @@ export interface CustomerOfferPayload {
   dualOffer: CustomerOfferDualData | null;
   publicNotes: string;
   additionalClauses: string[];
+  commitments?: {
+    warrantyStructureYears: number;
+    warrantyFinishYears: number;
+    warrantyMechanicalYears: number;
+    delayPenaltyText: string;
+    concreteGradeLabel: string;
+    steelTypeLabel: string;
+  };
   attachments: CustomerOfferImageAttachment[];
 }
 

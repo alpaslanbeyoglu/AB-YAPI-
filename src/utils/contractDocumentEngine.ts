@@ -306,10 +306,10 @@ export function buildContractDocumentModel(
   // Payment / Deed schedule article synced 100% with Offer payment plan
   const paymentPlanType = params.paymentPlanType || 'stages';
   const installmentCount = Math.max(1, params.installmentCount || 12);
-  const s1 = params.stage1Pay ?? 20;
-  const s2 = params.stage2Pay ?? 20;
+  const s1 = params.stage1Pay ?? 10;
+  const s2 = params.stage2Pay ?? 25;
   const s3 = params.stage3Pay ?? 30;
-  const s4 = params.stage4Pay ?? 20;
+  const s4 = params.stage4Pay ?? 25;
   const s5 = params.stage5Pay ?? 10;
 
   let paymentPlanSummaryLabel = '5 Aşamalı Fiziki Hakediş';
@@ -418,13 +418,29 @@ export function buildContractDocumentModel(
         ? 'KAT KARŞILIĞI İMALAT MODELİ VE FİNANSMAN ESASLARI'
         : 'PROJE İMALAT BEDELİ VE FİYAT ESASLARI',
       required: true,
-      paragraphs: isContractorShare
-        ? [
-            `İşbu yapım Arsa Payı Karşılığı İnşaat Modeli ile gerçekleştirilmekte olup, birim imalat referans bedeli ${fmtTL(results.grossCostPerSqM)}/m², toplam anahtar teslim proje bedeli ${fmtTL(results.grandTotal)}'dir. Yüklenici; yapının projelendirilmesi, şantiye organizasyonu, yıkım, zemin iyileştirme, kaba ve ince imalat ile iskân alımına kadar olan tüm yapım giderlerini üstlenmiştir. Arsa Malikleri, bu yapım karşılığında Ek-1'de belirlenen ${contractorUnitCount} adet bağımsız bölümün mülkiyetini Yüklenici'ye devretmeyi taahhüt eder.`,
-          ]
-        : [
-            `Projede yer alan bağımsız bölümlerin birim imalat teklif fiyatı ${fmtTL(results.grossCostPerSqM)}/m², toplam proje yapım bedeli ${fmtTL(results.grandTotal)}'dir. Maliklerin bağımsız bölüm bazında yapacağı ödemeler Ek-1 tablosunda gösterilen dağılıma ve aşağıda belirlenen ödeme takvimine göre tahsil edilir.`,
-          ],
+      paragraphs: [
+        ...(isContractorShare
+          ? [
+              `İşbu yapım Arsa Payı Karşılığı İnşaat Modeli ile gerçekleştirilmekte olup, birim imalat referans bedeli ${fmtTL(results.grossCostPerSqM)}/m², toplam anahtar teslim proje bedeli ${fmtTL(results.grandTotal)}'dir. Yüklenici; yapının projelendirilmesi, şantiye organizasyonu, yıkım, zemin iyileştirme, kaba ve ince imalat ile iskân alımına kadar olan tüm yapım giderlerini üstlenmiştir. Arsa Malikleri, bu yapım karşılığında Ek-1'de belirlenen ${contractorUnitCount} adet bağımsız bölümün mülkiyetini Yüklenici'ye devretmeyi taahhüt eder.`,
+            ]
+          : [
+              `Projede yer alan bağımsız bölümlerin birim imalat teklif fiyatı ${fmtTL(results.grossCostPerSqM)}/m², toplam proje yapım bedeli ${fmtTL(results.grandTotal)}'dir. Maliklerin bağımsız bölüm bazında yapacağı ödemeler Ek-1 tablosunda gösterilen dağılıma ve aşağıda belirlenen ödeme takvimine göre tahsil edilir.`,
+            ]),
+        ...(params.parkingFeeMode === 'included'
+          ? [
+              `Otopark Bedeli Sorumluluğu: Otopark Yönetmeliği uyarınca tahakkuk edecek otopark harcı bedeli sözleşme ve teklif bedeline dahil olup Yüklenici tarafından karşılanacaktır.`,
+            ]
+          : params.parkingFeeMode === 'excluded'
+          ? [
+              `Otopark Bedeli Sorumluluğu: Otopark Yönetmeliği uyarınca belediye tarafından tahakkuk ettirilecek otopark harcı bedeli işbu yapım bedeli dışında olup İş Sahibi / Kat Malikleri tarafından ödenecektir.`,
+            ]
+          : []),
+        ...((config.securityRetentionPercent || 0) > 0
+          ? [
+              `Teminat ve Kesinti Oranı: Hakediş ödemelerinden veya iskân aşamasına kadar olan teslim güvencesinden %${config.securityRetentionPercent} oranında kesin teminat kesintisi uygulanır; Yapı Kullanım İzin Belgesi (İskân) alımı ve kesin kabul sonrasında Yüklenici'ye serbest bırakılır.`,
+            ]
+          : []),
+      ],
     },
     ...(!isContractorShare
       ? [

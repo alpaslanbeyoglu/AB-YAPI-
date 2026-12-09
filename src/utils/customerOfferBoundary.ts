@@ -17,6 +17,7 @@ import { computeDualOffer } from './dualOfferUtils';
 import { getCompletedProjectsText } from './completedProjectsData';
 import { sanitizeCustomerMessageText } from './textSanitizer';
 import { OFFER_SCOPE_COST_ITEMS } from './offerScope';
+import { getConcreteGradeName, getSteelTypeName } from './calculatorEngine';
 
 export const DEFAULT_OFFER_VALIDITY_DAYS = 30;
 
@@ -529,21 +530,29 @@ export function buildCustomerOfferPayload(
   const identityMeta = resolveOfferMetadata(params, compName);
   const isContractorShareModel = params.projectModel === 'contractorShare';
 
+  const currentGrantDefault = params.grantAmountPerFlat ?? 700000;
+  const currentCreditDefault = params.creditAmountPerFlat ?? 700000;
+  const futureGrantDefault = params.grantAmountPerFlat ?? 1000000;
+  const futureCreditDefault = params.creditAmountPerFlat ?? 1500000;
+
   const supportModelTitle =
     params.transformationStatus === 'currentSupport'
-      ? 'Yarısı Bizden (875 Bin TL Hibe + 875 Bin TL Kredi Desteği)'
+      ? `Yarısı Bizden (${Math.round(currentGrantDefault).toLocaleString('tr-TR')} TL Hibe + ${Math.round(currentCreditDefault).toLocaleString('tr-TR')} TL Kredi Desteği)`
       : params.transformationStatus === 'futureSupport2027'
-      ? '2027 Kentsel Dönüşüm Kredi Modeli (3 Milyon TL / 180 Ay Vade)'
+      ? `2027 Kentsel Dönüşüm Destek Modeli (${Math.round(futureGrantDefault).toLocaleString('tr-TR')} TL Hibe + ${Math.round(futureCreditDefault).toLocaleString('tr-TR')} TL Kredi)`
       : 'Öz Kaynaklı / Desteksiz Yapım Modeli';
 
   const flatResults = results.flatResults || [];
   const shopUnits = flatResults.filter(
     (f) => f.flatType === 'shop' || f.flatType === 'basement_shop'
   );
+  const basementShopUnits = flatResults.filter((f) => f.flatType === 'basement_shop');
+  const basementFlatUnits = flatResults.filter((f) => f.flatType === 'basement_flat');
   const normalUnits = flatResults.filter(
     (f) =>
       f.flatType !== 'shop' &&
       f.flatType !== 'basement_shop' &&
+      f.flatType !== 'basement_flat' &&
       f.flatType !== 'mansard' &&
       f.flatType !== 'duplex'
   );
@@ -562,6 +571,10 @@ export function buildCustomerOfferPayload(
   const avgMansardArea =
     mansardUnits.length > 0
       ? Math.round(mansardUnits.reduce((acc, f) => acc + (f.area || 0), 0) / mansardUnits.length)
+      : 0;
+  const avgBasementUnitArea =
+    basementFlatUnits.length > 0
+      ? Math.round(basementFlatUnits.reduce((acc, f) => acc + (f.area || 0), 0) / basementFlatUnits.length)
       : 0;
 
   const ownerUnitResults = flatResults.filter((f) => !f.isContractorShare);
@@ -756,11 +769,37 @@ export function buildCustomerOfferPayload(
   const firstOwnerUnit = ownerUnitResults[0] || flatResults[0];
   const avgFlatShare = Math.round(grandTotal / Math.max(1, results.flatCount || 1));
   const firstOwnerNetDebt = Math.round(firstOwnerUnit?.netRemainingDebt || 0);
+  const fallbackInstallmentPrincipal =
+    paymentPlanType === 'hybrid'
+      ? (firstOwnerNetDebt > 0 ? firstOwnerNetDebt : avgFlatShare) * 0.60
+      : (firstOwnerNetDebt > 0 ? firstOwnerNetDebt : avgFlatShare);
   const firstOwnerMonthlyInstallment = Math.round(
     firstOwnerUnit?.monthlyInstallment ||
-      (firstOwnerNetDebt > 0
-        ? firstOwnerNetDebt / Math.max(1, installmentCount)
-        : avgFlatShare / Math.max(1, installmentCount))
+      fallbackInstallmentPrincipal / Math.max(1, installmentCount)
+  );
+
+  const contractCfg = params.contractConfig;
+  const warrantyStructureYears = contractCfg?.warrantyStructureYears ?? 20;
+  const warrantyFinishYears = contractCfg?.warrantyFinishYears ?? 5;
+  const warrantyMechanicalYears = contractCfg?.warrantyMechanicalYears ?? 2;
+  let delayPenaltyText =
+    'Süresi aşılırsa gecikilen her ay için hak sahiplerine emsal kira bedeli tutarında gecikme tazminatı nakden ödenir.';
+  if (contractCfg?.delayPenaltyMode === 'fixed_monthly' && (contractCfg.delayPenaltyAmount || 0) > 0) {
+    delayPenaltyText = `Süresi aşılırsa gecikilen her ay için bağımsız bölüm başına aylık ${Math.round(contractCfg.delayPenaltyAmount).toLocaleString('tr-TR')} TL sabit gecikme tazminatı nakden ödenir.`;
+  } else if (contractCfg?.delayPenaltyMode === 'daily_rate' && (contractCfg.delayPenaltyAmount || 0) > 0) {
+    delayPenaltyText = `Süresi aşılırsa gecikilen her takvim günü için bağımsız bölüm başına günlük ${Math.round(contractCfg.delayPenaltyAmount).toLocaleString('tr-TR')} TL gecikme tazminatı ödenir.`;
+  }
+
+  const concreteGradeLabel = getConcreteGradeName(params)
+    .replace(/\s*KDV\s*&\s*Pompa\s*Dahil/gi, '')
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .replace(/\(\s*\)/g, '')
+    .trim();
+  const steelTypeLabel = getSteelTypeName(params);
+  const hasZoningOrIncentiveBonus = Boolean(
+    params.hasZoningIncrease ||
+      (params.municipalIncentives?.enabled && (params.municipalIncentives.grantedFloorAreaBonusPercent || 0) > 0)
   );
 
   const completedProjectsRaw = params.companyCompletedProjects || getCompletedProjectsText();
@@ -855,6 +894,10 @@ export function buildCustomerOfferPayload(
       avgShopArea,
       avgNormalArea,
       avgMansardArea,
+      basementShopUnitsCount: basementShopUnits.length,
+      basementFlatUnitsCount: basementFlatUnits.length,
+      avgBasementUnitArea,
+      hasZoningOrIncentiveBonus,
     },
     sharing: {
       totalUnitCount: flatResults.length,
@@ -919,20 +962,28 @@ export function buildCustomerOfferPayload(
     additionalClauses: (params.additionalOfferClauses || [])
       .map((c) => c.trim())
       .filter((c) => c.length > 0),
+    commitments: {
+      warrantyStructureYears,
+      warrantyFinishYears,
+      warrantyMechanicalYears,
+      delayPenaltyText,
+      concreteGradeLabel,
+      steelTypeLabel,
+    },
     attachments: safeAttachments,
   } as CustomerOfferPayload, {
     projectBrands: {
-      show: (params as any).showProjectBrands === true,
-      text: sanitizeCustomerMessageText(String((params as any).projectBrandsText || '')).slice(0, 6000).trim(),
+      show: params.showProjectBrands === true,
+      text: sanitizeCustomerMessageText(String(params.projectBrandsText || '')).slice(0, 6000).trim(),
     },
     offerCostCoverage: OFFER_SCOPE_COST_ITEMS.map((item) => ({
       id: item.id,
       label: item.label,
       mode: item.id === 'parking'
         ? (params.parkingFeeMode === 'included' ? 'included' : params.parkingFeeMode === 'excluded' ? 'excluded' : 'unspecified')
-        : ((params as any).offerCostCoverage?.[item.id] || 'unspecified'),
+        : (params.offerCostCoverage?.[item.id] || 'unspecified'),
     })).filter((item) => item.mode !== 'unspecified'),
-    priceAdjustmentMode: (params as any).priceAdjustmentMode || 'fixed',
+    priceAdjustmentMode: params.priceAdjustmentMode || 'fixed',
   });
 }
 
@@ -1046,8 +1097,8 @@ ${financialSection}
 
 🛡️ *GÜVENLİK VE TEKNİK TAAHHÜTLER:*
 ✓ 2018 Türkiye Bina Deprem Yönetmeliği %100 Uyum
-✓ Radye Jeneral Temel & C35/40 Beton Sınıfı
-✓ 20 Yıl Taşıyıcı Sistem & 5 Yıl İnce İşçilik Garantisi
+✓ Radye Jeneral Temel & ${payload.commitments?.concreteGradeLabel || 'Hazır Beton (C30/37 Sınıfı)'}
+✓ ${payload.commitments?.warrantyStructureYears ?? 20} Yıl Taşıyıcı Sistem & ${payload.commitments?.warrantyFinishYears ?? 5} Yıl İnce İşçilik Garantisi
 ✓ ${presentation.inflationNoticeTitle}
 
 📞 *Detaylı görüşme ve randevu için:*

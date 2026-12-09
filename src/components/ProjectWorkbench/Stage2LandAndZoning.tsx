@@ -20,10 +20,8 @@ import {
   BuildingModelParams,
   CalculationResult,
   ExistingBuilding,
-  FacadeDetailConfig,
   PolygonPoint,
   ProjectParams,
-  RoadConfig,
   ShopLocation,
 } from '../../types';
 import { resolveStage2ZoningPreview } from '../../utils/workbenchHelpers';
@@ -48,10 +46,6 @@ interface Stage2LandAndZoningProps {
   onBaseAreaInputChange: (valStr: string) => void;
   onPolygonPointsChange: (newPoints: PolygonPoint[]) => void;
   onApplyPreset: (presetKey: string) => void;
-  onUpdateFacadeConfigs: (configs: FacadeDetailConfig[]) => void;
-  onUpdateMainEntranceIndex: (index: number) => void;
-  onUpdateRoads: (roads: RoadConfig[]) => void;
-  onUpdateCoreParams: (updates: Partial<BuildingModelParams>) => void;
   onRequestDeleteBuilding: (building: ExistingBuilding) => void;
   onGoToStage: (stage: number, focusFieldId?: string) => void;
   parkingAndAuditSlot?: React.ReactNode;
@@ -70,10 +64,6 @@ export const Stage2LandAndZoning: React.FC<Stage2LandAndZoningProps> = ({
   onBaseAreaInputChange,
   onPolygonPointsChange,
   onApplyPreset,
-  onUpdateFacadeConfigs,
-  onUpdateMainEntranceIndex,
-  onUpdateRoads,
-  onUpdateCoreParams,
   onRequestDeleteBuilding,
   onGoToStage,
   parkingAndAuditSlot,
@@ -629,39 +619,23 @@ export const Stage2LandAndZoning: React.FC<Stage2LandAndZoningProps> = ({
             <summary
               className={`min-h-9 flex items-center justify-between cursor-pointer text-xs font-bold ${textTitle} ${focusRingClass} rounded-lg px-1`}
             >
-              <span>2D Poligon, Cephe Yönü ve Yol Editörünü Aç / Düzenle</span>
+              <span>2D Poligon Taban Editörünü Aç / Düzenle</span>
               <span className={`font-normal ${textMuted}`}>
-                Köşe sürükle, cephe çekmesi ve yol tanımla
+                Köşe sürükle, nokta ekle ve formu hizala
               </span>
             </summary>
             <div className="mt-3">
               <InteractiveFootprintCanvas
                 points={activePoints}
                 onChangePoints={onPolygonPointsChange}
-                facadeConfigs={
-                  params.facadeConfigs || activeBuildingModelParams.facadeConfigs
-                }
-                onChangeFacadeConfigs={onUpdateFacadeConfigs}
                 mainEntranceIndex={
                   params.mainEntranceFacadeIndex ??
                   activeBuildingModelParams.mainEntranceFacadeIndex ??
                   0
                 }
-                onChangeMainEntranceIndex={onUpdateMainEntranceIndex}
                 flatsPerFloor={params.flatsPerFloor || 2}
                 theme={theme}
                 compact
-                roads={activeBuildingModelParams.roads}
-                onChangeRoads={onUpdateRoads}
-                stairWidth={activeBuildingModelParams.stairWidth}
-                stairDepth={activeBuildingModelParams.stairDepth}
-                elevatorWidth={activeBuildingModelParams.elevatorWidth}
-                elevatorDepth={activeBuildingModelParams.elevatorDepth}
-                elevatorCount={params.elevatorCount ?? activeBuildingModelParams.elevatorCount}
-                coreOffsetX={activeBuildingModelParams.coreOffsetX}
-                coreOffsetY={activeBuildingModelParams.coreOffsetY}
-                corePositionPreset={activeBuildingModelParams.corePositionPreset}
-                onChangeCoreParams={onUpdateCoreParams}
               />
             </div>
           </details>

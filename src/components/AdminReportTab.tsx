@@ -42,6 +42,12 @@ export const AdminReportTab: React.FC<AdminReportTabProps> = ({
   const manualExtraCostLabel = params.manualEqualExtraCostLabel?.trim() || 'Ortak Ekstra Malik Gideri';
   const inflationBufferAmount = Math.max(0, Number(results.inflationBufferAmount) || 0);
   const concreteGradeLabel = getConcreteGradeName(params);
+  const ownerFlatsForSupport = (results.flatResults || []).filter((f) => !f.isContractorShare);
+  const totalPublicSupportTop = ownerFlatsForSupport.reduce(
+    (sum, f) => sum + (f.usedGrant || 0) + (f.usedCredit || 0),
+    0
+  );
+  const hasPublicSupport = params.transformationStatus !== 'none' && totalPublicSupportTop > 0;
 
   const handleExportPdf = async (filteredHtml?: string) => {
     const safeAddr = (params.projectAddress || '')
@@ -84,9 +90,7 @@ export const AdminReportTab: React.FC<AdminReportTabProps> = ({
       .join('');
 
     const cfoPhases = buildCfoTimelinePhases(params, results, cfoGrantDelayDays);
-    const ownerFlats = (results.flatResults || []).filter((f) => !f.isContractorShare);
-    const totalPublicSupport = ownerFlats.reduce((sum, f) => sum + (f.usedGrant || 0) + (f.usedCredit || 0), 0);
-    const hasPublicSupport = params.transformationStatus !== 'none' && totalPublicSupport > 0;
+    const totalPublicSupport = totalPublicSupportTop;
     const totalMonths = Math.max(4, results.finalMonths || params.manualMonths || 12);
     const workingCapitalBuffer = ((results.subTotalCost || 0) / totalMonths) * 1.5;
     const liquidityScore = calculateLiquidityScore(cfoGrantDelayDays, cfoOwnerTimelinessPercent, hasPublicSupport);
@@ -173,9 +177,9 @@ export const AdminReportTab: React.FC<AdminReportTabProps> = ({
     <h3>3. ÖDEME VE FİNANSAL GÜVENLİK ÖNLEMLERİ</h3>
     <table>
       <tr><th>Önlem Kalemi</th><th>Detay ve Uygulama</th></tr>
-      ${hasPublicSupport ? '<tr><td>Hibe/Kredi Gecikme Garantisi</td><td>Kamu ödemelerindeki gecikmelerde malikler öz kaynak ikamesi sağlamakla yükümlüdür (Sözleşme m. 6.1).</td></tr>' : ''}
+      ${hasPublicSupport ? '<tr><td>Hibe/Kredi Gecikme Garantisi</td><td>Kamu ödemelerindeki gecikmelerde malikler öz kaynak ikamesi sağlamakla yükümlüdür (Sözleşme Finansal Güvence Hükümleri).</td></tr>' : ''}
       <tr><td>Hakediş Odaklı Yapım</td><td>İmalat bedelleri yapı denetim vizelerine göre serbest bırakılarak finansal risk minimize edilmiştir.</td></tr>
-      <tr><td>Maliyet Artış Koruması</td><td>Olağanüstü maliyet artışlarında (%20+) taraflar revizyon için bir araya gelme taahhüdü verir (Sözleşme m. 6.3).</td></tr>
+      <tr><td>Maliyet Artış Koruması</td><td>Olağanüstü maliyet artışlarında (%20+) taraflar revizyon için bir araya gelme taahhüdü verir (Sözleşme Fiyat Artışı ve Revizyon Esasları).</td></tr>
     </table>
   </section>
 
@@ -472,12 +476,14 @@ export const AdminReportTab: React.FC<AdminReportTabProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  <tr className="hover:bg-slate-50">
-                    <td className="p-3 font-semibold text-slate-900">Hibe/Kredi Gecikme Garantisi</td>
-                    <td className="p-3 text-slate-700">
-                      Kamu ödemelerindeki gecikmelerde malikler öz kaynak ikamesi sağlamakla yükümlüdür (Sözleşme m. 6.1).
-                    </td>
-                  </tr>
+                  {hasPublicSupport && (
+                    <tr className="hover:bg-slate-50">
+                      <td className="p-3 font-semibold text-slate-900">Hibe/Kredi Gecikme Garantisi</td>
+                      <td className="p-3 text-slate-700">
+                        Kamu ödemelerindeki gecikmelerde malikler öz kaynak ikamesi sağlamakla yükümlüdür (Sözleşme Finansal Güvence Hükümleri).
+                      </td>
+                    </tr>
+                  )}
                   <tr className="hover:bg-slate-50">
                     <td className="p-3 font-semibold text-slate-900">Hakediş Odaklı Yapım</td>
                     <td className="p-3 text-slate-700">
@@ -487,7 +493,7 @@ export const AdminReportTab: React.FC<AdminReportTabProps> = ({
                   <tr className="hover:bg-slate-50">
                     <td className="p-3 font-semibold text-slate-900">Maliyet Artış Koruması</td>
                     <td className="p-3 text-slate-700">
-                      Olağanüstü maliyet artışlarında (%20+) taraflar revizyon için bir araya gelme taahhüdü verir (Sözleşme m. 6.3).
+                      Olağanüstü maliyet artışlarında (%20+) taraflar revizyon için bir araya gelme taahhüdü verir (Sözleşme Fiyat Artışı ve Revizyon Esasları).
                     </td>
                   </tr>
                 </tbody>

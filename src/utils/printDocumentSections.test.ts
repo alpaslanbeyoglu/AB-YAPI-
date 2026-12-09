@@ -4,7 +4,7 @@ import {
   applyPrintSectionFilter,
 } from './printDocumentSections';
 import { generateOfferHtml } from './offerReportExport';
-import { generateContractHtml } from './reportExport';
+import { buildContractDocumentModel, renderContractDocumentHtml } from './contractDocumentEngine';
 import { calculateProject, DEFAULT_PARAMS } from './calculatorEngine';
 
 describe('printDocumentSections', () => {
@@ -76,7 +76,7 @@ describe('printDocumentSections', () => {
       customContractNotes: 'Özel teslim şartı: Bahçe peyzajı dahildir.',
     };
     const results = calculateProject(params);
-    const html = generateContractHtml(params, results);
+    const html = renderContractDocumentHtml(buildContractDocumentModel(params, results));
     const sections = extractPrintSections(html);
     const ids = sections.map((s) => s.id);
 

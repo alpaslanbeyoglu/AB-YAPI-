@@ -287,8 +287,7 @@ export const CfoFinancialStrategyModule: React.FC<CfoFinancialStrategyModuleProp
       </div>
 
       {/* TAB 1: Detailed Timeline & Cash Flow Phase Matrix */}
-      {(expandAllForExport || activeTab === 'timeline') && (
-        <div className="space-y-4">
+      <div className={expandAllForExport || activeTab === 'timeline' ? 'space-y-4' : 'hidden print:block space-y-4'}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className={`text-xs font-bold tracking-wide flex items-center gap-2 ${sectionHeading}`}>
               <Calendar className="w-4 h-4" aria-hidden="true" />
@@ -426,12 +425,10 @@ export const CfoFinancialStrategyModule: React.FC<CfoFinancialStrategyModuleProp
               </div>
             ))}
           </div>
-        </div>
-      )}
+      </div>
 
       {/* TAB 2: Strategic CFO Recommendations */}
-      {(expandAllForExport || activeTab === 'recommendations') && (
-        <div className="space-y-4">
+      <div className={expandAllForExport || activeTab === 'recommendations' ? 'space-y-4' : 'hidden print:block space-y-4'}>
           <h4 className={`text-xs font-bold tracking-wide flex items-center gap-2 ${sectionHeading}`}>
             <Zap className="w-4 h-4 text-amber-500" aria-hidden="true" />
             <span>Finans Direktörü Nakit &amp; Risk Yönetimi Aksiyon Planı</span>
@@ -526,12 +523,10 @@ export const CfoFinancialStrategyModule: React.FC<CfoFinancialStrategyModuleProp
               </ul>
             </div>
           </div>
-        </div>
-      )}
+      </div>
 
       {/* TAB 3: Interactive Vade & Likidite Simulator */}
-      {(expandAllForExport || activeTab === 'simulation') && (
-        <div className="space-y-4">
+      <div className={expandAllForExport || activeTab === 'simulation' ? 'space-y-4' : 'hidden print:block space-y-4'}>
           <h4 className={`text-xs font-bold tracking-wide flex items-center gap-2 ${sectionHeading}`}>
             <Scale className="w-4 h-4 text-indigo-500" aria-hidden="true" />
             <span>İnteraktif Kamu Hakediş Vadesi ve Tahsilat Simülatörü</span>
@@ -667,8 +662,7 @@ export const CfoFinancialStrategyModule: React.FC<CfoFinancialStrategyModuleProp
               </div>
             </div>
           </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 };

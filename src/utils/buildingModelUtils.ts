@@ -439,13 +439,27 @@ export function calculateBuildingMetrics(params: Partial<BuildingModelParams> = 
 
   const totalFlats = normalFlats + extraMansardFlats;
 
-  const stairTotalArea = 0;
-  const elevatorTotalArea = 0;
-  const coreHallArea = 0;
-  const coreArea = 0;
+  const stairW = params.stairWidth && params.stairWidth > 0 ? params.stairWidth : 2.6;
+  const stairD = params.stairDepth && params.stairDepth > 0 ? params.stairDepth : 4.8;
+  const elevW = params.elevatorWidth && params.elevatorWidth > 0 ? params.elevatorWidth : 1.8;
+  const elevD = params.elevatorDepth && params.elevatorDepth > 0 ? params.elevatorDepth : 2.0;
+  const elevCount = Math.max(0, Math.min(4, params.elevatorCount ?? 1));
 
   // Normal kat bazında alan
   const activeGross = hasCantilever ? upperFloorGrossArea : footprintArea;
+
+  const rawStairArea = stairW * stairD;
+  const rawElevArea = elevCount * elevW * elevD;
+  const rawHallArea = Math.max(2.4, (stairW + elevCount * elevW) * 0.9);
+  const rawTotalCore = rawStairArea + rawElevArea + rawHallArea;
+  const maxAllowedCore = Math.max(8, activeGross * 0.35);
+  const coreScale = rawTotalCore > maxAllowedCore ? maxAllowedCore / rawTotalCore : 1;
+
+  const stairTotalArea = Math.round(rawStairArea * coreScale * 100) / 100;
+  const elevatorTotalArea = Math.round(rawElevArea * coreScale * 100) / 100;
+  const coreHallArea = Math.round(rawHallArea * coreScale * 100) / 100;
+  const coreArea = Math.round((stairTotalArea + elevatorTotalArea + coreHallArea) * 100) / 100;
+
   const wallLoss = Math.round(activeGross * 0.08 * 100) / 100;
   const residentialAreaOnFloor = Math.max(20, Math.round((activeGross - coreArea - wallLoss) * 100) / 100);
 

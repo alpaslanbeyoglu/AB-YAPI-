@@ -15,8 +15,27 @@ import {
   DEFAULT_INTRO_TEXT,
 } from '../../utils/customerOfferBoundary';
 import { DUAL_OFFER_NAMING_PRESETS } from '../../utils/dualOfferUtils';
+import { AC_PRESET_OPTIONS } from '../../utils/acOptions';
+import { OFFER_SCOPE_COST_ITEMS, OfferScopeMode } from '../../utils/offerScope';
 import type { Offer3DPreviewRecord } from '../../utils/workflowConsistencyUtils';
 import type { WorkbenchIssue } from '../ProjectWorkbench/WorkbenchLiveSummary';
+
+const PLUS_FEATURE_TOGGLE_ITEMS: Array<{
+  key: keyof NonNullable<ProjectParams['plusOfferFeatures']>;
+  label: string;
+}> = [
+  { key: 'underfloorHeating', label: 'Sulu Yerden Isıtma' },
+  { key: 'acOption', label: 'A++ Inverter Klima' },
+  { key: 'waterFiltration', label: 'Merkezi Su Arıtma' },
+  { key: 'thermostaticShowerMixer', label: 'Termostatik Duş Bataryası' },
+  { key: 'linearShowerDrain', label: 'Lineer Duş Süzgeci' },
+  { key: 'bathroomHumidityFan', label: 'Nem Sensörlü Banyo Fanı' },
+  { key: 'touchlessKitchenFaucet', label: 'Fotoselli Mutfak Bataryası' },
+  { key: 'smartDoorLock', label: 'Akıllı Kapı Kilidi' },
+  { key: 'smartHome', label: 'Akıllı Ev & Otomasyon' },
+  { key: 'generator', label: 'Otomatik Jeneratör (ATS)' },
+  { key: 'porcelainCountertop', label: '12-15mm Porselen Tezgah' },
+];
 
 export interface OfferAttachmentImage {
   id: string;
@@ -103,10 +122,10 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
   const isDualMode = params.offerPresentationMode === 'dual';
 
   const stagePays = [
-    params.stage1Pay ?? 20,
-    params.stage2Pay ?? 20,
+    params.stage1Pay ?? 10,
+    params.stage2Pay ?? 25,
     params.stage3Pay ?? 30,
-    params.stage4Pay ?? 20,
+    params.stage4Pay ?? 25,
     params.stage5Pay ?? 10,
   ];
   const stagePaySum = stagePays.reduce((a, b) => a + b, 0);
@@ -365,6 +384,62 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
                 className={`w-full min-h-10 rounded-lg border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
               />
             </div>
+
+            <div className={`pt-3 border-t ${dividerCls} space-y-3`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className={`text-xs font-semibold ${labelCls}`}>
+                  Plus Paket İçerik Donanımları ({PLUS_FEATURE_TOGGLE_ITEMS.filter((item) => params.plusOfferFeatures?.[item.key] !== false).length}/{PLUS_FEATURE_TOGGLE_ITEMS.length})
+                </span>
+                {params.plusOfferFeatures?.acOption !== false && (
+                  <div className="flex items-center gap-2">
+                    <label htmlFor="plusAcTypeSelect" className={`text-[11px] font-medium ${mutedCls}`}>
+                      Plus Klima Seçimi:
+                    </label>
+                    <select
+                      id="plusAcTypeSelect"
+                      value={params.plusOfferFeatures?.acType || params.acType || '18k_btu'}
+                      onChange={(e) =>
+                        onUpdateParam('plusOfferFeatures', {
+                          ...(params.plusOfferFeatures || {}),
+                          acType: e.target.value as ProjectParams['acType'],
+                        })
+                      }
+                      className={`min-h-8 rounded-md border px-2 text-[11px] font-medium focus:outline-none ${inputCls}`}
+                    >
+                      {AC_PRESET_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.shortTitle}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {PLUS_FEATURE_TOGGLE_ITEMS.map((item) => {
+                  const checked = params.plusOfferFeatures?.[item.key] !== false;
+                  return (
+                    <label
+                      key={item.key}
+                      className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs cursor-pointer transition-colors ${subSurfaceCls}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          onUpdateParam('plusOfferFeatures', {
+                            ...(params.plusOfferFeatures || {}),
+                            [item.key]: e.target.checked,
+                          })
+                        }
+                        className="size-4 rounded border-slate-400 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <span className={labelCls}>{item.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
       </section>
@@ -561,7 +636,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
                 }`}
               >
                 <Layers className="size-4 shrink-0" />
-                <span>{is3DAlreadyAttached ? '3D Model Teklife Eklendi' : '6. Aşama 3D Görselini Ekle'}</span>
+                <span>{is3DAlreadyAttached ? '3D Model Teklife Eklendi' : '5. Aşama 3D Görselini Ekle'}</span>
               </button>
             )}
 
@@ -619,7 +694,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
               Henüz teklif görseli eklenmedi
             </p>
             <p className={`text-xs mt-1 ${mutedCls}`}>
-              Kat planı, cephe perspektifi veya saha fotoğrafını buraya sürükleyip bırakabilir ya da 6. aşamadan 3D görünüm ekleyebilirsiniz.
+              Kat planı, cephe perspektifi veya saha fotoğrafını buraya sürükleyip bırakabilir ya da 5. aşamadan 3D görünüm ekleyebilirsiniz.
             </p>
           </div>
         ) : (
@@ -762,6 +837,124 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
               <Plus className="size-4" />
               <span>Madde Ekle</span>
             </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. Zorunlu Gider Kapsamı, Marka Tercihleri ve Belge Bölüm Görünürlüğü */}
+      <section className={`rounded-2xl border p-5 sm:p-6 space-y-5 ${surfaceCls}`}>
+        <div>
+          <h3 className={`text-sm font-semibold ${headingCls}`}>
+            Zorunlu Gider Kapsamı, Marka Listesi ve Belge Bölümleri
+          </h3>
+          <p className={`text-xs mt-0.5 ${mutedCls}`}>
+            Resmî harç/gider sorumluluklarını, projeye özel marka listesini ve teklif çıktısında görünecek bölümleri seçin.
+          </p>
+        </div>
+
+        {/* Zorunlu Giderlerin Teklif Kapsamı */}
+        <div className="space-y-2.5">
+          <span className={`block text-xs font-semibold ${labelCls}`}>Zorunlu Giderlerin Teklif Kapsamı</span>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {OFFER_SCOPE_COST_ITEMS.map((item) => {
+              const currentMode: OfferScopeMode =
+                item.id === 'parking'
+                  ? params.parkingFeeMode === 'included'
+                    ? 'included'
+                    : params.parkingFeeMode === 'excluded'
+                    ? 'excluded'
+                    : 'unspecified'
+                  : (params.offerCostCoverage?.[item.id] || 'unspecified');
+
+              return (
+                <div
+                  key={item.id}
+                  className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${subSurfaceCls}`}
+                >
+                  <label htmlFor={`scope_${item.id}`} className={`font-medium truncate ${labelCls}`}>
+                    {item.label}
+                  </label>
+                  <select
+                    id={`scope_${item.id}`}
+                    value={currentMode}
+                    onChange={(e) => {
+                      const mode = e.target.value as OfferScopeMode;
+                      if (item.id === 'parking') {
+                        onUpdateParam(
+                          'parkingFeeMode',
+                          mode === 'included' ? 'included' : mode === 'excluded' ? 'excluded' : 'none'
+                        );
+                      } else {
+                        onUpdateParam('offerCostCoverage', {
+                          ...(params.offerCostCoverage || {}),
+                          [item.id]: mode,
+                        });
+                      }
+                    }}
+                    className={`min-h-8 rounded-md border px-2 text-xs font-medium shrink-0 focus:outline-none ${inputCls}`}
+                  >
+                    <option value="unspecified">Belirtilmedi</option>
+                    <option value="included">Teklife Dahil</option>
+                    <option value="excluded">Teklif Dışında</option>
+                  </select>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Projeye Özel Marka ve Ürün Listesi */}
+        <div className={`pt-4 border-t ${dividerCls} space-y-2.5`}>
+          <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold">
+            <input
+              type="checkbox"
+              checked={params.showProjectBrands === true}
+              onChange={(e) => onUpdateParam('showProjectBrands', e.target.checked)}
+              className="size-4 rounded border-slate-400 text-indigo-600 focus:ring-indigo-500"
+            />
+            <span className={labelCls}>Teklif belgesinde projeye özel marka ve malzeme listesini göster</span>
+          </label>
+          {params.showProjectBrands === true && (
+            <textarea
+              rows={3}
+              aria-label="Projede kullanılacak marka ve ürünler"
+              value={params.projectBrandsText || ''}
+              onChange={(e) => onUpdateParam('projectBrandsText', e.target.value)}
+              placeholder="Örn: Asansör: Kone/Schindler, PVC Doğrama: Rehau/Winsa, Bataryalar: Artema/E.C.A., Vitrifiye: VitrA..."
+              className={`w-full rounded-lg border px-3 py-2 text-xs focus:outline-none ${inputCls}`}
+            />
+          )}
+        </div>
+
+        {/* Müşteri Teklifi Bölüm Görünürlüğü */}
+        <div className={`pt-4 border-t ${dividerCls} space-y-2.5`}>
+          <span className={`block text-xs font-semibold ${labelCls}`}>Teklif Belgesinde Gösterilecek Bölümler</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+            {(
+              [
+                ['showProposalHeader', 'Teklif Başlığı ve Geçerlilik Künyesi'],
+                ['showVisionCards', 'Proje Vizyon ve Değer Kartları'],
+                ['showTechnicalSummary', '1. Proje Künyesi ve Bina Özellikleri'],
+                ['showQualityStandards', '3. Yapısal Kalite ve Standartlar'],
+                ...(isDualMode
+                  ? [['showDualOfferMatrix', 'İkili Paket Karşılaştırma Tablosu'] as const]
+                  : [['showInnovativeOptions', 'Teklif Kapsamı Donanım Kartları'] as const]),
+                ['showFinancialSummary', '4. Proje Özeti ve Finansal Çerçeve'],
+                ['showPaymentTimeline', '5. Ödeme ve Teslim Takvimi'],
+                ['showLegalTaahhut', '7. Kurumsal Taahhütler ve Garanti'],
+                ['showContractorSignature', '9. Yetkili İmza ve Kaşe Protokolü'],
+              ] as const
+            ).map(([field, lbl]) => (
+              <label key={field} className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 cursor-pointer ${subSurfaceCls}`}>
+                <input
+                  type="checkbox"
+                  checked={params[field] !== false}
+                  onChange={(e) => onUpdateParam(field, e.target.checked)}
+                  className="size-4 rounded border-slate-400 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span className={labelCls}>{lbl}</span>
+              </label>
+            ))}
           </div>
         </div>
       </section>

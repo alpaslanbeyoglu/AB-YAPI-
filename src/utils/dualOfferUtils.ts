@@ -198,6 +198,12 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
 
   const acInfo = getAcOptionById(plusParams.acType || '18k_btu');
   const plusFeatures = params.plusOfferFeatures || {};
+  const plusResCount =
+    plusResult.residentialUnitsCount && plusResult.residentialUnitsCount > 0
+      ? plusResult.residentialUnitsCount
+      : plusFlatCount;
+  const plusHasShops = plusFlatCount > plusResCount;
+  const plusCostMult = plusParams.costMultiplier ?? 1.0;
 
   // Müteahhidin dahil ettiği Plus kalemlerinin kalem bazında şantiye maliyeti
   const itemizedContractorCosts: ContractorItemCostBreakdown[] = [];
@@ -207,18 +213,19 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
       id: 'heating',
       name: 'Sulu Yerden Isıtma Sistemi',
       icon: '🔥',
-      unitCost: Math.round((plusResult.underfloorHeatingCost || 0) / plusFlatCount),
+      unitCost: Math.round((plusResult.underfloorHeatingCost || 0) / plusResCount),
       totalCost: Math.round(plusResult.underfloorHeatingCost || 0),
-      scope: 'Tüm Konut & Alanlar',
+      scope: plusHasShops ? 'Yalnızca Konutlar' : 'Tüm Konutlar',
     });
   }
 
   if (plusFeatures.acOption !== false && (plusResult.acCostTotal || 0) > 0) {
+    const acScopeCount = plusParams.acScope === 'residential_only' ? plusResCount : plusFlatCount;
     itemizedContractorCosts.push({
       id: 'ac',
       name: `A++ Inverter Klima (${acInfo.shortTitle})`,
       icon: '❄️',
-      unitCost: Math.round((plusResult.acCostTotal || 0) / plusFlatCount),
+      unitCost: Math.round((plusResult.acCostTotal || 0) / Math.max(1, acScopeCount)),
       totalCost: Math.round(plusResult.acCostTotal || 0),
       scope: plusParams.acScope === 'residential_only' ? 'Yalnızca Konutlar' : 'Tüm Birimler',
     });
@@ -240,7 +247,7 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
       id: 'thermostatic_mixer',
       name: 'Termostatik Duş Bataryası (38°C Emniyetli)',
       icon: '🚿',
-      unitCost: Math.round((plusResult.thermostaticMixerCost || 0) / plusFlatCount),
+      unitCost: Math.round((plusResult.thermostaticMixerCost || 0) / plusResCount),
       totalCost: Math.round(plusResult.thermostaticMixerCost || 0),
       scope: 'Yalnızca Konutlar',
     });
@@ -251,7 +258,7 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
       id: 'linear_drain',
       name: 'Paslanmaz Lineer Duş Süzgeci',
       icon: '✨',
-      unitCost: Math.round((plusResult.linearDrainCost || 0) / plusFlatCount),
+      unitCost: Math.round((plusResult.linearDrainCost || 0) / plusResCount),
       totalCost: Math.round(plusResult.linearDrainCost || 0),
       scope: 'Yalnızca Konutlar',
     });
@@ -262,7 +269,7 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
       id: 'bathroom_fan',
       name: 'Sessiz Nem Sensörlü Banyo Fanı',
       icon: '🌀',
-      unitCost: Math.round((plusResult.bathroomHumidityFanCost || 0) / plusFlatCount),
+      unitCost: Math.round((plusResult.bathroomHumidityFanCost || 0) / plusResCount),
       totalCost: Math.round(plusResult.bathroomHumidityFanCost || 0),
       scope: 'Yalnızca Konutlar',
     });
@@ -273,7 +280,7 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
       id: 'touchless_faucet',
       name: 'Fotoselli Akıllı Mutfak Bataryası',
       icon: '🫧',
-      unitCost: Math.round((plusResult.touchlessKitchenFaucetCost || 0) / plusFlatCount),
+      unitCost: Math.round((plusResult.touchlessKitchenFaucetCost || 0) / plusResCount),
       totalCost: Math.round(plusResult.touchlessKitchenFaucetCost || 0),
       scope: 'Yalnızca Konutlar',
     });
@@ -284,20 +291,21 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
       id: 'smart_door_lock',
       name: 'Motorlu Akıllı Daire Kapısı Kilidi',
       icon: '🔑',
-      unitCost: Math.round((plusResult.smartDoorLockCost || 0) / plusFlatCount),
+      unitCost: Math.round((plusResult.smartDoorLockCost || 0) / plusResCount),
       totalCost: Math.round(plusResult.smartDoorLockCost || 0),
       scope: 'Yalnızca Konutlar',
     });
   }
 
   if (plusFeatures.smartHome !== false && (plusParams.priceSmartHome || 0) > 0) {
+    const smartHomePerUnit = Math.round((plusParams.priceSmartHome || 15000) * plusCostMult);
     itemizedContractorCosts.push({
       id: 'smart_home',
       name: 'Akıllı Ev & Güvenlik Modülü',
       icon: '🏡',
-      unitCost: Math.round(plusParams.priceSmartHome || 15000),
-      totalCost: Math.round((plusParams.priceSmartHome || 15000) * plusFlatCount),
-      scope: 'Yalnızca Konutlar',
+      unitCost: smartHomePerUnit,
+      totalCost: Math.round(smartHomePerUnit * plusFlatCount),
+      scope: plusHasShops ? 'Tüm Birimler (Konut & Dükkan)' : 'Tüm Konutlar',
     });
   }
 
@@ -317,7 +325,7 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
       id: 'porcelain_countertop',
       name: 'Lüks Porselen Mutfak Tezgahı (12-15mm)',
       icon: '🍳',
-      unitCost: Math.round((plusResult.porcelainCountertopCost || 0) / plusFlatCount),
+      unitCost: Math.round((plusResult.porcelainCountertopCost || 0) / plusResCount),
       totalCost: Math.round(plusResult.porcelainCountertopCost || 0),
       scope: 'Yalnızca Konutlar',
     });
@@ -331,8 +339,9 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
     ? technicalItemsTotal
     : Math.max(0, plusCost - baseCost);
 
-  const calculatedAvgCostPerFlatDiff = plusFlatCount > 0
-    ? Math.round(calculatedTotalCostDiff / plusFlatCount)
+  const deltaBillingCount = plusResCount > 0 ? plusResCount : plusFlatCount;
+  const calculatedAvgCostPerFlatDiff = deltaBillingCount > 0
+    ? Math.round(calculatedTotalCostDiff / deltaBillingCount)
     : 0;
 
   // Müteahhit özel daire başı fark girdi mi? (0 özellik seçiliyse Plus farkı daima 0 TL olur)
@@ -343,7 +352,8 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
   const customerFlatDelta = hasCustomDelta 
     ? Math.round(params.plusOfferCustomFlatDelta!) 
     : calculatedAvgCostPerFlatDiff;
-  const customerTotalCostDiff = customerFlatDelta * plusFlatCount;
+  // Dükkanlar Plus konut farkından muaf (customerShopDelta = 0) olduğundan müşteri farkı yalnızca konutlar üzerinden toplam bedele eklenir
+  const customerTotalCostDiff = customerFlatDelta * deltaBillingCount;
 
   // Yüklenicinin ilave kârı ve marjı (Müşteriye teklifte asla gösterilmez!)
   const contractorNetExtraMargin = customerTotalCostDiff - calculatedTotalCostDiff;
@@ -421,7 +431,7 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
       baseSpec: 'Standart Panel Radyatör ve Kombi Altyapısı',
       plusSpec: 'E.C.A. / Demirdöküm Sulu Yerden Isıtma Sistemi',
       homeownerBenefit: 'Dairenizdeki tüm petekler kalkar, eşyalarınızı dilediğiniz gibi yerleştirirsiniz. Ayaklarınız üşümez ve doğalgaz faturanızdan %20 tasarruf edersiniz.',
-      costDeltaPerFlat: Math.round(plusResult.underfloorHeatingCost ? plusResult.underfloorHeatingCost / plusFlatCount : 0),
+      costDeltaPerFlat: Math.round(plusResult.underfloorHeatingCost ? plusResult.underfloorHeatingCost / plusResCount : 0),
     },
     {
       id: 'ac',
@@ -431,9 +441,13 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
       baseIncluded: false,
       plusIncluded: true,
       baseSpec: 'Klimasız (Sadece boru altyapısı)',
-      plusSpec: 'Salona 1 Adet Sessiz A++ Inverter Klima (E.C.A. / Mitsubishi / Daikin veya muadili)',
+      plusSpec: `Salona 1 Adet Sessiz A++ Inverter Klima (${acInfo.shortTitle} · E.C.A. / Mitsubishi / Daikin veya muadili)`,
       homeownerBenefit: 'Sıcak yaz günlerinde salonunuz anında serinler. Altyapısı gizli çekildiği için evinizde kablo veya boru görüntüsü olmaz.',
-      costDeltaPerFlat: Math.round(plusResult.acCostTotal ? plusResult.acCostTotal / plusFlatCount : 0),
+      costDeltaPerFlat: Math.round(
+        plusResult.acCostTotal
+          ? plusResult.acCostTotal / Math.max(1, plusParams.acScope === 'residential_only' ? plusResCount : plusFlatCount)
+          : 0
+      ),
     },
     {
       id: 'water',
@@ -587,9 +601,12 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
 
   // Müteahhite Yansıyan Finansal Analiz Hesaplamaları
   const contractorFlatsCount = baseResult.flatResults?.filter(f => f.isContractorShare).length || 0;
+  const ownerResidentialCount = ownerBaseFlats.length > 0
+    ? ownerBaseFlats.length
+    : Math.max(0, (baseResult.flatResults?.length || plusFlatCount) - contractorFlatsCount);
   const ownerFlatsCount = Math.max(0, (baseResult.flatResults?.length || plusFlatCount) - contractorFlatsCount);
   const contractorOwnFlatsCost = contractorFlatsCount * calculatedAvgCostPerFlatDiff;
-  const collectedFromOwners = ownerFlatsCount * customerFlatDelta;
+  const collectedFromOwners = ownerResidentialCount * customerFlatDelta;
   const netContractorBalance = contractorFlatsCount > 0 
     ? (collectedFromOwners - calculatedTotalCostDiff) 
     : contractorNetExtraMargin;
@@ -649,7 +666,15 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
     residentialCount,
     baseFlatUnitPrice,
     baseShopUnitPrice,
-    plusFlatUnitPrice: baseFlatUnitPrice + Math.round(customerFlatDelta / Math.max(1, (baseFlats[0]?.grossArea || 100))),
+    plusFlatUnitPrice: baseFlatUnitPrice + Math.round(
+      customerFlatDelta /
+        Math.max(
+          1,
+          targetBaseFlats.length > 0
+            ? targetBaseFlats.reduce((sum, f) => sum + (f.grossArea || f.area || 0), 0) / targetBaseFlats.length
+            : 100
+        )
+    ),
     plusShopUnitPrice: baseShopUnitPrice,
     customerShopDelta: 0,
     baseFlatShare,

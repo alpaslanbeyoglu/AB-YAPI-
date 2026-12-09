@@ -182,7 +182,7 @@ export function evaluateZoningAudit(
     flatTypeLabel = 'Tek Daireli Kat (Geniş Konut)';
   } else if (flatsPerFloor === 2) {
     if (params.roomType === '3+1') {
-      minNetRequired = 90;
+      minNetRequired = 78;
       flatTypeLabel = '2 Daireli Kat (3+1 Tip)';
     } else {
       minNetRequired = 65;

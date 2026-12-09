@@ -167,6 +167,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
   };
 
   const highlightText = (text: string): React.ReactNode => {
+    if (typeof text !== 'string' || !text) return text ?? '';
     const q = searchQuery.trim();
     if (!q) return text;
     const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

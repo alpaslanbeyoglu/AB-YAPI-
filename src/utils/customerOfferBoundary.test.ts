@@ -17,7 +17,7 @@ import {
 } from './customerOfferBoundary';
 import { generateOfferHtml, generateOfferHtmlFromPayload } from './offerReportExport';
 import { computeDualOffer } from './dualOfferUtils';
-import { OfferTab } from '../components/OfferTab';
+import { Stage8OfferContractWorkspace } from '../components/Stage8OfferContract/Stage8OfferContractWorkspace';
 import { CompanyProfile, ProjectParams, CalculationResult } from '../types';
 
 const SECRET_INTERNAL_NOTE = 'GIZLI_SIRKET_NOTU_KAR_MARJI_OZEL_998877';
@@ -528,7 +528,7 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     const html0 = generateOfferHtmlFromPayload(payload0);
     const preview0 = extractLivePreviewDocument(
       renderToStaticMarkup(
-        React.createElement(OfferTab, { params: p0, results: r0, initialView: 'preview' })
+        React.createElement(Stage8OfferContractWorkspace, { params: p0, results: r0, activeSection: 'output' })
       )
     );
     expect(payload0.innovativeOptions).toHaveLength(0);
@@ -544,7 +544,7 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     const html1 = generateOfferHtmlFromPayload(payload1);
     const preview1 = extractLivePreviewDocument(
       renderToStaticMarkup(
-        React.createElement(OfferTab, { params: p1, results: r1, initialView: 'preview' })
+        React.createElement(Stage8OfferContractWorkspace, { params: p1, results: r1, activeSection: 'output' })
       )
     );
     expect(payload1.innovativeOptions.map((o) => o.id)).toEqual(['thermostaticShowerMixer']);
@@ -572,7 +572,7 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     const html3 = generateOfferHtmlFromPayload(payload3);
     const preview3 = extractLivePreviewDocument(
       renderToStaticMarkup(
-        React.createElement(OfferTab, { params: p3, results: r3, initialView: 'preview' })
+        React.createElement(Stage8OfferContractWorkspace, { params: p3, results: r3, activeSection: 'output' })
       )
     );
     expect(payload3.innovativeOptions.map((o) => o.id)).toEqual([
@@ -616,7 +616,7 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     const html10 = generateOfferHtmlFromPayload(payload10);
     const preview10 = extractLivePreviewDocument(
       renderToStaticMarkup(
-        React.createElement(OfferTab, { params: p10, results: r10, initialView: 'preview' })
+        React.createElement(Stage8OfferContractWorkspace, { params: p10, results: r10, activeSection: 'output' })
       )
     );
     expect(payload10.innovativeOptions).toHaveLength(10);
@@ -646,7 +646,7 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     const dh0 = generateOfferHtmlFromPayload(dp0);
     const dprev0 = extractLivePreviewDocument(
       renderToStaticMarkup(
-        React.createElement(OfferTab, { params: d0, results: dr0, initialView: 'preview' })
+        React.createElement(Stage8OfferContractWorkspace, { params: d0, results: dr0, activeSection: 'output' })
       )
     );
     expect(resolveSelectedDualFeatureIds(d0.plusOfferFeatures).size).toBe(0);
@@ -673,7 +673,7 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     const dh1 = generateOfferHtmlFromPayload(dp1);
     const dprev1 = extractLivePreviewDocument(
       renderToStaticMarkup(
-        React.createElement(OfferTab, { params: d1, results: dr1, initialView: 'preview' })
+        React.createElement(Stage8OfferContractWorkspace, { params: d1, results: dr1, activeSection: 'output' })
       )
     );
     expect(dp1.dualOffer?.features.map((f) => f.id)).toEqual(['heating']);
@@ -703,7 +703,7 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     const dh3 = generateOfferHtmlFromPayload(dp3);
     const dprev3 = extractLivePreviewDocument(
       renderToStaticMarkup(
-        React.createElement(OfferTab, { params: d3, results: dr3, initialView: 'preview' })
+        React.createElement(Stage8OfferContractWorkspace, { params: d3, results: dr3, activeSection: 'output' })
       )
     );
     expect(dp3.dualOffer?.features.map((f) => f.id)).toEqual([
@@ -746,7 +746,7 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
     const dh11 = generateOfferHtmlFromPayload(dp11);
     const dprev11 = extractLivePreviewDocument(
       renderToStaticMarkup(
-        React.createElement(OfferTab, { params: d11, results: dr11, initialView: 'preview' })
+        React.createElement(Stage8OfferContractWorkspace, { params: d11, results: dr11, activeSection: 'output' })
       )
     );
     expect(dp11.dualOffer?.features).toHaveLength(11);
@@ -837,6 +837,101 @@ describe('Tekli Paket ve İkili Paket donanım sunumu doğrulaması', () => {
 
     // 11 özelliğin tek tek toplamı, 11/11 toplamına birebir eşit olmalı
     expect(dAll.calculatedTotalCostDiff).toBe(sumIndividual);
+  });
+
+  it('hybrid ödeme planında monthlyInstallment yalnızca %60 taksit anaparasını (40% ara ödemeler hariç) N taksite böler', () => {
+    const baseHybrid: ProjectParams = {
+      ...DEFAULT_PARAMS,
+      projectName: 'Hybrid Plan Test',
+      projectAddress: 'Beşiktaş / İstanbul',
+      floorCount: 5,
+      flatsPerFloor: 2,
+      paymentPlanType: 'hybrid',
+      installmentCount: 12,
+      transformationStatus: 'none',
+    };
+    const hybridResults = calculateProject(baseHybrid);
+    const ownerFlats = hybridResults.flatResults.filter((f) => !f.isContractorShare && f.netRemainingDebt > 0);
+    expect(ownerFlats.length).toBeGreaterThan(0);
+
+    const first = ownerFlats[0];
+    const hybridInterim1 = Math.round(first.netRemainingDebt * 0.25);
+    const hybridInterim2 = Math.round(first.netRemainingDebt * 0.15);
+    const expectedMonthly = Math.round(((first.netRemainingDebt - hybridInterim1 - hybridInterim2) / 12) * 100) / 100;
+    expect(first.monthlyInstallment).toBeCloseTo(expectedMonthly, 2);
+
+    const payload = buildCustomerOfferPayload(baseHybrid, hybridResults, MOCK_COMPANY_PROFILE);
+    expect(payload.pricing.firstOwnerMonthlyInstallment).toBe(Math.round(expectedMonthly));
+  });
+
+  it('dualOfferUtils dükkanlı projede yalnızca konutlara ek maliyet yansıtır ve plusFlatUnitPrice ağırlıklı ortalama brüt m2 kullanır', () => {
+    const dualShopParams: ProjectParams = {
+      ...DEFAULT_PARAMS,
+      projectName: 'Dükkanlı Dual Test',
+      projectAddress: 'Üsküdar / İstanbul',
+      floorCount: 5,
+      flatsPerFloor: 2,
+      hasGroundFloorShop: true,
+      shopCount: 2,
+      offerPresentationMode: 'dual',
+    };
+    const dual = computeDualOffer(dualShopParams);
+    expect(dual.customerPlusGrandTotal - dual.customerBaseGrandTotal).toBe(dual.customerTotalCostDiff);
+    expect(dual.customerShopDelta).toBe(0);
+    expect(dual.customerFlatDelta).toBeGreaterThan(0);
+
+    const baseResFlats = dual.baseResult.flatResults.filter(
+      (f) => !f.isContractorShare && f.flatType !== 'shop' && f.flatType !== 'basement_shop'
+    );
+    const avgResGross =
+      baseResFlats.reduce((sum, f) => sum + (f.grossArea || 0), 0) / Math.max(1, baseResFlats.length);
+    const expectedUnitPrice =
+      dual.baseFlatUnitPrice + Math.round(dual.customerFlatDelta / Math.max(1, avgResGross));
+    expect(dual.plusFlatUnitPrice).toBe(expectedUnitPrice);
+  });
+
+  it('sözleşme garanti süreleri, gecikme cezası, dinamik hibe tutarı ve bodrum daire ayrımı teklif çıktısına ve WhatsApp özetine yansır', () => {
+    const customParams: ProjectParams = {
+      ...DEFAULT_PARAMS,
+      projectName: 'Dinamik Taahhüt Test',
+      projectAddress: 'Şişli / İstanbul',
+      transformationStatus: 'currentSupport',
+      grantAmountPerFlat: 950000,
+      creditAmountPerFlat: 1200000,
+      concreteGrade: 'c35_45',
+      hasZoningIncrease: false,
+      basementCount: 1,
+      basementConfig: [{ id: 'b1', type: 'residential', count: 2 }],
+      contractConfig: {
+        warrantyStructureYears: 25,
+        warrantyFinishYears: 7,
+        warrantyMechanicalYears: 3,
+        delayPenaltyMode: 'fixed_monthly',
+        delayPenaltyAmount: 42000,
+      },
+    };
+    const res = calculateProject(customParams);
+    const payload = buildCustomerOfferPayload(customParams, res, MOCK_COMPANY_PROFILE);
+
+    expect(payload.project.supportModelTitle).toContain('950.000');
+    expect(payload.project.supportModelTitle).toContain('1.200.000');
+    expect(payload.project.basementFlatUnitsCount).toBe(2);
+    expect(payload.project.hasZoningOrIncentiveBonus).toBe(false);
+    expect(payload.commitments?.warrantyStructureYears).toBe(25);
+    expect(payload.commitments?.warrantyFinishYears).toBe(7);
+    expect(payload.commitments?.warrantyMechanicalYears).toBe(3);
+
+    const html = generateOfferHtmlFromPayload(payload);
+    expect(html).toContain('25 Yıl');
+    expect(html).toContain('7 Yıl');
+    expect(html).toContain('3 Yıl');
+    expect(html).toContain('42.000 TL');
+    expect(html).not.toContain('İmar Artış / Bonus');
+
+    const wa = generateCustomerWhatsAppSummary(payload);
+    expect(wa).toContain('25 Yıl');
+    expect(wa).toContain('7 Yıl');
+    expect(wa).toContain('(C35/45 Yüksek Dayanımlı)');
   });
 });
 

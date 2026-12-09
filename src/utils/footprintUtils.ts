@@ -1684,3 +1684,82 @@ export function resolveThreeBuildingFootprint(params: {
   };
 }
 
+export interface SvgViewportRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Computes rendered square dimensions and letterbox offsets for an SVG with
+ * a square viewBox (-halfSize..+halfSize) and preserveAspectRatio="xMidYMid meet".
+ */
+export function getSquareSvgViewportMetrics(rect: SvgViewportRect): {
+  renderedSize: number;
+  offsetX: number;
+  offsetY: number;
+} | null {
+  if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+  const renderedSize = Math.min(rect.width, rect.height);
+  if (renderedSize <= 0) return null;
+  return {
+    renderedSize,
+    offsetX: (rect.width - renderedSize) / 2,
+    offsetY: (rect.height - renderedSize) / 2,
+  };
+}
+
+/**
+ * Converts client pixel coordinates to base SVG viewBox coordinates (-viewBoxSize/2..+viewBoxSize/2),
+ * accounting for preserveAspectRatio="xMidYMid meet" letterboxing.
+ */
+export function clientCoordsToBaseSvg(
+  clientX: number,
+  clientY: number,
+  rect: SvgViewportRect,
+  viewBoxSize: number
+): { x: number; y: number } | null {
+  const metrics = getSquareSvgViewportMetrics(rect);
+  if (!metrics) return null;
+  const halfSize = viewBoxSize / 2;
+  const normX = (clientX - rect.left - metrics.offsetX) / metrics.renderedSize;
+  const normY = (clientY - rect.top - metrics.offsetY) / metrics.renderedSize;
+  return {
+    x: normX * viewBoxSize - halfSize,
+    y: normY * viewBoxSize - halfSize,
+  };
+}
+
+/**
+ * Converts client pixel coordinates to polygon world coordinates in meters.
+ */
+export function clientCoordsToWorldMeters(
+  clientX: number,
+  clientY: number,
+  rect: SvgViewportRect,
+  viewBoxSize: number,
+  panX: number,
+  panY: number,
+  zoom: number,
+  snapToGrid = false,
+  gridStep = 0.5
+): { x: number; y: number } | null {
+  const baseSvg = clientCoordsToBaseSvg(clientX, clientY, rect, viewBoxSize);
+  if (!baseSvg || zoom <= 0) return null;
+
+  let meterX = (baseSvg.x - panX) / zoom;
+  let meterY = (baseSvg.y - panY) / zoom;
+
+  if (snapToGrid && gridStep > 0) {
+    meterX = Math.round(meterX / gridStep) * gridStep;
+    meterY = Math.round(meterY / gridStep) * gridStep;
+  }
+
+  return {
+    x: Math.round(meterX * 100) / 100,
+    y: Math.round(meterY * 100) / 100,
+  };
+}
+
+
