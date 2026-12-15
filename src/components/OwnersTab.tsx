@@ -60,7 +60,11 @@ import { renderElementToCanvas } from '../utils/pdfExport';
 import { ProjectParams, CalculationResult, FlatItem, AppTheme, FlatCalcResult, LandownerItem } from '../types';
 import { OfficialOwnerReportModal } from './OfficialOwnerReportModal';
 import { calculateFootprint } from '../utils/footprintUtils';
-import { calculateCantileverDetails, calculateFlatCount } from '../utils/calculatorEngine';
+import {
+  calculateCantileverDetails,
+  calculateFlatCount,
+  resolveCanonicalFlatOwnerIdentity,
+} from '../utils/calculatorEngine';
 import {
   syncLandownersAndDistributeFlats,
   transferOwnerGrantToFlat,
@@ -940,13 +944,25 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     if (params.flats.length === 0) return;
     const targetUsableTotal = results.totalArea > 0 ? results.totalArea * 0.78 : (params.flats.length * 100);
     const avgArea = Math.max(30, Math.round((targetUsableTotal / params.flats.length) * 10) / 10);
+    const hasMissingAreas = params.flats.some((f) => !f.area || Number(f.area) <= 0);
+    const currentTotalArea = params.flats.reduce((s, f) => s + Math.max(0, Number(f.area) || 0), 0);
 
     const updatedFlats = params.flats.map((flat) => {
       const currentArea = Number(flat.area) || 0;
-      return {
-        ...flat,
-        area: currentArea > 0 ? currentArea : ((flat.flatType === 'shop' || flat.flatType === 'basement_shop') ? Math.round(avgArea * 0.8) : avgArea),
-      };
+      if (hasMissingAreas) {
+        return {
+          ...flat,
+          area: currentArea > 0 ? currentArea : ((flat.flatType === 'shop' || flat.flatType === 'basement_shop') ? Math.round(avgArea * 0.8) : avgArea),
+        };
+      }
+      if (areaAudit.isOverTotal && currentTotalArea > 0) {
+        const scaled = Math.max(10, Math.round(((currentArea / currentTotalArea) * targetUsableTotal) * 10) / 10);
+        return {
+          ...flat,
+          area: scaled,
+        };
+      }
+      return flat;
     });
 
     onChangeParams({
@@ -1622,6 +1638,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     const totalDebtFiltered = filteredFlats
       .filter((i) => !i.isContractor)
       .reduce((sum, item) => sum + (item.calc?.netRemainingDebt || 0), 0);
+    const totalLandShareDiffFiltered = Math.round(
+      filteredFlats
+        .filter((i) => !i.isContractor)
+        .reduce((sum, item) => sum + (item.calc?.landShareDifference || 0), 0) * 100
+    ) / 100;
     const totalSupportFiltered = totalGrantFiltered + totalCreditFiltered;
     const totalLandShareFiltered = filteredFlats.reduce(
       (sum, item) => sum + (item.flat.landShareNumerator || 0),
@@ -1634,23 +1655,39 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     const targetDenominator = params.totalLandShareDenominator || 1000;
     const isLandShareBalanced =
       params.flats.length > 0 && Math.abs(allFlatsLandShareSum - targetDenominator) <= 1;
+    const isFiltered = count !== totalFlatsCount;
+    const ownerItems = filteredFlats.filter((f) => !f.isContractor);
+    const contractorUnitsCount = filteredFlats.length - ownerItems.length;
+    const uniqueOwnerKeys = new Set(
+      ownerItems.map(
+        (item) =>
+          item.flat.ownerId ||
+          item.linkedOwner?.id ||
+          resolveCanonicalFlatOwnerIdentity(item.flat, params.landowners).ownerKey
+      )
+    );
 
     return {
       count,
       totalFlatsCount,
+      isFiltered,
+      ownerUnitsCount: ownerItems.length,
+      contractorUnitsCount,
+      uniqueOwnerCount: uniqueOwnerKeys.size,
       totalArea: totalAreaFiltered,
       totalDownPayment: totalDownPaymentFiltered,
       totalGrant: totalGrantFiltered,
       totalCredit: totalCreditFiltered,
       totalGrossPay: totalGrossPayFiltered,
       totalDebt: totalDebtFiltered,
+      totalLandShareDiff: totalLandShareDiffFiltered,
       totalSupport: totalSupportFiltered,
       totalLandShareNumerator: totalLandShareFiltered,
       allFlatsLandShareSum,
       targetDenominator,
       isLandShareBalanced,
     };
-  }, [filteredFlats, params.flats, params.totalLandShareDenominator]);
+  }, [filteredFlats, params.flats, params.totalLandShareDenominator, params.landowners, params.contractorFlatIds]);
 
   // CSV Export Handler (Hem 6306 Hibe hem 6306 Kredi hem de Merkezi Malik Hisse % ayrı sütunlarda dışa aktarılır)
   const handleExportCSV = () => {
@@ -1665,7 +1702,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       'Brüt Alan (m²)',
       'Şerefiye Çarpanı',
       'Tapu Arsa Payı (Pay/Payda)',
-      'Malik Arsa Hisse Oranı (%)',
+      'Bölüm Tapu Pay Oranı (%)',
+      'Malik Toplam Tapu Hissesi (%)',
       'Şerefiyeli İnşaat Katkı Payı (TL)',
       'Arsa Payı Mahsuplaşma Farkı (TL)',
       'Ödenen Peşinat (TL)',
@@ -1717,6 +1755,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         f.area,
         f.serefiyeMultiplier || 1.0,
         `"${f.landShareNumerator || 0}/${f.landShareDenominator || params.totalLandShareDenominator || 1000}"`,
+        f.landShareRatio || 0,
         ownerSharePct,
         f.grossPay,
         f.landShareDifference || 0,
@@ -5264,8 +5303,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                               </td>
                             )}
                             <td className={`p-2.5 font-sans ${mutedText}`}>
-                              {filteredFlats.filter((f) => !f.isContractor).length} Malik ·{' '}
-                              {filteredFlats.filter((f) => f.isContractor).length} Müteahhit
+                              {filteredMetrics.uniqueOwnerCount} Malik ({filteredMetrics.ownerUnitsCount} Bölüm) ·{' '}
+                              {filteredMetrics.contractorUnitsCount} Müteahhit
                             </td>
                             {showTcCol && <td className="p-2.5" />}
                             {showAreaCol && (
@@ -5276,20 +5315,42 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                             {showSerefiyeCol && <td className="p-2.5" />}
                             {showLandShareCol && (
                               <td className="p-2.5 text-center">
-                                <span
-                                  className={
-                                    filteredMetrics.isLandShareBalanced
-                                      ? isDark
-                                        ? 'text-emerald-400'
-                                        : 'text-emerald-700'
-                                      : isDark
-                                      ? 'text-amber-300'
-                                      : 'text-amber-700'
-                                  }
-                                >
-                                  {filteredMetrics.totalLandShareNumerator}/{filteredMetrics.targetDenominator}
-                                  {filteredMetrics.isLandShareBalanced ? ' ✓' : ''}
-                                </span>
+                                {filteredMetrics.isFiltered ? (
+                                  <div className="leading-tight">
+                                    <span className={mutedText}>
+                                      Filtre: {filteredMetrics.totalLandShareNumerator}/{filteredMetrics.targetDenominator}
+                                    </span>
+                                    <span
+                                      className={`block text-[10px] ${
+                                        filteredMetrics.isLandShareBalanced
+                                          ? isDark
+                                            ? 'text-emerald-400'
+                                            : 'text-emerald-700'
+                                          : isDark
+                                          ? 'text-amber-300'
+                                          : 'text-amber-700'
+                                      }`}
+                                    >
+                                      (Tümü: {filteredMetrics.allFlatsLandShareSum}/{filteredMetrics.targetDenominator}
+                                      {filteredMetrics.isLandShareBalanced ? ' ✓' : ''})
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span
+                                    className={
+                                      filteredMetrics.isLandShareBalanced
+                                        ? isDark
+                                          ? 'text-emerald-400'
+                                          : 'text-emerald-700'
+                                        : isDark
+                                        ? 'text-amber-300'
+                                        : 'text-amber-700'
+                                    }
+                                  >
+                                    {filteredMetrics.totalLandShareNumerator}/{filteredMetrics.targetDenominator}
+                                    {filteredMetrics.isLandShareBalanced ? ' ✓' : ''}
+                                  </span>
+                                )}
                               </td>
                             )}
                             {showFinanceCols && (
@@ -5312,7 +5373,27 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                 </td>
                               </>
                             )}
-                            {showLandShareDiffCol && <td className="p-2.5" />}
+                            {showLandShareDiffCol && (
+                              <td
+                                className={`p-2.5 text-right ${
+                                  Math.abs(filteredMetrics.totalLandShareDiff) < 1
+                                    ? isDark
+                                      ? 'text-emerald-400'
+                                      : 'text-emerald-700'
+                                    : filteredMetrics.totalLandShareDiff > 0
+                                    ? isDark
+                                      ? 'text-amber-300'
+                                      : 'text-amber-700'
+                                    : isDark
+                                    ? 'text-sky-400'
+                                    : 'text-sky-700'
+                                }`}
+                              >
+                                {Math.abs(filteredMetrics.totalLandShareDiff) < 1
+                                  ? '0 ₺'
+                                  : `${filteredMetrics.totalLandShareDiff > 0 ? '+' : ''}${filteredMetrics.totalLandShareDiff.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`}
+                              </td>
+                            )}
                             {showFinanceCols && (
                               <td className={`p-2.5 text-right ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
                                 {filteredMetrics.totalDebt.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺
@@ -6055,15 +6136,31 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                 onClick={() => {
                                   const flatsPerFloor = Math.max(1, params.flatsPerFloor || 2);
                                   const footprintCalc = calculateFootprint(params.footprintInputMode, params);
-                                  const baseArea = footprintCalc.area;
+                                  const baseArea = params.baseBuildArea || footprintCalc.area;
                                   const cantileverInfo = calculateCantileverDetails(params, baseArea, footprintCalc);
                                   const upperFloorArea = cantileverInfo.upperFloorArea;
                                   const roofType = params.roofType || 'gable';
-                                  const roofAtticArea = roofType === 'mansard' ? Math.round(upperFloorArea * 0.70 * 100) / 100 : 0;
+                                  const roofAtticArea =
+                                    roofType === 'duplex'
+                                      ? Math.round(upperFloorArea * 0.65 * 100) / 100
+                                      : roofType === 'mansard'
+                                      ? Math.round(upperFloorArea * 0.70 * 100) / 100
+                                      : 0;
                                   let equalVal = parseFloat((upperFloorArea / flatsPerFloor).toFixed(2));
                                   if (currentFlat.flatType === 'shop') {
                                     const shopCount = Math.max(1, params.shopCount || 1);
-                                    equalVal = parseFloat((baseArea / shopCount).toFixed(2));
+                                    const groundShopVal = parseFloat((baseArea / shopCount).toFixed(2));
+                                    if (currentFlat.hasBasementAnnex) {
+                                      const annexVal =
+                                        currentFlat.basementAnnexArea && currentFlat.basementAnnexArea > 0
+                                          ? currentFlat.basementAnnexArea
+                                          : params.shopBasementAnnexArea && params.shopBasementAnnexArea > 0
+                                          ? params.shopBasementAnnexArea
+                                          : Math.round(groundShopVal * 0.5);
+                                      equalVal = parseFloat((groundShopVal + annexVal).toFixed(2));
+                                    } else {
+                                      equalVal = groundShopVal;
+                                    }
                                   } else if (currentFlat.flatType === 'basement_shop') {
                                     const basementShopCount = Math.max(1, params.basementShopCount || 1);
                                     equalVal = parseFloat((baseArea / basementShopCount).toFixed(2));
@@ -6073,6 +6170,13 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                     const mansardFlats = params.flats.filter(f => f.flatType === 'mansard');
                                     const mCount = mansardFlats.length > 0 ? mansardFlats.length : (params.mansardFlatCount || flatsPerFloor);
                                     equalVal = mCount > 0 && roofAtticArea > 0 ? parseFloat((roofAtticArea / mCount).toFixed(2)) : parseFloat(((upperFloorArea * 0.70) / flatsPerFloor).toFixed(2));
+                                  } else if (currentFlat.flatType === 'duplex') {
+                                    const duplexFlats = params.flats.filter(f => f.flatType === 'duplex');
+                                    const dCount = duplexFlats.length > 0 ? duplexFlats.length : 1;
+                                    const duplexAdd = roofType === 'duplex' && roofAtticArea > 0 ? roofAtticArea / dCount : 0;
+                                    equalVal = parseFloat(((upperFloorArea / flatsPerFloor) + duplexAdd).toFixed(2));
+                                  } else if (currentFlat.floorNumber === 1 && !params.hasGroundFloorShop) {
+                                    equalVal = parseFloat((baseArea / flatsPerFloor).toFixed(2));
                                   }
                                   handleFlatChange(flatIndex, 'area', equalVal);
                                 }}

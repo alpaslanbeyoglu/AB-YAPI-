@@ -57,7 +57,13 @@ import {
 } from 'lucide-react';
 import { AC_PRESET_OPTIONS, getAcOptionById } from '../utils/acOptions';
 import { ZoningAuditPanel } from './ZoningAuditPanel';
-import { calculateCantileverDetails, calculateFlatCount, calculateProject, synchronizeFlats } from '../utils/calculatorEngine';
+import {
+  calculateCantileverDetails,
+  calculateFlatCount,
+  calculateProject,
+  calculateUnitAreaBreakdown,
+  synchronizeFlats,
+} from '../utils/calculatorEngine';
 import {
   POLYGON_PRESETS,
   calculatePolygonArea,
@@ -1190,7 +1196,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                                     {hasBasementAnnex ? 'Zemin kat dükkân alanı (brüt m²)' : 'Ortalama dükkân (brüt m²)'}
                                   </label>
                                   <span className={`text-[11px] font-medium font-mono tabular-nums block ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
-                                    Tahmini net: ~{Math.round(totalCombinedShopArea * 0.85)} m²
+                                    Tahmini net: ~{Math.round(calculateUnitAreaBreakdown({ area: totalCombinedShopArea, flatType: 'shop' }).netArea)} m²
                                   </span>
                                 </div>
                                 <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${inputBg}`}>
@@ -2100,8 +2106,8 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   <div className={`text-[11px] p-2.5 rounded-lg border space-y-1 ${isDark ? 'text-slate-300 bg-slate-900 border-slate-800' : 'text-slate-500 bg-slate-100/60 border-slate-100'}`}>
                     <span className={`font-bold block ${textTitle}`}>Mevzuat & Canlı Piyasa Bilgisi:</span>
                     <ul className="list-disc pl-3.5 space-y-0.5">
-                      <li>Metrekare başına malzeme ve işçilik dahil güncel maliyet: <strong>750 TL/m²</strong>.</li>
-                      <li>Hesaplanan konut alanı: <strong>{Math.max(0, results.totalArea - (params.hasGroundFloorShop ? activeBaseArea : 0) - (params.basementPurpose === 'commercial_shop' && (params.basementCount ?? 1) > 0 ? activeBaseArea : 0)).toLocaleString('tr-TR')} m²</strong>.</li>
+                      <li>Metrekare başına malzeme ve işçilik dahil güncel maliyet: <strong>{(params.underfloorHeatingPricePerM2 ?? 750).toLocaleString('tr-TR')} TL/m²</strong>.</li>
+                      <li>Hesaplanan konut alanı: <strong>{Math.max(0, Math.round((results.totalArea - (params.hasGroundFloorShop ? activeBaseArea : 0) - (params.basementPurpose === 'commercial_shop' && (params.basementCount ?? 1) > 0 ? activeBaseArea : 0)) * 100) / 100).toLocaleString('tr-TR')} m²</strong>.</li>
                     </ul>
                   </div>
                 </div>

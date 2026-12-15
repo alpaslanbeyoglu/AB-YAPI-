@@ -1,5 +1,6 @@
 import { BuildingModelParams, ExistingBuilding, ProjectParams } from '../types';
 import { calculateBuildingMetrics, DEFAULT_BUILDING_PARAMS } from './buildingModelUtils';
+import { calculateUnitAreaBreakdown } from './calculatorEngine';
 
 export type AuditSectionStatus = 'PASS' | 'WARN' | 'INFO';
 
@@ -148,12 +149,37 @@ export function evaluateZoningAudit(
   );
 
   const flatsPerFloor = params.flatsPerFloor || 2;
-  const netFlatArea = metrics.flatNetArea;
-  const totalFlats = metrics.totalFlats;
+  const residentialFlats = Array.isArray(projectParams.flats)
+    ? projectParams.flats.filter(
+        (f) => f && f.flatType !== 'shop' && f.flatType !== 'basement_shop' && (f.area || 0) > 0
+      )
+    : [];
+  const netFlatArea =
+    residentialFlats.length > 0
+      ? Math.round(
+          (residentialFlats.reduce(
+            (sum, f) =>
+              sum +
+              calculateUnitAreaBreakdown({
+                area: f.area,
+                flatType: f.flatType,
+                floorNumber: f.floorNumber,
+                balconyDepth: params.balconyDepth,
+              }).netArea,
+            0
+          ) /
+            residentialFlats.length) *
+            100
+        ) / 100
+      : metrics.flatNetArea;
+  const totalFlats =
+    Array.isArray(projectParams.flats) && projectParams.flats.length > 0
+      ? projectParams.flats.length
+      : metrics.totalFlats;
   const totalFloors = params.floorCount || 0;
   const totalGrossArea = metrics.totalGrossArea;
   const landArea = projectParams.landArea || 0;
-  const baseArea = params.baseBuildArea || 0;
+  const baseArea = metrics.footprintArea > 0 ? metrics.footprintArea : params.baseBuildArea || 0;
   const elevatorCount = params.elevatorCount ?? 1;
   const basementCount = params.basementCount ?? 0;
 

@@ -258,9 +258,18 @@ Tarih: ${new Date().toLocaleDateString('tr-TR')}`;
                   <div>
                     <span className="text-slate-500 block text-[10px] uppercase font-bold">Brüt İnşaat Alanı:</span>
                     <strong className="text-slate-900 font-mono font-bold">{selectedFlat?.area} m²</strong>
-                    <span className="text-slate-500 text-[11px] ml-2">
-                      (Toplamın %{(((selectedFlat?.area || 0) / (results.totalArea || 1)) * 100).toFixed(2)}'si)
-                    </span>
+                    {(() => {
+                      const totalFlatsArea =
+                        (results.flatResults || []).reduce((s, f) => s + (f.area || 0), 0) ||
+                        results.totalArea ||
+                        1;
+                      const pct = (((selectedFlat?.area || 0) / totalFlatsArea) * 100).toFixed(2);
+                      return (
+                        <span className="text-slate-500 text-[11px] ml-2">
+                          (Bağımsız Bölümlerin %{pct}&apos;i)
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>

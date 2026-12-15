@@ -224,6 +224,8 @@ describe('buildingGeometryClamp', () => {
       footprintInputMode: 'dimensions',
       facadeWidth: 5,
       facadeDepth: 5,
+      backFacadeLength: 5,
+      leftFacadeLength: 5,
       hasCantilever: false,
     });
     expect(tinyMetrics.coreArea).toBeLessThanOrEqual(25 * 0.35 + 0.05);

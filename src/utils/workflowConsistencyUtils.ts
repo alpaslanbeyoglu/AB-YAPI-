@@ -15,6 +15,8 @@ import {
   calculateFlatCount,
   synchronizeFlats,
   resolveCanonicalFlatOwnerIdentity,
+  resolveLandownerSharePercent,
+  computeBalancedLandownerLandAreas,
 } from './calculatorEngine';
 import {
   calculateFootprint,
@@ -2749,21 +2751,41 @@ export function equalizeFloorAreasPreservingManualValues(
     }
   }
 
-  const groundResFlatAvg = Math.max(10, Math.round(baseArea / flatsPerFloor));
-  const upperFlatAvg = Math.max(10, Math.round(upperFloorArea / flatsPerFloor));
-  const shopAvg = hasShop ? Math.max(10, Math.round(baseArea / Math.max(1, shopCount))) : upperFlatAvg;
+  const groundResFlatAvg = Math.max(10, parseFloat((baseArea / flatsPerFloor).toFixed(2)));
+  const upperFlatAvg = Math.max(10, parseFloat((upperFloorArea / flatsPerFloor).toFixed(2)));
+  const shopAvg = hasShop
+    ? Math.max(10, parseFloat((baseArea / Math.max(1, shopCount)).toFixed(2)))
+    : upperFlatAvg;
   const basementUnitAvg =
     activeBasementUnitCount > 0
-      ? Math.max(10, Math.round(baseArea / Math.max(1, activeBasementUnitCount)))
+      ? Math.max(10, parseFloat((baseArea / Math.max(1, activeBasementUnitCount)).toFixed(2)))
       : shopAvg;
 
-  const mansardUnits = (syncedParams.flats || []).filter((f) => f.flatType === 'mansard');
+  const syncedFlatList = syncedParams.flats || [];
+  const roofType = syncedParams.roofType || 'gable';
+  const roofAtticArea =
+    roofType === 'duplex'
+      ? Math.round(upperFloorArea * 0.65 * 100) / 100
+      : roofType === 'mansard'
+      ? Math.round(upperFloorArea * 0.70 * 100) / 100
+      : 0;
+
+  const mansardUnits = syncedFlatList.filter((f) => f.flatType === 'mansard');
   const mansardCount = Math.max(1, mansardUnits.length || syncedParams.mansardFlatCount || 1);
-  const mansardAreaShare = Math.max(10, Math.round((upperFloorArea * 0.7) / mansardCount));
+  const mansardAreaShare = Math.max(
+    10,
+    parseFloat((((roofAtticArea > 0 ? roofAtticArea : upperFloorArea * 0.7)) / mansardCount).toFixed(2))
+  );
+  const duplexUnits = syncedFlatList.filter((f) => f.flatType === 'duplex');
+  const duplexAddArea =
+    roofType === 'duplex' && duplexUnits.length > 0 && roofAtticArea > 0
+      ? roofAtticArea / duplexUnits.length
+      : 0;
 
   const originalFlats = Array.isArray(params.flats) ? params.flats : [];
+  const denom = Math.max(1, Number(syncedParams.totalLandShareDenominator || params.totalLandShareDenominator) || 1000);
 
-  return (syncedParams.flats || []).map((flat, idx) => {
+  const prelimFlats = syncedFlatList.map((flat, idx) => {
     const rawOriginal = originalFlats.find((f) => f.id === flat.id) || originalFlats[idx];
 
     let targetFloor = flat.floorNumber;
@@ -2782,9 +2804,22 @@ export function equalizeFloorAreasPreservingManualValues(
     if (flat.flatType === 'basement_shop' || flat.flatType === 'basement_flat') {
       equalArea = basementUnitAvg;
     } else if (flat.flatType === 'shop') {
-      equalArea = shopAvg;
+      const hasAnnex = Boolean(flat.hasBasementAnnex);
+      if (hasAnnex) {
+        const annexArea =
+          flat.basementAnnexArea && flat.basementAnnexArea > 0
+            ? flat.basementAnnexArea
+            : syncedParams.shopBasementAnnexArea && syncedParams.shopBasementAnnexArea > 0
+            ? syncedParams.shopBasementAnnexArea
+            : Math.round(shopAvg * 0.5);
+        equalArea = parseFloat((shopAvg + annexArea).toFixed(2));
+      } else {
+        equalArea = shopAvg;
+      }
     } else if (flat.flatType === 'mansard') {
       equalArea = mansardAreaShare;
+    } else if (flat.flatType === 'duplex') {
+      equalArea = parseFloat((upperFlatAvg + duplexAddArea).toFixed(2));
     } else if (targetFloor === 1 && !hasShop) {
       equalArea = groundResFlatAvg;
     } else {
@@ -2804,18 +2839,62 @@ export function equalizeFloorAreasPreservingManualValues(
         ? rawOriginal.area
         : equalArea;
 
-    const nextLandShareNumerator =
+    const keepOldShare =
       preserveManualLandShares &&
       oldShare !== undefined &&
       oldShare > 0 &&
-      (preserveManualAreas || hadCustomManualLandShare)
-        ? oldShare
-        : Math.round(nextArea * 10);
+      (preserveManualAreas || hadCustomManualLandShare);
 
     return {
-      ...flat,
-      floorNumber: targetFloor,
-      area: nextArea,
+      flat,
+      targetFloor,
+      nextArea,
+      keepOldShare,
+      oldShare,
+    };
+  });
+
+  const totalAutoArea = prelimFlats.reduce((s, item) => s + (item.nextArea || 0), 0);
+  const autoShareIndices = prelimFlats
+    .map((item, i) => (!item.keepOldShare ? i : -1))
+    .filter((i) => i >= 0);
+
+  let remainingAutoShare = denom;
+  if (preserveManualLandShares) {
+    const keptSum = prelimFlats.reduce(
+      (s, item) => s + (item.keepOldShare ? (item.oldShare || 0) : 0),
+      0
+    );
+    remainingAutoShare = Math.max(autoShareIndices.length, denom - keptSum);
+  }
+
+  let runningAutoShare = 0;
+  const totalAutoSubsetArea = autoShareIndices.reduce(
+    (s, i) => s + (prelimFlats[i].nextArea || 0),
+    0
+  );
+
+  return prelimFlats.map((item, idx) => {
+    let nextLandShareNumerator: number;
+    if (item.keepOldShare && item.oldShare !== undefined) {
+      nextLandShareNumerator = item.oldShare;
+    } else if (autoShareIndices[autoShareIndices.length - 1] === idx) {
+      nextLandShareNumerator = Math.max(1, remainingAutoShare - runningAutoShare);
+    } else {
+      const share =
+        totalAutoSubsetArea > 0
+          ? Math.max(1, Math.round((item.nextArea / totalAutoSubsetArea) * remainingAutoShare))
+          : totalAutoArea > 0
+          ? Math.max(1, Math.round((item.nextArea / totalAutoArea) * denom))
+          : Math.max(1, Math.round(denom / Math.max(1, prelimFlats.length)));
+      runningAutoShare += share;
+      nextLandShareNumerator = share;
+    }
+
+    return {
+      ...item.flat,
+      floorNumber: item.targetFloor,
+      area: item.nextArea,
       landShareNumerator: nextLandShareNumerator,
     };
   });
@@ -3060,11 +3139,51 @@ export function resolveContractAnnexOwnerInfo(
   const flatHasCustomShare =
     flatShareNum !== undefined && flatShareNum > 0 && flatShareNum !== autoAreaShare;
 
+  // Çoklu bağımsız bölüme sahip maliklerde malik toplam arsa payını (matchedOwner.landShareNumerator)
+  // her satırda tekrarlamak yerine malike bağlı bölümler arasında alana orantılı bölüştür.
+  let ownerFallbackShare = matchedOwner?.landShareNumerator;
+  if (matchedOwner && ownerFallbackShare !== undefined && ownerFallbackShare > 0) {
+    const ownerLinkedFlats = allFlats.filter((f) => {
+      if (f.isContractorShare || contractorIds.includes(f.id)) return false;
+      if (f.ownerId === matchedOwner!.id) return true;
+      if (ownerIdWasMissingOrNotFound) {
+        const fTc = (f.tc || '').trim();
+        const oTc = (matchedOwner!.tcOrTaxNo || '').trim();
+        if (oTc && fTc && !isPlaceholderOwnerTc(fTc) && fTc === oTc) return true;
+        const fName = (f.name || '').trim().toLocaleLowerCase('tr-TR');
+        const oName = (matchedOwner!.name || '').trim().toLocaleLowerCase('tr-TR');
+        if (oName && fName && !isPlaceholderOwnerName(fName) && fName === oName) return true;
+      }
+      return false;
+    });
+
+    if (ownerLinkedFlats.length > 1) {
+      const targetUnitIndex = ownerLinkedFlats.findIndex((f) => f.id === (rawFlat?.id ?? flat.id));
+      if (targetUnitIndex >= 0) {
+        const totalOwnerArea = ownerLinkedFlats.reduce((s, f) => s + Math.max(0, Number(f.area) || 0), 0);
+        let allocated = 0;
+        for (let i = 0; i < ownerLinkedFlats.length; i++) {
+          const isLast = i === ownerLinkedFlats.length - 1;
+          const unitShare = isLast
+            ? Math.max(0, ownerFallbackShare - allocated)
+            : totalOwnerArea > 0
+            ? Math.round((Math.max(0, Number(ownerLinkedFlats[i].area) || 0) / totalOwnerArea) * ownerFallbackShare)
+            : Math.round(ownerFallbackShare / ownerLinkedFlats.length);
+          if (i === targetUnitIndex) {
+            ownerFallbackShare = unitShare;
+            break;
+          }
+          allocated += unitShare;
+        }
+      }
+    }
+  }
+
   const resolvedShareNumerator =
-    !ownerIdWasMissingOrNotFound && flatHasCustomShare
+    !ownerIdWasMissingOrNotFound && flatShareNum !== undefined && flatShareNum > 0 && (flatHasCustomShare || matchedOwner?.landShareNumerator === undefined || matchedOwner.landShareNumerator <= 0)
       ? flatShareNum
-      : matchedOwner?.landShareNumerator !== undefined && matchedOwner.landShareNumerator > 0
-      ? matchedOwner.landShareNumerator
+      : ownerFallbackShare !== undefined && ownerFallbackShare > 0
+      ? ownerFallbackShare
       : flatShareNum;
 
   const resolvedShareDenominator =
@@ -3131,12 +3250,15 @@ export function recalculateCentralLandSharesFromFlats(
 } {
   const denom = Math.max(1, Number(params.totalLandShareDenominator) || 1000);
   const contractorSet = new Set<number>(params.contractorFlatIds || []);
+  const totalFlatsArea = (params.flats || []).reduce((s, f) => s + Math.max(0, f.area || 0), 0);
   const flats = (params.flats || []).map((f) => ({
     ...f,
     landShareNumerator:
       f.landShareNumerator !== undefined && f.landShareNumerator >= 0
         ? Math.round(f.landShareNumerator)
-        : Math.round((f.area || 0) * 10),
+        : totalFlatsArea > 0
+        ? Math.max(1, Math.round(((f.area || 0) / totalFlatsArea) * denom))
+        : Math.max(1, Math.round(denom / Math.max(1, (params.flats || []).length))),
     landShareDenominator: denom,
   }));
 
@@ -3325,12 +3447,17 @@ export function ensureUnifiedOwnersAndFlatsSync(
     const newId = `owner_auto_${nextOwners.length + 1}_${flat.id}`;
     const cleanTc =
       flat.tc && !isPlaceholderOwnerTc(flat.tc) ? flat.tc.trim() : '';
+    const totalSourceArea = sourceFlats.reduce((s, f) => s + Math.max(0, f.area || 0), 0);
+    const fallbackShare =
+      totalSourceArea > 0
+        ? Math.max(1, Math.round(((flat.area || 0) / totalSourceArea) * denom))
+        : Math.max(1, Math.round(denom / Math.max(1, sourceFlats.length)));
     const createdOwner: LandownerItem = {
       id: newId,
       name: normalizedName,
       tcOrTaxNo: cleanTc,
       phone: '',
-      landShareNumerator: flat.landShareNumerator || Math.round((flat.area || 0) * 10),
+      landShareNumerator: flat.landShareNumerator || fallbackShare,
       landShareDenominator: denom,
       sharePercent: 0,
       existingUnitInfo: `${nextOwners.length + 1}. Hak Sahibi`,
@@ -3776,83 +3903,7 @@ export function formatLandownerDisplayName(
   return company ? `${baseName} (${company})` : baseName;
 }
 
-/**
- * Bir arsa maliğinin geçerli tapu hisse yüzdesini (%) tek kuraldan okur.
- * `sharePercent` pozitifse doğrudan onu, yoksa `landShareNumerator / landShareDenominator`
- * oranından türetilmiş yüzdeyi döndürür.
- */
-export function resolveLandownerSharePercent(
-  owner: Pick<LandownerItem, 'sharePercent' | 'landShareNumerator' | 'landShareDenominator'>,
-  fallbackDenominator: number = 1000
-): number {
-  if (owner.sharePercent !== undefined && Number.isFinite(owner.sharePercent) && owner.sharePercent > 0) {
-    return Math.round(owner.sharePercent * 100) / 100;
-  }
-  const den = Math.max(1, Number(owner.landShareDenominator) || fallbackDenominator || 1000);
-  if (
-    owner.sharePercent === undefined &&
-    owner.landShareNumerator !== undefined &&
-    Number.isFinite(owner.landShareNumerator) &&
-    owner.landShareNumerator > 0
-  ) {
-    return Math.round(((owner.landShareNumerator / den) * 100) * 100) / 100;
-  }
-  if (
-    owner.sharePercent === 0 &&
-    owner.landShareNumerator !== undefined &&
-    Number.isFinite(owner.landShareNumerator) &&
-    owner.landShareNumerator > 0
-  ) {
-    return Math.round(((owner.landShareNumerator / den) * 100) * 100) / 100;
-  }
-  return 0;
-}
-
-/**
- * Her kayıtlı malik için tapu arsa payına karşılık gelen parsel alanını (m²) hesaplar.
- * Toplam hisse %100 ise yuvarlama farkını (0,01 m²) son pozitif hisseli malike dengeleyerek
- * satır toplamının parsel alanıyla birebir tutmasını sağlar.
- */
-export function computeBalancedLandownerLandAreas(
-  landowners: readonly LandownerItem[],
-  landArea: number,
-  fallbackDenominator: number = 1000
-): Map<string, number> {
-  const result = new Map<string, number>();
-  const safeLandArea = Number.isFinite(landArea) && landArea > 0 ? landArea : 0;
-  if (landowners.length === 0 || safeLandArea <= 0) {
-    landowners.forEach((o) => result.set(o.id, 0));
-    return result;
-  }
-
-  const pcts = landowners.map((o) => resolveLandownerSharePercent(o, fallbackDenominator));
-  const totalPct = pcts.reduce((sum, p) => sum + p, 0);
-  const isExact100 = Math.abs(totalPct - 100) <= 0.05;
-
-  let lastPositiveIdx = -1;
-  pcts.forEach((p, idx) => {
-    if (p > 0) lastPositiveIdx = idx;
-  });
-
-  let runningSqm = 0;
-  landowners.forEach((owner, idx) => {
-    const pct = pcts[idx];
-    if (pct <= 0) {
-      result.set(owner.id, 0);
-      return;
-    }
-    if (isExact100 && idx === lastPositiveIdx) {
-      const residual = Math.max(0, Math.round((safeLandArea - runningSqm) * 100) / 100);
-      result.set(owner.id, residual);
-    } else {
-      const sqm = Math.round(((safeLandArea * pct) / 100) * 100) / 100;
-      runningSqm = Math.round((runningSqm + sqm) * 100) / 100;
-      result.set(owner.id, sqm);
-    }
-  });
-
-  return result;
-}
+export { resolveLandownerSharePercent, computeBalancedLandownerLandAreas };
 
 /**
  * Kayıtlı maliklerin hisse yüzdelerini (`sharePercent`) 4. aşamadaki bağlı bağımsız bölümlerin

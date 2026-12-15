@@ -1,7 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { DEFAULT_PARAMS, calculateProject } from './calculatorEngine';
-import { DEFAULT_BUILDING_PARAMS } from './buildingModelUtils';
-import { DUAL_OFFER_NAMING_PRESETS } from './dualOfferUtils';
+import {
+  DEFAULT_PARAMS,
+  calculateProject,
+  calculateUnitAreaBreakdown,
+  synchronizeFlats,
+} from './calculatorEngine';
+import { DEFAULT_BUILDING_PARAMS, calculateBuildingMetrics } from './buildingModelUtils';
+import { DUAL_OFFER_NAMING_PRESETS, computeDualOffer } from './dualOfferUtils';
+import { evaluateZoningAudit } from './zoningAudit';
 import {
   resolveProjectProgressKeys,
   getLocalProgressItemByKeys,
@@ -2118,6 +2124,177 @@ describe('1. Aşama Merkezi Malik Kayıt Defteri (Single Source of Truth) Senkro
     expect(contractorSum).toBe(500);
   });
 });
+
+describe('Hesaplama Tutarlılığı & Sınır Koşulu Denetim Testleri', () => {
+  it('DEFAULT_PARAMS ve synchronizeFlats arsa payını 1000 payda ölçeğinde dengeler (area * 10 taşması yapmaz)', () => {
+    const defaultSum = DEFAULT_PARAMS.flats.reduce((s, f) => s + (f.landShareNumerator || 0), 0);
+    expect(defaultSum).toBe(1000);
+
+    const freshFlats = synchronizeFlats(
+      [],
+      8,
+      180,
+      4,
+      'kentsel',
+      'gable',
+      2
+    );
+    const freshSum = freshFlats.reduce((s, f) => s + (f.landShareNumerator || 0), 0);
+    expect(freshSum).toBe(1000);
+  });
+
+  it('calculateProject malik bölümlerinde landShareDifference toplamını sıfırlar ve dükkan+konut şerefiye toplam değerini korur', () => {
+    const project = createSampleProject({
+      floorCount: 3,
+      flatsPerFloor: 2,
+      baseBuildArea: 140,
+      hasGroundFloorShop: true,
+      shopCount: 1,
+      manualFlatUnitPrice: 30000,
+      manualShopUnitPrice: 60000,
+      projectModel: 'contractorShare',
+      contractorFlatIds: [1],
+      landownerCount: 2,
+      landowners: [
+        { id: 'lo_1', name: 'Malik A', sharePercent: 60 },
+        { id: 'lo_2', name: 'Malik B', sharePercent: 40 },
+      ],
+    });
+    const patchedFlats = project.flats.map((f, idx) => ({
+      ...f,
+      isContractorShare: idx === 0,
+      ownerId: idx === 0 ? undefined : idx <= 2 ? 'lo_1' : 'lo_2',
+      serefiyeMultiplier: idx % 2 === 0 ? 1.15 : 0.9,
+      landShareNumerator: idx === 0 ? 200 : idx === 1 ? 300 : idx === 2 ? 150 : idx === 3 ? 200 : 150,
+      landShareDenominator: 1000,
+    }));
+    const res = calculateProject({ ...project, flats: patchedFlats });
+    const ownerDiffSum = res.flatResults
+      .filter((f) => !f.isContractorShare)
+      .reduce((s, f) => s + (f.landShareDifference || 0), 0);
+    const contractorDiffSum = res.flatResults
+      .filter((f) => f.isContractorShare)
+      .reduce((s, f) => s + (f.landShareDifference || 0), 0);
+    expect(Math.abs(ownerDiffSum)).toBeLessThanOrEqual(0.05);
+    expect(contractorDiffSum).toBe(0);
+
+    // Dükkan + konut farklı birim fiyatlarında toplam şerefiye çarpanlı bedel, ham inşaat bedellerinin toplamına eşit kalmalı
+    const rawGrossSum = res.flatResults.reduce(
+      (s, f) => s + (f.area || 0) * (f.effectiveUnitPrice || 0),
+      0
+    );
+    const serefiyeGrossSum = res.flatResults.reduce(
+      (s, f) => s + (f.serefiyeAdjustedCost || 0),
+      0
+    );
+    expect(Math.abs(serefiyeGrossSum - rawGrossSum)).toBeLessThan(100);
+  });
+
+  it('calculateUnitAreaBreakdown balkon derinliği 0 olduğunda balkon payını 0 döner ve 88% dükkan neti üretir', () => {
+    const noBalcony = calculateUnitAreaBreakdown({
+      area: 100,
+      flatType: 'standard',
+      balconyDepth: 0,
+    });
+    expect(noBalcony.balconyAreaShare).toBe(0);
+    expect(noBalcony.netArea).toBe(81);
+
+    const shopUnit = calculateUnitAreaBreakdown({
+      area: 100,
+      flatType: 'shop',
+      balconyDepth: 1.4,
+    });
+    expect(shopUnit.netArea).toBe(88);
+    expect(shopUnit.balconyAreaShare).toBe(0);
+  });
+
+  it('resolveContractAnnexOwnerInfo çoklu bölüme sahip maliklerde tapu arsa payını satır başına çift saymadan böler', () => {
+    const state = createSampleProject({
+      floorCount: 2,
+      flatsPerFloor: 2,
+      contractorFlatIds: [],
+      landowners: [
+        {
+          id: 'owner_multi',
+          name: 'Ayşe Çoklu',
+          tcOrTaxNo: '11122233344',
+          landShareNumerator: 600,
+          landShareDenominator: 1000,
+        },
+        {
+          id: 'owner_single',
+          name: 'Mehmet Tek',
+          tcOrTaxNo: '55566677788',
+          landShareNumerator: 400,
+          landShareDenominator: 1000,
+        },
+      ],
+    });
+    // Fallback test: ownerId silinmiş ancak isim/TC ile 2 daireye eşleşen Ayşe Çoklu
+    state.flats[0] = { ...state.flats[0], area: 100, ownerId: 'owner_multi', landShareNumerator: 1000 };
+    state.flats[1] = { ...state.flats[1], area: 100, ownerId: 'owner_multi', landShareNumerator: 1000 };
+    state.flats[2] = { ...state.flats[2], area: 100, ownerId: 'owner_single', landShareNumerator: 400 };
+    state.flats[3] = { ...state.flats[3], area: 100, ownerId: 'owner_single', landShareNumerator: 400 };
+
+    const info0 = resolveContractAnnexOwnerInfo(state.flats[0], state, 0);
+    const info1 = resolveContractAnnexOwnerInfo(state.flats[1], state, 1);
+    expect((info0.landShareNumerator || 0) + (info1.landShareNumerator || 0)).toBe(600);
+  });
+
+  it('calculateBuildingMetrics & evaluateZoningAudit dükkan/bodrum/imar bonusu ve gerçek kat alanlarıyla senkronize çalışır', () => {
+    const project = createSampleProject({
+      footprintInputMode: 'dimensions',
+      facadeWidth: 10,
+      facadeDepth: 12,
+      backFacadeLength: 14,
+      leftFacadeLength: 12,
+      floorCount: 5,
+      flatsPerFloor: 2,
+      hasGroundFloorShop: true,
+      shopCount: 2,
+      basementCount: 1,
+      basementPurpose: 'commercial_shop',
+      basementShopCount: 1,
+      balconyDepth: 0,
+      municipalIncentives: {
+        enabled: true,
+        district: 'kadikoy',
+        grantedExtraFloors: 0,
+        grantedMansardRoof: false,
+        grantedFloorAreaBonusPercent: 20,
+      },
+    });
+    const calc = calculateProject(project);
+    const metrics = calculateBuildingMetrics(project);
+    expect(metrics.footprintArea).toBeCloseTo(calc.baseArea, 1);
+    expect(metrics.totalBuiltArea).toBeCloseTo(calc.totalArea, 1);
+    expect(metrics.totalFlats).toBe(calc.flatCount);
+
+    const audit = evaluateZoningAudit(project);
+    const planNotes = audit.sections.find((s) => s.id === 'istanbul-plan-notes');
+    const taksField = planNotes?.content.find((c) => c.label === 'Mevcut TAKS / Emsal Durumu');
+    expect(taksField?.val).toContain(`Emsal): ${(calc.totalArea / (project.landArea || 1)).toFixed(2)}`);
+  });
+
+  it('dualOfferUtils contractorShare modunda Plus kârını sadece malikten tahsil edilen net tutardan hesaplar', () => {
+    const state = createSampleProject({
+      floorCount: 3,
+      flatsPerFloor: 2,
+      projectModel: 'contractorShare',
+      contractorFlatIds: [5, 6],
+      plusOfferFeatures: { underfloorHeating: true },
+      plusOfferCustomFlatDelta: 100000,
+    });
+    const dual = computeDualOffer(state);
+    expect(dual.contractorFlatsCount).toBe(2);
+    expect(dual.ownerFlatsCount).toBe(4);
+    expect(dual.plusProfitAmount).toBe(Math.round(dual.baseProfitAmount + dual.netContractorBalance));
+
+    const offerPayload = buildCustomerOfferPayload(state, calculateProject(state));
+    expect(findForbiddenCustomerKeys(offerPayload)).toEqual([]);
+  });
+});
+
 
 
 

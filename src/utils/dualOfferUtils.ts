@@ -361,15 +361,6 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
     ? Math.round((contractorNetExtraMargin / calculatedTotalCostDiff) * 1000) / 10 
     : 0;
 
-  // Müşteriye sunulan teklif tutarları (Teklifte ve resmi belgede görünecek rakamlar)
-  const ownerBaseFlatCount = baseResult.flatResults?.filter(f => !f.isContractorShare).length || baseFlatCount;
-  const customerBaseGrandTotal = baseCost;
-  const customerPlusGrandTotal = baseCost + customerTotalCostDiff;
-  const customerBaseFlatShare = baseAvgCostPerFlat;
-  const customerPlusFlatShare = baseAvgCostPerFlat + customerFlatDelta;
-  const customerBaseNetDebtPerFlat = ownerBaseFlatCount > 0 ? Math.round(baseNetRemainingDebt / ownerBaseFlatCount) : Math.round(baseNetRemainingDebt / baseFlatCount);
-  const customerPlusNetDebtPerFlat = customerBaseNetDebtPerFlat + customerFlatDelta;
-
   // DÜKKAN VE KONUT AYRIMI (Unit Price & Cost Breakdown)
   const baseShops = baseResult.flatResults?.filter(f => f.flatType === 'shop' || f.flatType === 'basement_shop') || [];
   const baseFlats = baseResult.flatResults?.filter(f => f.flatType !== 'shop' && f.flatType !== 'basement_shop') || [];
@@ -405,7 +396,21 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
 
   const baseFlatNetDebt = targetBaseFlats.length > 0
     ? Math.round(targetBaseFlats.reduce((s, f) => s + (f.netRemainingDebt || 0), 0) / targetBaseFlats.length)
-    : customerBaseNetDebtPerFlat;
+    : (baseFlatCount > 0 ? Math.round(baseNetRemainingDebt / baseFlatCount) : 0);
+
+  // Müşteriye sunulan teklif tutarları (Teklifte ve resmi belgede görünecek rakamlar)
+  const ownerBaseFlatCount = baseResult.flatResults?.filter(f => !f.isContractorShare).length || baseFlatCount;
+  const customerBaseGrandTotal = baseCost;
+  const customerPlusGrandTotal = baseCost + customerTotalCostDiff;
+  const customerBaseFlatShare = targetBaseFlats.length > 0 ? baseFlatShare : baseAvgCostPerFlat;
+  const customerPlusFlatShare = customerBaseFlatShare + customerFlatDelta;
+  const customerBaseNetDebtPerFlat =
+    targetBaseFlats.length > 0
+      ? baseFlatNetDebt
+      : ownerBaseFlatCount > 0
+      ? Math.round(baseNetRemainingDebt / ownerBaseFlatCount)
+      : Math.round(baseNetRemainingDebt / baseFlatCount);
+  const customerPlusNetDebtPerFlat = customerBaseNetDebtPerFlat + customerFlatDelta;
   const baseShopNetDebt = targetBaseShops.length > 0
     ? Math.round(targetBaseShops.reduce((s, f) => s + (f.netRemainingDebt || 0), 0) / targetBaseShops.length)
     : 0;
@@ -601,9 +606,10 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
 
   // Müteahhite Yansıyan Finansal Analiz Hesaplamaları
   const contractorFlatsCount = baseResult.flatResults?.filter(f => f.isContractorShare).length || 0;
-  const ownerResidentialCount = ownerBaseFlats.length > 0
-    ? ownerBaseFlats.length
-    : Math.max(0, (baseResult.flatResults?.length || plusFlatCount) - contractorFlatsCount);
+  const ownerResidentialCount =
+    baseFlats.length > 0
+      ? ownerBaseFlats.length
+      : Math.max(0, (baseResult.flatResults?.length || plusFlatCount) - contractorFlatsCount);
   const ownerFlatsCount = Math.max(0, (baseResult.flatResults?.length || plusFlatCount) - contractorFlatsCount);
   const contractorOwnFlatsCost = contractorFlatsCount * calculatedAvgCostPerFlatDiff;
   const collectedFromOwners = ownerResidentialCount * customerFlatDelta;
@@ -615,7 +621,7 @@ export function computeDualOffer(params: ProjectParams): DualOfferComparisonResu
   const baseProfitAmount = Math.round(baseResult.profitAmount || 0);
   const plusProfitAmount = Math.round(
     hasCustomDelta 
-      ? baseProfitAmount + contractorNetExtraMargin 
+      ? baseProfitAmount + netContractorBalance 
       : (plusResult.profitAmount || baseProfitAmount)
   );
   const profitDiffAmount = Math.round(plusProfitAmount - baseProfitAmount);

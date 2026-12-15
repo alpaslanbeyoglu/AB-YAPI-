@@ -429,16 +429,16 @@ export const DEFAULT_PARAMS: ProjectParams = {
     specialAgreement: '',
   })),
   flats: [
-    { id: 1, ownerId: 'owner_auto_1', name: 'Malik 1', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 2, ownerId: 'owner_auto_2', name: 'Malik 2', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 3, ownerId: 'owner_auto_3', name: 'Malik 3', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 4, ownerId: 'owner_auto_4', name: 'Malik 4', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 5, ownerId: 'owner_auto_5', name: 'Malik 5', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 6, ownerId: 'owner_auto_6', name: 'Malik 6', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 7, ownerId: 'owner_auto_7', name: 'Malik 7', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 8, ownerId: 'owner_auto_8', name: 'Malik 8', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 9, ownerId: 'owner_auto_9', name: 'Malik 9', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
-    { id: 10, ownerId: 'owner_auto_10', name: 'Malik 10', tc: '', area: 50, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 1, ownerId: 'owner_auto_1', name: 'Malik 1', tc: '', area: 50, landShareNumerator: 100, landShareDenominator: 1000, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 2, ownerId: 'owner_auto_2', name: 'Malik 2', tc: '', area: 50, landShareNumerator: 100, landShareDenominator: 1000, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 3, ownerId: 'owner_auto_3', name: 'Malik 3', tc: '', area: 50, landShareNumerator: 100, landShareDenominator: 1000, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 4, ownerId: 'owner_auto_4', name: 'Malik 4', tc: '', area: 50, landShareNumerator: 100, landShareDenominator: 1000, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 5, ownerId: 'owner_auto_5', name: 'Malik 5', tc: '', area: 50, landShareNumerator: 100, landShareDenominator: 1000, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 6, ownerId: 'owner_auto_6', name: 'Malik 6', tc: '', area: 50, landShareNumerator: 100, landShareDenominator: 1000, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 7, ownerId: 'owner_auto_7', name: 'Malik 7', tc: '', area: 50, landShareNumerator: 100, landShareDenominator: 1000, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 8, ownerId: 'owner_auto_8', name: 'Malik 8', tc: '', area: 50, landShareNumerator: 100, landShareDenominator: 1000, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 9, ownerId: 'owner_auto_9', name: 'Malik 9', tc: '', area: 50, landShareNumerator: 100, landShareDenominator: 1000, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
+    { id: 10, ownerId: 'owner_auto_10', name: 'Malik 10', tc: '', area: 50, landShareNumerator: 100, landShareDenominator: 1000, downPayment: 0, useTransformationCredit: true, useGrant: true, useCredit: false },
   ],
   companyCompletedProjects: getCompletedProjectsText(),
 };
@@ -490,17 +490,28 @@ export function getInitialProjectParams(customAddress = 'Yeni Kentsel Dönüşü
 export function generateInitialFlats(baseArea: number, floorCount: number, flatCount: number, transStatus: string) {
   const total = baseArea * floorCount;
   const avg = flatCount > 0 ? parseFloat((total / flatCount).toFixed(1)) : 100;
-  return Array.from({ length: flatCount }, (_, i) => ({
-    id: i + 1,
-    ownerId: `owner_auto_${i + 1}`,
-    name: `Malik ${i + 1}`,
-    tc: '',
-    area: avg,
-    downPayment: 0,
-    useTransformationCredit: transStatus !== 'none',
-    useGrant: transStatus !== 'none',
-    useCredit: false,
-  }));
+  const denom = 1000;
+  let shareAcc = 0;
+  return Array.from({ length: flatCount }, (_, i) => {
+    const isLast = i === flatCount - 1;
+    const shareNum = isLast
+      ? Math.max(0, denom - shareAcc)
+      : Math.round(denom / Math.max(1, flatCount));
+    shareAcc += shareNum;
+    return {
+      id: i + 1,
+      ownerId: `owner_auto_${i + 1}`,
+      name: `Malik ${i + 1}`,
+      tc: '',
+      area: avg,
+      landShareNumerator: shareNum,
+      landShareDenominator: denom,
+      downPayment: 0,
+      useTransformationCredit: transStatus !== 'none',
+      useGrant: transStatus !== 'none',
+      useCredit: false,
+    };
+  });
 }
 
 export function synchronizeFlats(
@@ -644,7 +655,7 @@ export function synchronizeFlats(
   const duplexAddArea =
     isDuplex && roofAtticArea > 0 ? parseFloat((roofAtticArea / duplexCount).toFixed(2)) : 0;
 
-  return Array.from({ length: newCount }, (_, i) => {
+  const rawSynchronized: FlatItem[] = Array.from({ length: newCount }, (_, i) => {
     const existing = flats.find((f) => f.id === i + 1) || flats[i];
     const isBasementShopFlat = activeBasementShopCount > 0 && i < activeBasementShopCount;
     const groundShopIndex = i - activeBasementShopCount;
@@ -795,10 +806,7 @@ export function synchronizeFlats(
         facade: existing.facade || (i % 2 === 0 ? 'guney' : 'kuzey'),
         serefiyeMultiplier:
           existing.serefiyeMultiplier !== undefined ? existing.serefiyeMultiplier : defaultSerefiye,
-        landShareNumerator:
-          existing.landShareNumerator !== undefined
-            ? existing.landShareNumerator
-            : Math.round(mergedArea * 10),
+        landShareNumerator: existing.landShareNumerator,
         landShareDenominator:
           existing.landShareDenominator !== undefined ? existing.landShareDenominator : 1000,
         name: mergedName,
@@ -830,10 +838,188 @@ export function synchronizeFlats(
       multiFloorLabel,
       facade: i % 2 === 0 ? 'guney' : 'kuzey',
       serefiyeMultiplier: defaultSerefiye,
-      landShareNumerator: Math.round(defaultArea * 10),
+      landShareNumerator: undefined,
       landShareDenominator: 1000,
     };
   });
+
+  // Varsayılan arsa paylarını (landShareNumerator) payda (1000) üzerine taşmadan alan ağırlıklı ata;
+  // kullanıcının önceden manuel girdiği arsa paylarını asla ezme.
+  const denom = 1000;
+  const totalSyncArea = rawSynchronized.reduce((sum, f) => sum + Math.max(1, f.area || 0), 0) || 1;
+  const hasAnyExplicitShare = rawSynchronized.some(
+    (f) => f.landShareNumerator !== undefined && Number.isFinite(f.landShareNumerator)
+  );
+
+  if (!hasAnyExplicitShare) {
+    let acc = 0;
+    return rawSynchronized.map((f, idx) => {
+      const isLast = idx === rawSynchronized.length - 1;
+      const share = isLast
+        ? Math.max(0, denom - acc)
+        : Math.round((Math.max(1, f.area || 0) / totalSyncArea) * denom);
+      acc += share;
+      return {
+        ...f,
+        landShareNumerator: share,
+        landShareDenominator: f.landShareDenominator || denom,
+      };
+    });
+  }
+
+  return rawSynchronized.map((f) => {
+    if (f.landShareNumerator !== undefined && Number.isFinite(f.landShareNumerator)) {
+      return f;
+    }
+    return {
+      ...f,
+      landShareNumerator: Math.max(1, Math.round((Math.max(1, f.area || 0) / totalSyncArea) * denom)),
+      landShareDenominator: f.landShareDenominator || denom,
+    };
+  });
+}
+
+export interface UnitAreaBreakdown {
+  grossArea: number;
+  totalGrossArea: number;
+  netArea: number;
+  balconyAreaShare: number;
+  commonAreaShare: number;
+}
+
+/**
+ * Tüm sayfa, teklif, şartname ve imar denetiminde Bağımsız Bölüm Brüt -> Net / Balkon / Ortak Alan
+ * ayrımını tek kaynaktan hesaplar.
+ */
+export function calculateUnitAreaBreakdown(options: {
+  area: number;
+  flatType?: FlatItem['flatType'];
+  floorNumber?: number;
+  balconyDepth?: number;
+  duplexAddArea?: number;
+}): UnitAreaBreakdown {
+  const flatType = options.flatType || 'standard';
+  const floorNumber = options.floorNumber;
+  const grossArea = Math.round(Math.max(0, options.area || 0) * 100) / 100;
+  const totalGrossArea = grossArea;
+  const hasBalcony = options.balconyDepth === undefined || options.balconyDepth > 0;
+
+  const isCommercial = flatType === 'shop' || flatType === 'basement_shop';
+  const isCommonArea = flatType === 'shelter' || flatType === 'parking' || flatType === 'storage';
+  const isBasement =
+    (floorNumber !== undefined && floorNumber < 0) ||
+    flatType === 'basement_flat' ||
+    flatType === 'basement_shop';
+
+  const duplexAddArea = options.duplexAddArea ?? 0;
+  const effectiveDuplexAddArea =
+    flatType === 'duplex'
+      ? duplexAddArea > 0
+        ? Math.min(duplexAddArea, Math.round(totalGrossArea * 0.65 * 100) / 100)
+        : Math.round(totalGrossArea * 0.35 * 100) / 100
+      : 0;
+
+  let balconyAreaShare = 0;
+  if (!hasBalcony || isCommercial || isCommonArea || isBasement) {
+    balconyAreaShare = 0;
+  } else if (flatType === 'mansard') {
+    balconyAreaShare = Math.round(totalGrossArea * 0.12 * 100) / 100;
+  } else if (flatType === 'duplex') {
+    const lowerBase = Math.max(0, totalGrossArea - effectiveDuplexAddArea);
+    const lowerBalcony = Math.round(lowerBase * 0.08 * 100) / 100;
+    const roofTerrace = Math.round(effectiveDuplexAddArea * 0.15 * 100) / 100;
+    balconyAreaShare = Math.round((lowerBalcony + roofTerrace) * 100) / 100;
+  } else if (floorNumber === 0) {
+    balconyAreaShare = Math.round(totalGrossArea * 0.04 * 100) / 100;
+  } else {
+    balconyAreaShare = Math.round(totalGrossArea * 0.08 * 100) / 100;
+  }
+
+  let netArea = 0;
+  if (isCommercial) {
+    netArea = Math.round(totalGrossArea * 0.88 * 100) / 100;
+  } else if (flatType === 'mansard') {
+    netArea = Math.round(totalGrossArea * 0.72 * 100) / 100;
+  } else if (flatType === 'duplex') {
+    const lowerBase = Math.max(0, totalGrossArea - effectiveDuplexAddArea);
+    const lowerNet = lowerBase * 0.80;
+    const upperNet = effectiveDuplexAddArea * 0.70;
+    netArea = Math.round((lowerNet + upperNet) * 100) / 100;
+  } else {
+    netArea = Math.round(totalGrossArea * 0.81 * 100) / 100;
+  }
+
+  const commonAreaShare = Math.max(
+    0,
+    Math.round((totalGrossArea - netArea - balconyAreaShare) * 100) / 100
+  );
+
+  return {
+    grossArea,
+    totalGrossArea,
+    netArea,
+    balconyAreaShare,
+    commonAreaShare,
+  };
+}
+
+export function resolveLandownerSharePercent(
+  owner: Pick<LandownerItem, 'sharePercent' | 'landShareNumerator' | 'landShareDenominator'>,
+  fallbackDenominator: number = 1000
+): number {
+  if (owner.sharePercent !== undefined && Number.isFinite(owner.sharePercent) && owner.sharePercent > 0) {
+    return Math.round(owner.sharePercent * 100) / 100;
+  }
+  const den = Math.max(1, Number(owner.landShareDenominator) || fallbackDenominator || 1000);
+  if (
+    owner.landShareNumerator !== undefined &&
+    Number.isFinite(owner.landShareNumerator) &&
+    owner.landShareNumerator > 0
+  ) {
+    return Math.round(((owner.landShareNumerator / den) * 100) * 100) / 100;
+  }
+  return 0;
+}
+
+export function computeBalancedLandownerLandAreas(
+  landowners: readonly LandownerItem[],
+  landArea: number,
+  fallbackDenominator: number = 1000
+): Map<string, number> {
+  const result = new Map<string, number>();
+  const safeLandArea = Number.isFinite(landArea) && landArea > 0 ? landArea : 0;
+  if (landowners.length === 0 || safeLandArea <= 0) {
+    landowners.forEach((o) => result.set(o.id, 0));
+    return result;
+  }
+
+  const pcts = landowners.map((o) => resolveLandownerSharePercent(o, fallbackDenominator));
+  const totalPct = pcts.reduce((sum, p) => sum + p, 0);
+  const isExact100 = Math.abs(totalPct - 100) <= 0.05;
+
+  let lastPositiveIdx = -1;
+  pcts.forEach((p, idx) => {
+    if (p > 0) lastPositiveIdx = idx;
+  });
+
+  let runningSqm = 0;
+  landowners.forEach((owner, idx) => {
+    const pct = pcts[idx];
+    if (pct <= 0) {
+      result.set(owner.id, 0);
+      return;
+    }
+    if (isExact100 && idx === lastPositiveIdx) {
+      const residual = Math.max(0, Math.round((safeLandArea - runningSqm) * 100) / 100);
+      result.set(owner.id, residual);
+    } else {
+      const sqm = Math.round(((safeLandArea * pct) / 100) * 100) / 100;
+      runningSqm = Math.round((runningSqm + sqm) * 100) / 100;
+      result.set(owner.id, sqm);
+    }
+  });
+
+  return result;
 }
 
 export function calculateFlatCount(params: ProjectParams): number {
@@ -1524,15 +1710,26 @@ export function calculateProject(params: ProjectParams): CalculationResult {
 
   const safeManualExtraCost = Math.max(0, params.manualEqualExtraCost || 0);
 
-  const grandTotal = hasManualPrice
-    ? Math.round((finalFlatPrice * flatArea + finalShopPrice * shopArea + safeManualExtraCost) * 100) / 100
-    : Math.round((calculatedGrandTotal + safeManualExtraCost) * 100) / 100;
+  const perFlatManualPriceDelta = synchronizedFlats.reduce((sum, f) => {
+    if (f.manualUnitPrice === undefined || f.manualUnitPrice <= 0) return sum;
+    const isCommercial = f.flatType === 'shop' || f.flatType === 'basement_shop';
+    const defaultUnitPrice = hasManualPrice
+      ? (isCommercial ? finalShopPrice : finalFlatPrice)
+      : (includeProfitOwner === 'yes' ? calculatedGrossCostPerSqM : netCostPerSqM);
+    return sum + (f.manualUnitPrice - defaultUnitPrice) * (f.area || 0);
+  }, 0);
+
+  const rawGrandTotal = hasManualPrice
+    ? (finalFlatPrice * flatArea + finalShopPrice * shopArea + safeManualExtraCost + perFlatManualPriceDelta)
+    : (calculatedGrandTotal + safeManualExtraCost + perFlatManualPriceDelta);
+
+  const grandTotal = Math.round(Math.max(0, rawGrandTotal) * 100) / 100;
 
   const grossCostPerSqM = totalArea > 0 ? Math.round((grandTotal / totalArea) * 100) / 100 : calculatedGrossCostPerSqM;
 
   const profitAmount = hasManualPrice
     ? Math.max(0, Math.round((grandTotal - subTotalCost - safeManualExtraCost) * 100) / 100)
-    : calculatedProfitAmount;
+    : Math.max(0, Math.round((calculatedProfitAmount + perFlatManualPriceDelta) * 100) / 100);
 
   const baseCostPerSqM = hasManualPrice
     ? grossCostPerSqM
@@ -1551,19 +1748,39 @@ export function calculateProject(params: ProjectParams): CalculationResult {
     projectModel === 'contractorShare' ? effectiveFlatCount * (contractorShareRate / 100) : 0;
   const ownerFlatsCount = effectiveFlatCount - contractorFlatsCount;
 
-  // Şerefiye (Kat/Konum/Yön Çarpanı) Normalizasyon Hesabı:
+  // Şerefiye (Kat/Konum/Yön Çarpanı) Değer Ağırlıklı Normalizasyon Hesabı:
+  // Farklı birim fiyatlı dükkan/daireler bir aradayken de toplam değerin korunmasını sağlar.
   const enableSerefiye = params.enableSerefiye || false;
   const enableLandShare = params.enableLandShareBalancing || false;
 
-  const totalFlatsArea = synchronizedFlats.reduce((acc, f) => acc + (f.area || 0), 0) || 1;
-  const totalWeightedFlatsArea = synchronizedFlats.reduce(
-    (acc, f) => acc + (f.area || 0) * (f.serefiyeMultiplier !== undefined ? f.serefiyeMultiplier : 1.0),
-    0
-  ) || 1;
-  const serefiyeNormFactor = enableSerefiye ? totalFlatsArea / totalWeightedFlatsArea : 1.0;
+  const resolveUnitBaseCostForFlat = (flat: FlatItem): number => {
+    if (flat.manualUnitPrice !== undefined && flat.manualUnitPrice > 0) {
+      return flat.manualUnitPrice;
+    }
+    const isCommercial = flat.flatType === 'shop' || flat.flatType === 'basement_shop';
+    if (hasManualPrice) {
+      return isCommercial ? finalShopPrice : finalFlatPrice;
+    }
+    if (params.manualFlatUnitPrice && params.manualFlatUnitPrice > 0 && !isCommercial) {
+      return params.manualFlatUnitPrice;
+    }
+    if (params.manualShopUnitPrice && params.manualShopUnitPrice > 0 && isCommercial) {
+      return params.manualShopUnitPrice;
+    }
+    return baseCostPerSqM;
+  };
 
-  // Arsa Payı Toplam Havuzu:
-  const totalProjectValue = totalFlatsArea * baseCostPerSqM;
+  const totalFlatsArea = synchronizedFlats.reduce((acc, f) => acc + (f.area || 0), 0) || 1;
+  const totalUnweightedValue = synchronizedFlats.reduce(
+    (acc, f) => acc + (f.area || 0) * resolveUnitBaseCostForFlat(f),
+    0
+  );
+  const totalWeightedValue = synchronizedFlats.reduce((acc, f) => {
+    const mult = f.serefiyeMultiplier !== undefined ? f.serefiyeMultiplier : 1.0;
+    return acc + (f.area || 0) * resolveUnitBaseCostForFlat(f) * mult;
+  }, 0);
+  const serefiyeNormFactor =
+    enableSerefiye && totalWeightedValue > 0 ? totalUnweightedValue / totalWeightedValue : 1.0;
 
   // Pre-calculate owner flats count to distribute equal share of manual equal extra cost
   let ownerFlatsCountActual = 0;
@@ -1678,28 +1895,55 @@ export function calculateProject(params: ProjectParams): CalculationResult {
     ownerWinningGrantFlatIdMap.set(ownerKey, sorted[0].flatId);
   });
 
+  // Kat haritası ve Arsa Payı Mahsuplaşması için malik havuzu ön hesabı (Sıfır Toplamlı)
+  const resolvedUnitFloorNumbers = synchronizedFlats.map((flat, idx) => {
+    const fType = flat.flatType || 'standard';
+    if (fType === 'mansard') return floorCount;
+    if (flat.floorNumber !== undefined) return flat.floorNumber;
+    if (fType === 'shop') return 0;
+    if (fType === 'basement_shop' || fType === 'basement_flat' || fType === 'shelter' || fType === 'parking' || fType === 'storage') {
+      return -1;
+    }
+    const resIdx = Math.max(0, idx - activeBasementShopCount - shopCount);
+    const resFloorOffset = Math.floor(resIdx / Math.max(1, flatsPerFloor));
+    return (hasShop ? 1 : 0) + resFloorOffset;
+  });
+
+  const floorUnitCountsMap = new Map<number, number>();
+  resolvedUnitFloorNumbers.forEach((flNum) => {
+    floorUnitCountsMap.set(flNum, (floorUnitCountsMap.get(flNum) || 0) + 1);
+  });
+
+  const defaultDenom = params.totalLandShareDenominator || 1000;
+  let ownerPoolTotalConstructionValue = 0;
+  let ownerPoolTotalLandShareNumerators = 0;
+  let lastOwnerFlatIdx = -1;
+
+  const flatEffectiveBasePrices = synchronizedFlats.map((flat, idx) => {
+    const unitBaseCost = resolveUnitBaseCostForFlat(flat);
+    const mult = flat.serefiyeMultiplier !== undefined ? flat.serefiyeMultiplier : 1.0;
+    const effectiveUnitPrice = enableSerefiye
+      ? Math.round(unitBaseCost * mult * serefiyeNormFactor * 100) / 100
+      : unitBaseCost;
+    const fallbackNum = Math.round(((flat.area || 0) / totalFlatsArea) * defaultDenom);
+    const num = flat.landShareNumerator !== undefined ? flat.landShareNumerator : fallbackNum;
+    const isContractor = flatOwnerMetaList[idx].isContractor;
+    if (!isContractor) {
+      ownerPoolTotalConstructionValue += Math.round((flat.area || 0) * effectiveUnitPrice);
+      ownerPoolTotalLandShareNumerators += Math.max(0, num);
+      lastOwnerFlatIdx = idx;
+    }
+    return { unitBaseCost, effectiveUnitPrice, num };
+  });
+
+  let landShareDiffRunningSum = 0;
+
   synchronizedFlats.forEach((flat, idx) => {
     const ownerMeta = flatOwnerMetaList[idx];
     const isContractor = ownerMeta.isContractor;
     const isOwner = !isContractor;
 
-    // Bağımsız bölüm tipine göre m² birim maliyet seçimi
-    let unitBaseCost = baseCostPerSqM;
-    if (flat.manualUnitPrice !== undefined && flat.manualUnitPrice > 0) {
-      unitBaseCost = flat.manualUnitPrice;
-    } else if (hasManualPrice) {
-      unitBaseCost = (flat.flatType === 'shop' || flat.flatType === 'basement_shop') ? finalShopPrice : finalFlatPrice;
-    } else if (params.manualFlatUnitPrice && params.manualFlatUnitPrice > 0 && flat.flatType !== 'shop' && flat.flatType !== 'basement_shop') {
-      unitBaseCost = params.manualFlatUnitPrice;
-    } else if (params.manualShopUnitPrice && params.manualShopUnitPrice > 0 && (flat.flatType === 'shop' || flat.flatType === 'basement_shop')) {
-      unitBaseCost = params.manualShopUnitPrice;
-    }
-
-    // Şerefiye ile düzeltilmiş birim maliyet & brüt maliyet
-    const mult = flat.serefiyeMultiplier !== undefined ? flat.serefiyeMultiplier : 1.0;
-    const effectiveUnitPrice = enableSerefiye
-      ? Math.round(unitBaseCost * mult * serefiyeNormFactor * 100) / 100
-      : unitBaseCost;
+    const { unitBaseCost, effectiveUnitPrice, num } = flatEffectiveBasePrices[idx];
 
     // Merkezi Borç Hesaplama Fonksiyonu Kullanımı
     const isShop = ownerMeta.isShop;
@@ -1736,15 +1980,21 @@ export function calculateProject(params: ProjectParams): CalculationResult {
     const contractorShareDeduction = isContractor ? grossPay : 0;
     const serefiyeAdjustedCost = grossPay;
 
-    // Arsa Payı Oranı ve Mahsuplaşma Farkı Hesabı
-    const num = flat.landShareNumerator !== undefined ? flat.landShareNumerator : Math.round(flat.area * 10);
-    const den = flat.landShareDenominator !== undefined ? flat.landShareDenominator : (params.totalLandShareDenominator || 1000);
+    // Arsa Payı Oranı ve Sıfır-Toplamlı Malik Mahsuplaşma Farkı Hesabı
+    const den = flat.landShareDenominator !== undefined ? flat.landShareDenominator : defaultDenom;
     const landShareRatio = den > 0 ? (num / den) * 100 : 0;
     const baseGrossPay = Math.round(flat.area * effectiveUnitPrice);
-    const totalLandShareNumerators = synchronizedFlats.reduce((sum, f) => sum + (f.landShareNumerator !== undefined ? f.landShareNumerator : Math.round(f.area * 10)), 0) || (den || 1);
-    const ownerNormalizedRatio = totalLandShareNumerators > 0 ? (num / totalLandShareNumerators) : 0;
-    const ownerLandValueEntitlement = ownerNormalizedRatio * totalProjectValue;
-    const landShareDifference = enableLandShare ? Math.round(baseGrossPay - ownerLandValueEntitlement) : 0;
+    let landShareDifference = 0;
+    if (enableLandShare && !isContractor && ownerPoolTotalLandShareNumerators > 0) {
+      if (idx === lastOwnerFlatIdx) {
+        landShareDifference = -landShareDiffRunningSum;
+      } else {
+        const ownerNormalizedRatio = Math.max(0, num) / ownerPoolTotalLandShareNumerators;
+        const ownerLandValueEntitlement = ownerNormalizedRatio * ownerPoolTotalConstructionValue;
+        landShareDifference = Math.round(baseGrossPay - ownerLandValueEntitlement);
+        landShareDiffRunningSum += landShareDifference;
+      }
+    }
 
     const totalSupport = usedGrant + usedCredit;
 
@@ -1785,89 +2035,29 @@ export function calculateProject(params: ProjectParams): CalculationResult {
     }
 
     const flatType = flat.flatType || 'standard';
-    let floorNumber = flat.floorNumber;
-    
-    if (floorNumber === undefined) {
-      if (flatType === 'shop') {
-        floorNumber = 0;
-      } else if (flatType === 'basement_shop' || flatType === 'basement_flat' || flatType === 'shelter' || flatType === 'parking' || flatType === 'storage') {
-        floorNumber = -1; // Default to first basement if not specified
-      } else if (flatType === 'mansard') {
-        floorNumber = floorCount;
-      } else {
-        // Standard residential fallback
-        // Adjust index by skipping basement units and ground floor shops
-        const resIdx = Math.max(0, idx - activeBasementShopCount - shopCount);
-        const resFloorOffset = Math.floor(resIdx / Math.max(1, flatsPerFloor));
-        floorNumber = (hasShop ? 1 : 0) + resFloorOffset;
-      }
-    } else if (flatType === 'mansard') {
-      floorNumber = floorCount; // Kural: Mansart sadece en üst katta olur
-    }
+    const floorNumber = resolvedUnitFloorNumbers[idx];
 
-    // Çıkma Payı Alanı: Üst katlarda konsol/tabla çıkması varsa bağımsız bölüm brüt alanının içindeki çıkma m²'si
+    // Çıkma Payı Alanı: Üst katlarda konsol/tabla çıkması varsa o kattaki gerçek bağımsız bölüm sayısına bölünür
     const floorCantileverTotal = upperFloorArea - activeBaseArea;
+    const unitsOnThisFloor = floorUnitCountsMap.get(floorNumber) || Math.max(1, params.flatsPerFloor || 2);
     const cantileverAreaShare = (floorNumber > 0 && floorCantileverTotal > 0)
-      ? Math.round((floorCantileverTotal / (params.flatsPerFloor || 2)) * 100) / 100
+      ? Math.round((floorCantileverTotal / unitsOnThisFloor) * 100) / 100
       : 0;
 
-    // Girilen bağımsız bölüm alanı (örn. 58 m²) doğrudan Toplam Brüt Alanı ifade eder
-    const grossArea = Math.round(flat.area * 100) / 100;
-    const totalGrossArea = grossArea;
-
-    // Balkon Alanı Hesaplama (Toplam Brüt Alan içindeki balkon payı)
-    let balconyAreaShare = 0;
-    const isCommercial = flatType === 'shop' || flatType === 'basement_shop';
-    const isCommonArea = flatType === 'shelter' || flatType === 'parking' || flatType === 'storage';
-    // Bodrum katlar ve bodrum tipi bağımsız bölümler (konut dahil) genelde çıkma balkon almaz
-    const isBasement = (floorNumber !== undefined && floorNumber < 0) || flatType === 'basement_flat' || flatType === 'basement_shop';
-
-    const effectiveDuplexAddArea =
-      flatType === 'duplex'
-        ? duplexAddArea > 0
-          ? Math.min(duplexAddArea, Math.round(totalGrossArea * 0.65 * 100) / 100)
-          : Math.round(totalGrossArea * 0.35 * 100) / 100
-        : 0;
-
-    if (isCommercial || isCommonArea || isBasement) {
-      balconyAreaShare = 0;
-    } else if (flatType === 'mansard') {
-      // Mansart katlarda (çatı katı) balkon payı
-      balconyAreaShare = Math.round(totalGrossArea * 0.12 * 100) / 100;
-    } else if (flatType === 'duplex') {
-      const lowerBase = Math.max(0, totalGrossArea - effectiveDuplexAddArea);
-      const lowerBalcony = Math.round(lowerBase * 0.08 * 100) / 100;
-      const roofTerrace = Math.round(effectiveDuplexAddArea * 0.15 * 100) / 100;
-      balconyAreaShare = Math.round((lowerBalcony + roofTerrace) * 100) / 100;
-    } else {
-      // Standart Konut / Daire (Zemin veya Üst Katlar)
-      if (floorNumber === 0) {
-        balconyAreaShare = Math.round(totalGrossArea * 0.04 * 100) / 100;
-      } else {
-        balconyAreaShare = Math.round(totalGrossArea * 0.08 * 100) / 100;
-      }
-    }
-
-    // Bağımsız Bölüm Net Alanı (Toplam Brüt Alan içindeki net süpürülebilir alan)
-    let netArea = 0;
-    if (flatType === 'shop' || flatType === 'basement_shop') {
-      netArea = Math.round(totalGrossArea * 0.88 * 100) / 100;
-    } else if (flatType === 'mansard') {
-      netArea = Math.round(totalGrossArea * 0.72 * 100) / 100;
-    } else if (flatType === 'duplex') {
-      const lowerBase = Math.max(0, totalGrossArea - effectiveDuplexAddArea);
-      const lowerNet = lowerBase * 0.80;
-      const upperNet = effectiveDuplexAddArea * 0.70;
-      netArea = Math.round((lowerNet + upperNet) * 100) / 100;
-    } else {
-      netArea = Math.round(totalGrossArea * 0.81 * 100) / 100;
-    }
-
-    // Ortak Alan & Duvar Payı: Toplam Brüt Alan = Net Alan + Ortak Alan Payı + Balkon Alanı
-    const commonAreaShare = Math.max(
-      0,
-      Math.round((totalGrossArea - netArea - balconyAreaShare) * 100) / 100
-    );
+    const unitBreakdown = calculateUnitAreaBreakdown({
+      area: flat.area,
+      flatType,
+      floorNumber,
+      balconyDepth: params.balconyDepth,
+      duplexAddArea,
+    });
+    const {
+      grossArea,
+      totalGrossArea,
+      netArea,
+      balconyAreaShare,
+      commonAreaShare,
+    } = unitBreakdown;
 
     flatResults.push({
       id: flat.id,

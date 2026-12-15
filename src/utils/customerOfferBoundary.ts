@@ -17,7 +17,13 @@ import { computeDualOffer } from './dualOfferUtils';
 import { getCompletedProjectsText } from './completedProjectsData';
 import { sanitizeCustomerMessageText } from './textSanitizer';
 import { OFFER_SCOPE_COST_ITEMS } from './offerScope';
-import { getConcreteGradeName, getSteelTypeName } from './calculatorEngine';
+import {
+  getConcreteGradeName,
+  getSteelTypeName,
+  calculateUnitAreaBreakdown,
+  resolveLandownerSharePercent,
+  computeBalancedLandownerLandAreas,
+} from './calculatorEngine';
 
 export const DEFAULT_OFFER_VALIDITY_DAYS = 30;
 
@@ -598,20 +604,20 @@ export function buildCustomerOfferPayload(
       ? Math.round((results.grandTotal || 0) / results.totalArea)
       : 0;
   const displayFlatUnitPrice = Math.round(params.manualFlatUnitPrice || offerAvgPerSqM);
-  const displayShopUnitPrice = Math.round(params.manualShopUnitPrice || offerAvgPerSqM);
+  const displayShopUnitPrice = Math.round(
+    params.manualShopUnitPrice || params.manualFlatUnitPrice || offerAvgPerSqM
+  );
+
+  const balancedLandAreas = computeBalancedLandownerLandAreas(
+    params.landowners || [],
+    params.landArea || 0,
+    params.totalLandShareDenominator || 1000
+  );
 
   const landowners: CustomerOfferLandownerRow[] = (params.landowners || []).map((owner) => {
     const den = owner.landShareDenominator || params.totalLandShareDenominator || 1000;
-    const sharePercent =
-      owner.sharePercent && owner.sharePercent > 0
-        ? owner.sharePercent
-        : owner.landShareNumerator && den > 0
-        ? Math.round((owner.landShareNumerator / den) * 1000) / 10
-        : 0;
-    const landShareArea =
-      params.landArea && params.landArea > 0
-        ? Math.round(((params.landArea * sharePercent) / 100) * 10) / 10
-        : 0;
+    const sharePercent = resolveLandownerSharePercent(owner, den);
+    const landShareArea = balancedLandAreas.get(owner.id) ?? 0;
     const assignedUnits = (params.flats || []).filter(
       (fl) =>
         fl.ownerId === owner.id &&
@@ -709,7 +715,15 @@ export function buildCustomerOfferPayload(
       unitTypeLabel: formatUnitTypeLabel(flat.flatType, hasBasementAnnex),
       multiFloorLabel,
       grossArea: Math.round(flat.area || 0),
-      netArea: Math.round(flat.netArea || (flat.area || 0) * 0.8),
+      netArea: Math.round(
+        flat.netArea ??
+          calculateUnitAreaBreakdown({
+            area: flat.area || 0,
+            flatType: flat.flatType,
+            floorNumber: origFlat?.floorNumber,
+            balconyDepth: params.balconyDepth,
+          }).netArea
+      ),
       allocationType,
       allocationBadge,
       grantStatusLabel,

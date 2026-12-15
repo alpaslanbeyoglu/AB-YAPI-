@@ -117,7 +117,9 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
   const flatResults = results.flatResults || [];
   const contractorUnits = flatResults.filter((f) => f.isContractorShare).length;
   const ownerUnits = Math.max(0, flatResults.length - contractorUnits);
-  const totalNetRemaining = flatResults.reduce((acc, f) => acc + (f.netRemainingDebt || 0), 0);
+  const totalNetRemaining = flatResults
+    .filter((f) => !f.isContractorShare)
+    .reduce((acc, f) => acc + (f.netRemainingDebt || 0), 0);
   const paymentPlanType = params.paymentPlanType || 'stages';
   const isDualMode = params.offerPresentationMode === 'dual';
 

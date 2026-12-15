@@ -174,14 +174,30 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
 
   const shareTotalMismatch = landowners.length > 0 && Math.abs(totalLandownerSharePct - 100) > 0.5;
 
-  const ownerUnitCountMap = useMemo(() => {
+  const { ownerUnitCountMap, ownerUnitAreaMap, ownerUnitBreakdownMap, totalAssignedOwnerArea } = useMemo(() => {
     const counts = new Map<string, number>();
+    const areas = new Map<string, number>();
+    const breakdowns = new Map<string, string[]>();
+    let totalArea = 0;
+
     (params.flats || []).forEach((f) => {
       if (f.isContractorShare || contractorSet.has(f.id)) return;
       if (!f.ownerId) return;
+      const areaVal = Math.max(0, Number(f.area) || 0);
       counts.set(f.ownerId, (counts.get(f.ownerId) || 0) + 1);
+      areas.set(f.ownerId, Math.round(((areas.get(f.ownerId) || 0) + areaVal) * 100) / 100);
+      const list = breakdowns.get(f.ownerId) || [];
+      list.push(`No ${f.id} (${areaVal.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²)`);
+      breakdowns.set(f.ownerId, list);
+      totalArea += areaVal;
     });
-    return counts;
+
+    return {
+      ownerUnitCountMap: counts,
+      ownerUnitAreaMap: areas,
+      ownerUnitBreakdownMap: breakdowns,
+      totalAssignedOwnerArea: Math.round(totalArea * 100) / 100,
+    };
   }, [params.flats, contractorSet]);
 
   const totalAssignedOwnerUnits = useMemo(() => {
@@ -1145,7 +1161,7 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
                 isDark ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-white'
               }`}
             >
-              <table className="w-full text-left border-collapse min-w-[780px]">
+              <table className="w-full text-left border-collapse min-w-[860px]">
                 <thead>
                   <tr
                     className={`border-b text-[11px] font-semibold ${
@@ -1155,9 +1171,9 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
                     }`}
                   >
                     <th className="py-2.5 px-3 w-10 text-center">#</th>
-                    <th className="py-2.5 px-3 min-w-[190px] text-left">Ad Soyad / Yetkili</th>
-                    <th className="py-2.5 px-3 w-36 text-left">T.C. / Vergi No</th>
-                    <th className="py-2.5 px-3 w-36 text-left">Telefon</th>
+                    <th className="py-2.5 px-3 min-w-[175px] text-left">Ad Soyad / Yetkili</th>
+                    <th className="py-2.5 px-3 w-32 text-left">T.C. / Vergi No</th>
+                    <th className="py-2.5 px-3 w-32 text-left">Telefon</th>
                     <th className="py-2.5 px-3 w-28 text-right">Tapu Hisse (%)</th>
                     <th
                       className="py-2.5 px-3 w-28 text-right"
@@ -1166,13 +1182,21 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
                       Arsa Payı (m²)
                     </th>
                     <th className="py-2.5 px-3 w-24 text-center">Tahsis</th>
-                    <th className="py-2.5 px-3 w-36 text-right">İşlem</th>
+                    <th
+                      className="py-2.5 px-3 w-28 text-right"
+                      title="Malike tahsis edilen bağımsız bölümlerin toplam brüt alanı (m²)"
+                    >
+                      BB Alanı (m²)
+                    </th>
+                    <th className="py-2.5 px-3 w-32 text-right">İşlem</th>
                   </tr>
                 </thead>
                 <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-200/80'}`}>
                   {landowners.map((owner, idx) => {
                     const isExpanded = expandedOwnerId === owner.id;
                     const assignedUnits = ownerUnitCountMap.get(owner.id) || 0;
+                    const ownerBbSqm = ownerUnitAreaMap.get(owner.id) || 0;
+                    const ownerBbBreakdown = ownerUnitBreakdownMap.get(owner.id) || [];
                     const ownerSharePct = resolveLandownerSharePercent(owner, defaultShareDenominator);
                     const ownerLandSqm = ownerLandAreaMap.get(owner.id) ?? 0;
                     const tcDigits = (owner.tcOrTaxNo || '').trim();
@@ -1313,6 +1337,20 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
                             </span>
                           </td>
                           <td className="py-2 px-3 text-right">
+                            {assignedUnits > 0 ? (
+                              <span
+                                title={ownerBbBreakdown.join(' + ')}
+                                className={`text-xs font-mono font-semibold tabular-nums whitespace-nowrap ${
+                                  isDark ? 'text-indigo-300' : 'text-indigo-700'
+                                }`}
+                              >
+                                {ownerBbSqm.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²
+                              </span>
+                            ) : (
+                              <span className={`text-[11px] ${textMuted}`}>—</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-right">
                             <div className="flex items-center justify-end gap-1.5">
                               {confirmDeleteOwnerId === owner.id ? (
                                 <>
@@ -1375,7 +1413,7 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
 
                         {isExpanded && (
                           <tr className={isDark ? 'bg-slate-900/60' : 'bg-slate-50/80'}>
-                            <td colSpan={8} className="p-3">
+                            <td colSpan={9} className="p-3">
                               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                                 <div>
                                   <label className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
@@ -1473,7 +1511,21 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
                       {(params.landArea || 0) > 0 ? `${totalDistributedLandSqm.toFixed(2)} m²` : '—'}
                     </td>
-                    <td colSpan={2} className="py-2.5 px-3 text-right text-[11px] font-mono tabular-nums">
+                    <td className="py-2.5 px-3 text-center text-[11px] font-mono tabular-nums whitespace-nowrap">
+                      <span className={isDark ? 'text-emerald-300' : 'text-emerald-700'}>
+                        {totalAssignedOwnerUnits} Bölüm
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                      {totalAssignedOwnerArea > 0 ? (
+                        <span className={isDark ? 'text-indigo-300' : 'text-indigo-700'}>
+                          {totalAssignedOwnerArea.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²
+                        </span>
+                      ) : (
+                        <span className={textMuted}>—</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-right text-[11px] font-mono tabular-nums whitespace-nowrap">
                       <span className={isDark ? 'text-emerald-300' : 'text-emerald-700'}>
                         {totalAssignedOwnerUnits} Malik
                       </span>

@@ -362,6 +362,8 @@ export function calculateBuildingMetrics(params: Partial<BuildingModelParams> = 
     baseBuildArea: params.baseBuildArea,
     facadeWidth: params.facadeWidth,
     facadeDepth: params.facadeDepth,
+    backFacadeLength: params.backFacadeLength,
+    leftFacadeLength: params.leftFacadeLength,
     customFacadeCount: params.customFacadeCount,
     customFacades: params.customFacades,
     lShapeFrontMain: params.lShapeFrontMain,
@@ -388,12 +390,12 @@ export function calculateBuildingMetrics(params: Partial<BuildingModelParams> = 
   
   // Tabla / Konsol Çıkması (Cantilever)
   const hasCantilever = !!params.hasCantilever;
-  const cantileverInfo = calculateCantileverDetails(params as any, footprintArea);
+  const cantileverInfo = calculateCantileverDetails(params as any, footprintArea, footprintCalc);
   const upperFloorGrossArea = cantileverInfo.upperFloorArea;
   const cantileverArea = cantileverInfo.singleFloorDiff;
 
   const upperFloorsCount = Math.max(0, fc - 1);
-  const basementFloorsCount = bc;
+  const basementFloorsCount = Math.max(0, bc);
 
   // Çatı ve Dubleks Metrekare Hesabı:
   // Mansart çatı tek: Bağımsız çatı katı (%70 emsal alan)
@@ -408,10 +410,14 @@ export function calculateBuildingMetrics(params: Partial<BuildingModelParams> = 
       ? Math.round(upperFloorGrossArea * 0.70 * 100) / 100
       : 0;
 
-  // Ground floor + basement floors + upper floors (with cantilever) + roof attic area
-  const totalBuiltArea = Math.round(
-    (footprintArea * (1 + basementFloorsCount) + upperFloorGrossArea * upperFloorsCount + roofAtticArea) * 100
-  ) / 100;
+  // Ground floor + basement floors + upper floors (with cantilever) + roof attic area + optional municipal bonus
+  let rawTotalBuiltArea =
+    footprintArea * (1 + basementFloorsCount) + upperFloorGrossArea * upperFloorsCount + roofAtticArea;
+  const municipalIncentives = (params as { municipalIncentives?: { enabled?: boolean; grantedFloorAreaBonusPercent?: number } }).municipalIncentives;
+  if (municipalIncentives?.enabled && (municipalIncentives.grantedFloorAreaBonusPercent || 0) > 0) {
+    rawTotalBuiltArea = rawTotalBuiltArea * (1 + (municipalIncentives.grantedFloorAreaBonusPercent || 0) / 100);
+  }
+  const totalBuiltArea = Math.round(rawTotalBuiltArea * 100) / 100;
 
   const roofHeightAdd =
     params.roofType === 'mansard'
@@ -422,13 +428,33 @@ export function calculateBuildingMetrics(params: Partial<BuildingModelParams> = 
       ? 2.5
       : 0.9;
   const hasShop = !!params.hasGroundFloorShop;
+  const shopCount = hasShop ? Math.max(1, params.shopCount || 1) : 0;
   const groundHeight = hasShop ? (params.shopHeight || 3.8) : fh;
   const totalHeight = Math.round(
     ((fc > 1 ? (fc - 1) * fh + groundHeight : groundHeight) + roofHeightAdd) * 100
   ) / 100;
 
-  const residentialFloors = hasShop ? Math.max(1, fc - 1) : fc;
+  const residentialFloors = hasShop ? Math.max(0, fc - 1) : fc;
   const normalFlats = residentialFloors * flatsPerFloor;
+
+  const hasLinkedBasementShopAnnex = Boolean(
+    hasShop &&
+      basementFloorsCount > 0 &&
+      (params.shopLocation === 'both' ||
+        (params.basementConfig && params.basementConfig.some((u) => u.type === 'shop_storage')))
+  );
+  let basementUnitCount = 0;
+  if (params.basementConfig && params.basementConfig.length > 0 && basementFloorsCount > 0) {
+    basementUnitCount = params.basementConfig
+      .filter((u) => u.type === 'commercial_shop' || u.type === 'residential')
+      .reduce((sum, u) => sum + u.count, 0);
+  } else if (!hasLinkedBasementShopAnnex && basementFloorsCount > 0) {
+    const hasBasementUnit =
+      params.basementPurpose === 'commercial_shop' ||
+      params.basementPurpose === 'residential' ||
+      params.basementPurpose === 'shop';
+    basementUnitCount = hasBasementUnit ? Math.max(1, params.basementShopCount || 1) : 0;
+  }
 
   // Mimari Kural:
   // 1) Mansart Çatı TEK seçildiğinde: Çatı katında ekstra bağımsız bölüm(ler) oluşur ve hesaplara dahil edilir.
@@ -437,7 +463,7 @@ export function calculateBuildingMetrics(params: Partial<BuildingModelParams> = 
     ? (params.mansardFlatCount && params.mansardFlatCount > 0 ? params.mansardFlatCount : Math.max(1, flatsPerFloor))
     : 0;
 
-  const totalFlats = normalFlats + extraMansardFlats;
+  const totalFlats = normalFlats + shopCount + basementUnitCount + extraMansardFlats;
 
   const stairW = params.stairWidth && params.stairWidth > 0 ? params.stairWidth : 2.6;
   const stairD = params.stairDepth && params.stairDepth > 0 ? params.stairDepth : 4.8;

@@ -12,6 +12,7 @@ import {
   SlidersHorizontal
 } from 'lucide-react';
 import { CalculationResult, AppTheme, ProjectParams } from '../types';
+import { calculateCantileverDetails } from '../utils/calculatorEngine';
 
 interface CompactSummaryBarProps {
   results: CalculationResult;
@@ -54,7 +55,7 @@ export const CompactSummaryBar: React.FC<CompactSummaryBarProps> = React.memo(({
   const hasCantilever = !!params.hasCantilever && (params.cantileverDepth || 0) > 0;
   const upperFloorArea = results.upperFloorArea && results.upperFloorArea > 0
     ? results.upperFloorArea
-    : (hasCantilever ? Math.round(baseArea * 1.15 * 100) / 100 : baseArea);
+    : calculateCantileverDetails(params, baseArea).upperFloorArea;
   const cantileverDiff = Math.max(0, Math.round((upperFloorArea - baseArea) * 100) / 100);
 
   // 3. Kat ve Bağımsız Bölüm Bilgileri
