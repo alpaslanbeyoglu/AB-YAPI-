@@ -1,4 +1,5 @@
 import express from "express";
+import http from "http";
 import path from "path";
 import dotenv from "dotenv";
 import { GoogleGenAI } from "@google/genai";
@@ -365,6 +366,7 @@ ${customPromptNote ? `User specific requirements: ${customPromptNote}` : ""}`;
 async function startServer() {
   const isCjsBundle = typeof __filename !== "undefined" && __filename.endsWith(".cjs");
   const isProd = process.env.NODE_ENV === "production" || isCjsBundle;
+  const httpServer = http.createServer(app);
 
   if (!isProd) {
     const { createServer: createViteServer } = await import("vite");
@@ -372,7 +374,9 @@ async function startServer() {
       server: {
         middlewareMode: true,
         allowedHosts: true,
-        hmr: process.env.DISABLE_HMR === "true" ? false : undefined,
+        hmr: {
+          server: httpServer,
+        },
       },
       appType: "spa",
     });
@@ -385,7 +389,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
   });
 }

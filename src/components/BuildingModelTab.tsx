@@ -662,7 +662,7 @@ export const BuildingModelTab: React.FC<BuildingModelTabProps> = ({
                     : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
                 }`}
               >
-                ← 2. Aşama: Mimari Tasarım
+                ← 3. Aşama: Mimari Tasarım
               </button>
             )}
             {onNavigateToSetup && (
@@ -675,7 +675,7 @@ export const BuildingModelTab: React.FC<BuildingModelTabProps> = ({
                     : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
                 }`}
               >
-                <span>← 3. Aşama: Arsa ve İmar</span>
+                <span>← 2. Aşama: Arsa ve İmar</span>
               </button>
             )}
           </div>

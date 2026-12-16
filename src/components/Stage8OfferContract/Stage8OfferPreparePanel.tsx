@@ -244,7 +244,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
         {/* Salt Okunur Özet Şeridi (İç Maliyet / Kâr Kontrolü Yok — 1., 4., 7. Aşamalara Bağlantı) */}
         <dl className={`grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t ${dividerCls} text-xs`}>
           <div className="space-y-1">
-            <dt className={mutedCls}>Birim Teklif Fiyatları (1. Aşama)</dt>
+            <dt className={mutedCls}>Birim Teklif Fiyatları (7. Aşama)</dt>
             <dd className={`font-mono tabular-nums font-semibold ${headingCls}`}>
               Konut: {fmtTL(params.manualFlatUnitPrice || results.grossCostPerSqM)}/m²
               {params.hasGroundFloorShop && (
@@ -256,10 +256,10 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
             {onSelectWorkbenchStage && (
               <button
                 type="button"
-                onClick={() => onSelectWorkbenchStage(1, 'stage2OfferUnitPriceInput')}
+                onClick={() => onSelectWorkbenchStage(7, 'stage2OfferUnitPriceInput')}
                 className={`inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer ${linkBtnCls}`}
               >
-                <span>1. Aşamada düzenle</span>
+                <span>7. Aşamada düzenle</span>
                 <ArrowUpRight className="size-3" />
               </button>
             )}

@@ -2774,7 +2774,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         )}
       </div>
 
-      {/* 1. PROJE ARSA MALİKLERİ ÖZETİ (1. Aşamadan Gelen Tek Veri Kaynağı) */}
+      {/* 1. PROJE ARSA MALİKLERİ ÖZETİ (4. Aşama Merkezi Kayıt Defteri) */}
       <div className={`order-1 rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
         <div className={`px-6 py-4 flex flex-wrap items-center justify-between gap-3 border-b ${accordionStaticHeaderBg}`}>
           <button
@@ -2788,7 +2788,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className={`text-xs font-bold uppercase tracking-wider ${titleText}`}>
-                  1. Proje Arsa Malikleri (1. Aşama Kaydı)
+                  1. Proje Arsa Malikleri (Kayıt Defteri Özeti)
                 </span>
                 <span className="text-slate-400" aria-hidden="true">·</span>
                 <span className={`text-[11px] font-semibold font-mono tabular-nums ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
@@ -2814,7 +2814,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                 )}
               </div>
               <p className={`text-[11px] ${mutedText}`}>
-                Malik ad soyad, T.C./Vergi No, telefon ve hisse bilgileri 1. Aşamadan alınır; aşağıda yalnızca bağımsız bölüm tahsisi yapılır.
+                Malik ad soyad, T.C./Vergi No, telefon ve hisse bilgileri 4. Aşama Merkezi Kayıt Defterinden alınır; aşağıda yalnızca bağımsız bölüm tahsisi yapılır.
               </p>
             </div>
           </button>
@@ -2880,7 +2880,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                 className="flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer"
               >
                 <Edit3 className="w-3.5 h-3.5" />
-                <span>1. Aşamada Malikleri Yönet</span>
+                <span>Malik Kayıt Defterini Düzenle</span>
               </button>
             )}
             <button
@@ -2939,9 +2939,9 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                 }`}
               >
                 <div>
-                  <strong className={`block ${strongText}`}>1. Aşamada henüz kayıtlı arsa maliki tanımlanmadı.</strong>
+                  <strong className={`block ${strongText}`}>Henüz kayıtlı arsa maliki tanımlanmadı.</strong>
                   <span>
-                    Bağımsız bölümleri maliklere tahsis etmek için önce 1. Aşamadan proje maliklerini ekleyin.
+                    Bağımsız bölümleri maliklere tahsis etmek için önce 4. Aşama Malik Kayıt Defterinden proje maliklerini ekleyin.
                   </span>
                 </div>
                 {onNavigateToLandowners && (
@@ -2950,7 +2950,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                     onClick={onNavigateToLandowners}
                     className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer shrink-0"
                   >
-                    1. Aşamadan Malik Ekle →
+                    Malik Kayıt Defterine Git →
                   </button>
                 )}
               </div>
@@ -3620,9 +3620,9 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                             ? 'border-slate-700 bg-slate-900 text-indigo-300 hover:bg-slate-800'
                             : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
                         }`}
-                        title="Kat sayısı, katta daire sayısı, bodrum ve dükkân yapısını 2. aşamada düzenle"
+                        title="Kat sayısı, katta daire sayısı, bodrum ve dükkân yapısını 3. aşamada düzenle"
                       >
-                        <span>2. Aşama: Kat &amp; Bina Ayarları</span>
+                        <span>3. Aşama: Kat &amp; Bina Ayarları</span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     )}
@@ -4805,7 +4805,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                       </td>
                                     )}
 
-                                    {/* Tahsis Tarafı & Hak Sahibi (1. Aşama Malik Defterinden Alınır) */}
+                                    {/* Tahsis Tarafı & Hak Sahibi (4. Aşama Malik Defterinden Alınır) */}
                                     <td className="p-2">
                                       <div className="space-y-1">
                                         <div className="flex items-center gap-1">
@@ -4827,7 +4827,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                                   : 'bg-amber-50 border-amber-300 text-amber-900'
                                                 : inputBg
                                             }`}
-                                            title="1. Aşamada kayıtlı maliklerden seçin veya Müteahhit Payına tahsis edin"
+                                            title="Kayıtlı maliklerden seçin veya Müteahhit Payına tahsis edin"
                                           >
                                             <option value="">— Atanmamış —</option>
                                             <option value="__CONTRACTOR__">Müteahhit Payı</option>
@@ -4846,7 +4846,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                                   ? 'bg-slate-800 hover:bg-indigo-500/20 text-slate-300 hover:text-indigo-200 border-slate-700'
                                                   : 'bg-slate-50 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 border-slate-200'
                                               }`}
-                                              title="Malik bilgilerini 1. Aşamada düzenle"
+                                              title="Malik bilgilerini Malik Kayıt Defterinde düzenle"
                                             >
                                               <Edit3 className="w-3.5 h-3.5" />
                                             </button>
@@ -4861,7 +4861,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                               isDark ? 'text-indigo-300 hover:text-indigo-200' : 'text-indigo-700 hover:text-indigo-900'
                                             }`}
                                           >
-                                            1. Aşamadan malik tanımla →
+                                            Kayıt defterinden malik tanımla →
                                           </button>
                                         )}
 
@@ -4888,7 +4888,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                       </div>
                                     </td>
 
-                                    {/* T.C. Kimlik No (1. Aşama Malik Kaydından Salt Okunur Senkron) */}
+                                    {/* T.C. Kimlik No (Malik Kayıt Defterinden Salt Okunur Senkron) */}
                                     {showTcCol && (
                                       <td className="p-2 text-center">
                                         {isContractor || !linkedOwner ? (
@@ -4896,7 +4896,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                         ) : linkedOwner.tcOrTaxNo?.trim() ? (
                                           <span
                                             className={`inline-block min-w-[110px] text-xs font-mono tabular-nums font-semibold ${strongText}`}
-                                            title="1. Aşama Malik Kaydından alınmaktadır"
+                                            title="Malik Kayıt Defterinden alınmaktadır"
                                           >
                                             {linkedOwner.tcOrTaxNo.trim()}
                                           </span>
@@ -4907,9 +4907,9 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                             className={`text-[10px] font-medium underline cursor-pointer whitespace-nowrap ${
                                               isDark ? 'text-slate-400 hover:text-indigo-300' : 'text-slate-500 hover:text-indigo-700'
                                             }`}
-                                            title="T.C. / Vergi No bilgisini 1. Aşamada girin"
+                                            title="T.C. / Vergi No bilgisini Malik Kayıt Defterinde girin"
                                           >
-                                            1. Aşamada girin
+                                            Kayıt defterinde girin
                                           </button>
                                         ) : (
                                           <span className={`text-[11px] ${mutedText}`}>Girilmedi</span>
@@ -5552,7 +5552,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                 isDark ? 'text-indigo-300' : 'text-indigo-700'
                               }`}
                             >
-                              1. Aşamada Düzenle
+                              Kayıt Defterinde Düzenle
                             </button>
                           )}
                         </div>
@@ -5596,7 +5596,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                 ? 'bg-slate-900/60 border-slate-700/80 text-slate-300'
                                 : 'bg-slate-50 border-slate-200 text-slate-700'
                             }`}
-                            title="1. Aşama Malik Kaydından alınmaktadır"
+                            title="Malik Kayıt Defterinden alınmaktadır"
                           >
                             {isContractor || !linkedOwner
                               ? '—'
@@ -6059,7 +6059,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                 <div className="sm:col-span-2 space-y-2">
                                   <div className="flex items-center justify-between gap-2">
                                     <label className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                                      Tahsis Tarafı &amp; Kayıtlı Hak Sahibi (1. Aşama):
+                                      Tahsis Tarafı &amp; Kayıtlı Hak Sahibi (4. Aşama):
                                     </label>
                                     {onNavigateToLandowners && (
                                       <button
@@ -6072,7 +6072,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                           isDark ? 'text-indigo-300 hover:text-indigo-200' : 'text-indigo-700 hover:text-indigo-900'
                                         }`}
                                       >
-                                        1. Aşamada Malikleri Düzenle →
+                                        Kayıt Defterinde Düzenle →
                                       </button>
                                     )}
                                   </div>

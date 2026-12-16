@@ -282,15 +282,16 @@ export const Stage2LandAndZoning: React.FC<Stage2LandAndZoningProps> = ({
     setShowExistingForm(false);
   };
 
-  const stage3Status = evaluation?.stages?.[3]?.status;
-  const hasBlockingError = preview.footprintExceedsLand;
+  const stage2Status = evaluation?.stages?.[2]?.status;
+  const hasBlockingError =
+    preview.footprintExceedsLand || preview.landArea <= 0 || preview.baseArea <= 0;
   const needsZoningReview =
     !hasBlockingError &&
     (preview.isTaksHigh ||
       preview.zoningNotice.tone === 'amber' ||
-      stage3Status === 'needs_check');
+      stage2Status === 'needs_check');
 
-  const statusBadge = hasBlockingError
+  const statusBadge = preview.footprintExceedsLand
     ? {
         label: 'Hata: Taban > Arsa',
         classes: isDark
@@ -343,10 +344,10 @@ export const Stage2LandAndZoning: React.FC<Stage2LandAndZoningProps> = ({
         >
           <div className="space-y-1 min-w-0">
             <h2 className={`text-base sm:text-lg font-bold tracking-tight ${textTitle}`}>
-              3. Arsa ve İmar Analizi
+              2. Arsa ve İmar Analizi
             </h2>
             <p className={`text-xs leading-relaxed ${textMuted}`}>
-              TAKS/KAKS imar analizi, 2D parsel geometrisi, mevcut yapı envanteri ve mevzuat denetimini yönetin. Parsel alanı, taban oturumu ve birim m² fiyatları 1. aşamadan okunur.
+              Parsel alanı, taban oturumu, TAKS/KAKS imar sınırları, 2D taban geometrisi ve mevcut yapı envanterini burada belirleyin.
             </p>
           </div>
           <span
@@ -361,78 +362,136 @@ export const Stage2LandAndZoning: React.FC<Stage2LandAndZoningProps> = ({
           </span>
         </div>
 
-        {/* 2. Aşamadan Gelen Bina Tasarımı Özet Şeridi */}
-        <div
-          className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs tabular-nums ${subSurface}`}
-        >
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className={`font-bold ${textTitle}`}>Planlanan Bina (2. Aşama):</span>
-            <span className={textBody}>
-              {params.floorCount > 0
-                ? `Z+${Math.max(0, params.floorCount - 1)} (${params.floorCount} Kat)`
-                : 'Kat tanımlanmadı'}{' '}
-              · {results.flatCount} Bağımsız Bölüm ·{' '}
-              {Math.round(results.totalArea || 0).toLocaleString('tr-TR')} m² toplam alan
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => onGoToStage(2)}
-            className={`font-bold hover:underline cursor-pointer rounded-md px-1 py-0.5 ${focusRingClass} ${
-              isDark ? 'text-indigo-300' : 'text-indigo-600'
-            }`}
-          >
-            2. Aşamada Düzenle →
-          </button>
-        </div>
-
-        {/* 1. Bölüm: 1. Aşamadan Gelen Parsel, Taban Oturumu ve Birim Fiyat Özeti */}
+        {/* 1. Bölüm: Parsel Alanı, Taban Oturumu ve İmar Parametreleri */}
         <section aria-labelledby="stage2-land-footprint-heading" className="space-y-4">
           <h3 id="stage2-land-footprint-heading" className="sr-only">
-            Arsa Alanı ve Taban Oturumu Özeti
+            Arsa Alanı ve Taban Oturumu Girişleri
           </h3>
 
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Arsa / Parsel Alanı */}
+            <div
+              className={`p-4 rounded-xl border space-y-2 ${
+                isDark
+                  ? 'bg-emerald-500/10 border-emerald-500/30'
+                  : 'bg-emerald-50/50 border-emerald-200/80'
+              }`}
+            >
+              <label
+                htmlFor="projectLandAreaInput"
+                className={`block text-xs font-bold ${
+                  isDark ? 'text-emerald-200' : 'text-emerald-950'
+                }`}
+              >
+                Arsa / Parsel Alanı (m²)
+              </label>
+              <div className="relative flex items-center">
+                <input
+                  id="projectLandAreaInput"
+                  type="number"
+                  min="10"
+                  value={params.landArea || ''}
+                  onChange={(e) => {
+                    const newLandArea = Math.max(0, parseFloat(e.target.value) || 0);
+                    onChangeParams({ landArea: newLandArea });
+                  }}
+                  placeholder="Örn: 350"
+                  className={`w-full min-h-10 text-sm font-bold font-mono tabular-nums px-3 py-2 pr-10 rounded-lg border transition-colors focus:outline-hidden focus:ring-2 ${
+                    isDark
+                      ? 'border-emerald-700/70 bg-slate-950 text-emerald-200 focus:border-emerald-400 focus:ring-emerald-500/20'
+                      : 'border-emerald-300 bg-white text-emerald-950 focus:border-emerald-500 focus:ring-emerald-500/20'
+                  }`}
+                />
+                <span
+                  className={`absolute right-3 text-xs font-bold font-mono ${
+                    isDark ? 'text-emerald-400' : 'text-emerald-600'
+                  }`}
+                >
+                  m²
+                </span>
+              </div>
+              <span
+                className={`text-[11px] block ${
+                  isDark ? 'text-emerald-300/80' : 'text-emerald-800/80'
+                }`}
+              >
+                TAKS, KAKS (Emsal), otopark muafiyeti ve malik tapu arsa payı (m²) hesaplarını belirler.
+              </span>
+            </div>
+
+            {/* Taban Oturumu */}
+            <div
+              className={`p-4 rounded-xl border space-y-2 ${
+                isDark
+                  ? 'bg-indigo-500/10 border-indigo-500/30'
+                  : 'bg-indigo-50/50 border-indigo-200/80'
+              }`}
+            >
+              <label
+                htmlFor="projectBaseAreaInput"
+                className={`block text-xs font-bold ${
+                  isDark ? 'text-indigo-200' : 'text-indigo-950'
+                }`}
+              >
+                Taban Oturum Alanı (m²)
+              </label>
+              <div className="relative flex items-center">
+                <input
+                  id="projectBaseAreaInput"
+                  type="number"
+                  min="10"
+                  value={params.baseBuildArea || ''}
+                  onChange={(e) => onBaseAreaInputChange(e.target.value)}
+                  placeholder="Örn: 140"
+                  className={`w-full min-h-10 text-sm font-bold font-mono tabular-nums px-3 py-2 pr-10 rounded-lg border transition-colors focus:outline-hidden focus:ring-2 ${
+                    isDark
+                      ? 'border-indigo-700/70 bg-slate-950 text-indigo-200 focus:border-indigo-400 focus:ring-indigo-500/20'
+                      : 'border-indigo-300 bg-white text-indigo-950 focus:border-indigo-500 focus:ring-indigo-500/20'
+                  }`}
+                />
+                <span
+                  className={`absolute right-3 text-xs font-bold font-mono ${
+                    isDark ? 'text-indigo-400' : 'text-indigo-600'
+                  }`}
+                >
+                  m²
+                </span>
+              </div>
+              <span
+                className={`text-[11px] block ${
+                  isDark ? 'text-indigo-300/80' : 'text-indigo-800/80'
+                }`}
+              >
+                Zemin kat inşaat oturumu (3. Aşama kat alanları ve 2D/3D poligonla eşzamanlı).
+              </span>
+            </div>
+          </div>
+
+          {/* 3. Aşamadan Gelen Bina Tasarımı Özet Şeridi (eğer kat tanımlıysa) */}
           <div
             className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs tabular-nums ${subSurface}`}
           >
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-              <span className={`font-bold ${textTitle}`}>Parsel &amp; Temel Veriler (1. Aşama):</span>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className={`font-bold ${textTitle}`}>Planlanan Bina (3. Aşama):</span>
               <span className={textBody}>
-                Arsa:{' '}
-                <strong className={`font-mono ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
-                  {preview.landArea > 0 ? `${preview.landArea.toLocaleString('tr-TR')} m²` : 'Girilmedi'}
-                </strong>
+                {params.floorCount > 0
+                  ? `Z+${Math.max(0, params.floorCount - 1)} (${params.floorCount} Kat)`
+                  : 'Henüz kat planlanmadı'}{' '}
+                · {results.flatCount} Bağımsız Bölüm ·{' '}
+                {Math.round(results.totalArea || 0).toLocaleString('tr-TR')} m² toplam alan
               </span>
-              <span className={textBody}>
-                Taban Oturumu:{' '}
-                <strong className={`font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
-                  {preview.baseArea > 0 ? `${preview.baseArea.toLocaleString('tr-TR')} m²` : 'Girilmedi'}
-                </strong>
-              </span>
-              {((params.manualFlatUnitPrice && params.manualFlatUnitPrice > 0) ||
-                (params.manualShopUnitPrice && params.manualShopUnitPrice > 0)) && (
-                <span className={textBody}>
-                  Özel m²:{' '}
-                  <strong className="font-mono">
-                    {params.manualFlatUnitPrice
-                      ? `Konut ${params.manualFlatUnitPrice.toLocaleString('tr-TR')} ₺`
-                      : 'Konut Oto'}
-                    {params.manualShopUnitPrice
-                      ? ` · Dükkân ${params.manualShopUnitPrice.toLocaleString('tr-TR')} ₺`
-                      : ''}
-                  </strong>
-                </span>
-              )}
             </div>
-            <button
-              type="button"
-              onClick={() => onGoToStage(1, 'projectLandAreaInput')}
-              className={`font-bold hover:underline cursor-pointer rounded-md px-1 py-0.5 ${focusRingClass} ${
-                isDark ? 'text-indigo-300' : 'text-indigo-600'
-              }`}
-            >
-              1. Aşamada Düzenle →
-            </button>
+            {evaluation?.stages?.[3]?.canEnter && (
+              <button
+                type="button"
+                onClick={() => onGoToStage(3)}
+                className={`font-bold hover:underline cursor-pointer rounded-md px-1 py-0.5 ${focusRingClass} ${
+                  isDark ? 'text-indigo-300' : 'text-indigo-600'
+                }`}
+              >
+                3. Aşamada Mimari Planı Düzenle →
+              </button>
+            )}
           </div>
 
           {/* Tutarlılık ve Yüksek TAKS Uyarıları */}
@@ -1160,7 +1219,7 @@ export const Stage2LandAndZoning: React.FC<Stage2LandAndZoningProps> = ({
       >
         <button
           type="button"
-          onClick={() => onGoToStage(2)}
+          onClick={() => onGoToStage(1)}
           className={`min-h-10 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer ${focusRingClass} ${
             isDark
               ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
@@ -1170,15 +1229,21 @@ export const Stage2LandAndZoning: React.FC<Stage2LandAndZoningProps> = ({
           }`}
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>2. Aşama: Mimari Tasarım</span>
+          <span>1. Aşama: Müşteri Tanımı</span>
         </button>
 
         <button
           type="button"
-          onClick={() => onGoToStage(4)}
-          className={`min-h-10 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer shrink-0 ${focusRingClass}`}
+          onClick={() => onGoToStage(3)}
+          className={`min-h-10 px-4 py-2 rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer shrink-0 ${focusRingClass} ${
+            evaluation?.stages?.[3]?.canEnter ?? preview.isIdentityComplete
+              ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+              : isDark
+              ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
+              : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300'
+          }`}
         >
-          <span>4. Aşama: Malik Paylaşımı</span>
+          <span>3. Aşama: Mimari Tasarım ve Yapılandırma</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </div>

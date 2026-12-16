@@ -84,6 +84,7 @@ import { WorkbenchHeader } from './ProjectWorkbench/WorkbenchHeader';
 import { WorkbenchSidebar } from './ProjectWorkbench/WorkbenchSidebar';
 import { Stage1ProjectIdentity } from './ProjectWorkbench/Stage1ProjectIdentity';
 import { Stage2LandAndZoning } from './ProjectWorkbench/Stage2LandAndZoning';
+import { Stage4LandownerRegistry } from './ProjectWorkbench/Stage4LandownerRegistry';
 import {
   WorkbenchLiveSummary,
   evaluateWorkbenchProject,
@@ -91,6 +92,8 @@ import {
   WorkbenchStageNavigationOptions,
   resolveStage6SubViewForNavigation,
   resolveStage8SubViewForNavigation,
+  resolveGuardedStageTarget,
+  buildStageReviewStampPatch,
 } from './ProjectWorkbench/WorkbenchLiveSummary';
 import { CostDetailsTab } from './CostDetailsTab';
 import { BuildingModelTab } from './BuildingModelTab';
@@ -104,6 +107,7 @@ import { BuildingModelParams, SavedProjectData } from '../types';
 import {
   isProjectAddressSaved,
   parseClampedInteger,
+  parseOptionalPositiveNumber,
   resolveArchitecturalStagePreview,
 } from '../utils/workbenchHelpers';
 import { ConfirmModal } from './ConfirmModal';
@@ -135,6 +139,7 @@ interface ProjectSetupTabProps {
   onNavigateToContract?: () => void;
   isFlowOpen?: boolean;
   onToggleFlow?: () => void;
+  onGuardBlocked?: (reason: string) => void;
 }
 
 export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
@@ -164,6 +169,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
   onNavigateToContract,
   isFlowOpen,
   onToggleFlow,
+  onGuardBlocked,
 }) => {
   const isDark = theme === 'dark';
   const isGray = theme === 'gray';
@@ -251,6 +257,16 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
   const [stage6SubView, setStage6SubView] = useState<'cost' | 'admin_report'>('cost');
   const [stage8SubView, setStage8SubView] = useState<'offer' | 'contract'>('offer');
   const [stage8NavTick, setStage8NavTick] = useState<number>(0);
+  const [gateNotice, setGateNotice] = useState<string | null>(null);
+
+  const workbenchEvaluation = useMemo(
+    () => evaluateWorkbenchProject(params, results, isProjectSaved),
+    [params, results, isProjectSaved]
+  );
+  const latestEvaluationRef = useRef(workbenchEvaluation);
+  latestEvaluationRef.current = workbenchEvaluation;
+  const latestParamsRef = useRef(params);
+  latestParamsRef.current = params;
 
   const focusDomTarget = (focusFieldId?: string, highlight = false) => {
     if (!focusFieldId) return;
@@ -281,32 +297,76 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
 
   useEffect(() => {
     if (requestedStep !== undefined && requestedStep >= 1 && requestedStep <= 9) {
-      setWorkbenchStage(requestedStep);
+      const evalSnap = latestEvaluationRef.current;
+      const guard = resolveGuardedStageTarget(evalSnap, requestedStep);
+      setWorkbenchStage(guard.targetStage);
+      if (!guard.allowed && guard.blockedReason) {
+        setGateNotice(guard.blockedReason);
+        if (guard.focusFieldId) focusDomTarget(guard.focusFieldId, true);
+      } else {
+        setGateNotice(null);
+        const stageEval = evalSnap.stages[guard.targetStage];
+        if (stageEval && !stageEval.hasUpstreamChange) {
+          const stampPatch = buildStageReviewStampPatch(
+            latestParamsRef.current,
+            guard.targetStage,
+            evalSnap.upstreamFingerprints
+          );
+          if (stampPatch) onChangeParams(stampPatch);
+        }
+      }
     }
   }, [requestedStep]);
 
   useEffect(() => {
     if (!navigationRequest) return;
+    const evalSnap = latestEvaluationRef.current;
     const normalized = Math.min(9, Math.max(1, navigationRequest.step));
-    setWorkbenchStage(normalized);
+    const guard = resolveGuardedStageTarget(
+      evalSnap,
+      normalized,
+      navigationRequest.focusFieldId,
+      navigationRequest
+    );
+    const targetStage = guard.targetStage;
+    const targetFocusId = guard.focusFieldId;
 
-    if (normalized === 7 || normalized === 6) {
+    setWorkbenchStage(targetStage);
+    setActiveStep(targetStage);
+
+    if (!guard.allowed && guard.blockedReason) {
+      setGateNotice(guard.blockedReason);
+      onGuardBlocked?.(guard.blockedReason);
+    } else {
+      setGateNotice(null);
+      const stageEval = evalSnap.stages[targetStage];
+      if (stageEval && !stageEval.hasUpstreamChange) {
+        const stampPatch = buildStageReviewStampPatch(
+          latestParamsRef.current,
+          targetStage,
+          evalSnap.upstreamFingerprints
+        );
+        if (stampPatch) onChangeParams(stampPatch);
+      }
+    }
+
+    if (targetStage === 7 || targetStage === 6) {
       setStage6SubView((prev) =>
         resolveStage6SubViewForNavigation(prev, {
-          focusFieldId: navigationRequest.focusFieldId,
-          explicitSubView: navigationRequest.stage6SubView,
+          focusFieldId: targetFocusId,
+          explicitSubView: guard.options?.stage6SubView,
         })
       );
-    } else if (normalized === 8) {
+    } else if (targetStage === 8) {
       setStage8SubView((prev) =>
-        resolveStage8SubViewForNavigation(prev, navigationRequest.stage8SubView)
+        resolveStage8SubViewForNavigation(prev, guard.options?.stage8SubView)
       );
-      if (navigationRequest.stage8SubView) {
+      if (guard.options?.stage8SubView) {
         setStage8NavTick((n) => n + 1);
       }
     }
 
-    focusDomTarget(navigationRequest.focusFieldId, true);
+    focusDomTarget(targetFocusId, true);
     onConsumeNavigationRequest?.(navigationRequest.nonce);
   }, [navigationRequest, onConsumeNavigationRequest]);
 
@@ -316,33 +376,53 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
     options?: WorkbenchStageNavigationOptions
   ) => {
     const normalized = Math.min(9, Math.max(1, stage));
-    setWorkbenchStage(normalized);
-    setActiveStep(normalized);
+    const guard = resolveGuardedStageTarget(
+      workbenchEvaluation,
+      normalized,
+      focusFieldId,
+      options
+    );
+    const targetStage = guard.targetStage;
+    const targetFocusId = guard.focusFieldId;
+
+    setWorkbenchStage(targetStage);
+    setActiveStep(targetStage);
     setOpenFacadeEditorOnStage4(false);
 
-    if (normalized === 7 || normalized === 6) {
+    if (!guard.allowed && guard.blockedReason) {
+      setGateNotice(guard.blockedReason);
+      onGuardBlocked?.(guard.blockedReason);
+    } else {
+      setGateNotice(null);
+      const stageEval = workbenchEvaluation.stages[targetStage];
+      if (stageEval && !stageEval.hasUpstreamChange) {
+        const stampPatch = buildStageReviewStampPatch(
+          params,
+          targetStage,
+          workbenchEvaluation.upstreamFingerprints
+        );
+        if (stampPatch) onChangeParams(stampPatch);
+      }
+    }
+
+    if (targetStage === 7 || targetStage === 6) {
       setStage6SubView((prev) =>
         resolveStage6SubViewForNavigation(prev, {
-          focusFieldId,
-          explicitSubView: options?.stage6SubView,
+          focusFieldId: targetFocusId,
+          explicitSubView: guard.options?.stage6SubView,
         })
       );
-    } else if (normalized === 8) {
+    } else if (targetStage === 8) {
       setStage8SubView((prev) =>
-        resolveStage8SubViewForNavigation(prev, options?.stage8SubView)
+        resolveStage8SubViewForNavigation(prev, guard.options?.stage8SubView)
       );
-      if (options?.stage8SubView) {
+      if (guard.options?.stage8SubView) {
         setStage8NavTick((n) => n + 1);
       }
     }
 
-    focusDomTarget(focusFieldId, false);
+    focusDomTarget(targetFocusId, !guard.allowed);
   };
-
-  const workbenchEvaluation = useMemo(
-    () => evaluateWorkbenchProject(params, results, isProjectSaved),
-    [params, results, isProjectSaved]
-  );
 
   const architecturalPreview = useMemo(
     () => resolveArchitecturalStagePreview(params, results),
@@ -528,6 +608,110 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
 
         {/* Orta Bölüm: Aktif Aşama Çalışma Alanı */}
         <div className="space-y-5 min-w-0">
+          {gateNotice && (
+            <div
+              role="alert"
+              className={`rounded-xl border px-4 py-3 flex items-center justify-between gap-3 text-xs ${
+                isDark
+                  ? 'border-rose-800/80 bg-rose-950/40 text-rose-200'
+                  : 'border-rose-200 bg-rose-50 text-rose-900'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Lock className="w-4 h-4 shrink-0 text-rose-500" />
+                <span className="font-semibold leading-snug">{gateNotice}</span>
+              </div>
+              <button
+                type="button"
+                aria-label="Uyarıyı kapat"
+                onClick={() => setGateNotice(null)}
+                className={`p-1 rounded-lg cursor-pointer shrink-0 ${
+                  isDark ? 'hover:bg-rose-900/50 text-rose-300' : 'hover:bg-rose-100 text-rose-700'
+                }`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {(() => {
+            const activeStageEval = workbenchEvaluation.stages[workbenchStage];
+            const activeCriticalIssues = workbenchEvaluation.issues.filter(
+              (issue) => issue.stage === workbenchStage && issue.severity === 'critical'
+            );
+
+            return (
+              <>
+                {workbenchStage >= 2 && activeStageEval?.hasUpstreamChange && (
+                  <div
+                    role="status"
+                    className={`rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3 text-xs ${
+                      isDark
+                        ? 'border-amber-700/70 bg-amber-950/40 text-amber-200'
+                        : 'border-amber-300 bg-amber-50 text-amber-950'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+                      <div className="space-y-0.5">
+                        <div className="font-bold">Önceki Aşamalarda Değişiklik Yapıldı — Kontrol Gerekli</div>
+                        <p className={isDark ? 'text-amber-300/90' : 'text-amber-900/80'}>
+                          {activeStageEval.needsReviewReason ||
+                            'Üst aşamalardaki güncelleme sonrası veriler otomatik senkronize edildi. Değerleri kontrol edip onaylayın.'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const patch = buildStageReviewStampPatch(
+                          params,
+                          workbenchStage,
+                          workbenchEvaluation.upstreamFingerprints
+                        );
+                        if (patch) onChangeParams(patch);
+                        setGateNotice(null);
+                      }}
+                      className={`min-h-9 px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${focusRingClass}`}
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Değişiklikleri Onayla</span>
+                    </button>
+                  </div>
+                )}
+
+                {activeCriticalIssues.length > 0 && (
+                  <div
+                    className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                      isDark
+                        ? 'border-amber-800/70 bg-slate-900 text-amber-200'
+                        : 'border-amber-200 bg-amber-50/70 text-amber-950'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 font-semibold">
+                      <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+                      <span>Sonraki aşamaya geçmek için bu adımdaki zorunlu alanları tamamlayın:</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {activeCriticalIssues.map((issue) => (
+                        <button
+                          key={issue.id}
+                          type="button"
+                          onClick={() => focusDomTarget(issue.focusFieldId, true)}
+                          className={`underline font-semibold cursor-pointer ${
+                            isDark ? 'text-amber-300 hover:text-amber-200' : 'text-amber-900 hover:text-indigo-700'
+                          }`}
+                        >
+                          {issue.message}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            );
+          })()}
+
           {workbenchStage >= 4 && workbenchStage <= 7 && (
             <dl
               className={`grid gap-3 rounded-xl border p-4 text-sm sm:grid-cols-3 ${
@@ -558,7 +742,6 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
             <Stage1ProjectIdentity
               params={params}
               onChangeParams={onChangeParams}
-              onBaseAreaInputChange={handleBaseAreaInputChange}
               theme={theme}
               addressInputRef={addressInputRef}
               isProjectSaved={isProjectSaved}
@@ -568,11 +751,296 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
             />
           )}
 
-      {/* 2. AŞAMA: MİMARİ TASARIM VE YAPILANDIRMA */}
-      {workbenchStage === 2 && (() => {
-        const stage2Status = workbenchEvaluation.stages[2]?.status;
+          {/* 2. AŞAMA: ARSA VE İMAR ANALİZİ (OTOPARK HARCI & MEVZUAT DENETİMİ DAHİL) */}
+          {workbenchStage === 2 && (
+            <Stage2LandAndZoning
+              params={params}
+              results={results}
+              onChangeParams={onChangeParams}
+              theme={theme}
+              evaluation={workbenchEvaluation}
+              activePoints={activePoints}
+              currentPolyBounds={currentPolyBounds}
+              currentPolyPerimeter={currentPolyPerimeter}
+              activeBuildingModelParams={activeBuildingModelParams}
+              onBaseAreaInputChange={handleBaseAreaInputChange}
+              onPolygonPointsChange={handlePolygonPointsChange}
+              onApplyPreset={handleApplyPreset}
+              onRequestDeleteBuilding={(b) => setPendingDeleteBuilding(b)}
+              onGoToStage={goToStage}
+              parkingAndAuditSlot={
+                <details className={`${bgCard} rounded-2xl p-4 border sm:p-6`}>
+                  <summary className={`min-h-9 flex items-center cursor-pointer text-sm font-bold ${textTitle}`}>
+                    Otopark harcı hesabı ve İstanbul imar mevzuatı denetimi (I-43 dahil)
+                  </summary>
+                  <div className="mt-4 space-y-5">
+                    {/* OTOPARK HARCI HESAPLAMA MODÜLÜ */}
+                    <div className="space-y-4">
+                      <div
+                        className={`flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-xl border ${
+                          isDark
+                            ? 'bg-indigo-500/10 border-indigo-500/30'
+                            : 'bg-indigo-50/50 border-indigo-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                            <Car className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <h3 className={`text-sm font-bold ${textTitle}`}>
+                              Otopark Harcı Hesaplama Modülü
+                            </h3>
+                            <p className={`text-xs leading-relaxed ${textMuted}`}>
+                              Otopark Yönetmeliği esaslarına göre arsa payı, yapı yaklaşık maliyeti, bölgesel katsayı ve kentsel dönüşüm %75 yasal indirimiyle harç analizi.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <label htmlFor="parkingFeeModeSelect" className={`text-xs font-bold whitespace-nowrap ${textTitle}`}>
+                            Teklife Etkisi:
+                          </label>
+                          <select
+                            id="parkingFeeModeSelect"
+                            value={params.parkingFeeMode || 'excluded'}
+                            onChange={(e) => onChangeParams({ parkingFeeMode: e.target.value as any })}
+                            className={`min-h-10 text-xs font-bold px-3 py-2 rounded-xl border cursor-pointer ${inputBg}`}
+                          >
+                            <option value="none">Hesaplamayı Kapat</option>
+                            <option value="excluded">Teklif Harici (İşveren Öder)</option>
+                            <option value="included">Teklife Dahil (Müteahhit Öder)</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      {params.parkingFeeMode !== 'none' && (
+                        <div className={`grid grid-cols-1 lg:grid-cols-12 gap-5 p-4 rounded-xl border ${innerCardBg}`}>
+                          {/* Parametre Girdileri */}
+                          <div className="lg:col-span-6 space-y-4">
+                            <h4 className={`text-xs font-bold uppercase tracking-wider ${textTitle}`}>
+                              Harcı Etkileyen Mevzuat Parametreleri
+                            </h4>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                              <div className="space-y-1">
+                                <label htmlFor="providedParkingSpacesInput" className={`text-xs font-semibold block ${textTitle}`}>
+                                  Yapılan Otopark Sayısı (Adet)
+                                </label>
+                                <input
+                                  id="providedParkingSpacesInput"
+                                  type="number"
+                                  min="0"
+                                  value={params.providedParkingSpaces !== undefined ? params.providedParkingSpaces : 0}
+                                  onChange={(e) => onChangeParams({ providedParkingSpaces: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                                  placeholder="Yapılan otopark sayısı"
+                                  className={`w-full min-h-10 text-xs font-bold font-mono tabular-nums px-3 py-2 rounded-xl border ${inputBg}`}
+                                />
+                                <span className={`text-[11px] block leading-tight ${textMuted}`}>
+                                  Parselde yapılan otopark adedi zorunlu miktarı düşürür.
+                                </span>
+                              </div>
+
+                              <div className="space-y-1">
+                                <label htmlFor="parkingLandTaxValueInput" className={`text-xs font-semibold block ${textTitle}`}>
+                                  Emlak Vergisi Arsa m² Değeri (A)
+                                </label>
+                                <div className="relative flex items-center">
+                                  <input
+                                    id="parkingLandTaxValueInput"
+                                    type="number"
+                                    min="0"
+                                    value={params.parkingLandTaxValue !== undefined ? params.parkingLandTaxValue : 12000}
+                                    onChange={(e) => onChangeParams({ parkingLandTaxValue: Math.max(0, parseFloat(e.target.value) || 0) })}
+                                    placeholder="Emlak vergisi değeri"
+                                    className={`w-full min-h-10 text-xs font-bold font-mono tabular-nums pl-3 pr-9 py-2 rounded-xl border ${inputBg}`}
+                                  />
+                                  <span className={`absolute right-3 text-xs font-bold font-mono ${textMuted}`}>TL</span>
+                                </div>
+                                <span className={`text-[11px] block leading-tight ${textMuted}`}>
+                                  Belediye emlak vergisi arsa rayiç m² bedelidir.
+                                </span>
+                              </div>
+
+                              <div className="space-y-1">
+                                <label htmlFor="parkingBuildingCostValueInput" className={`text-xs font-semibold block ${textTitle}`}>
+                                  Yapı Yaklaşık Birim Maliyeti (B)
+                                </label>
+                                <div className="relative flex items-center">
+                                  <input
+                                    id="parkingBuildingCostValueInput"
+                                    type="number"
+                                    min="0"
+                                    value={params.parkingBuildingCostValue !== undefined ? params.parkingBuildingCostValue : 9000}
+                                    onChange={(e) => onChangeParams({ parkingBuildingCostValue: Math.max(0, parseFloat(e.target.value) || 0) })}
+                                    placeholder="Maliye birim değeri"
+                                    className={`w-full min-h-10 text-xs font-bold font-mono tabular-nums pl-3 pr-9 py-2 rounded-xl border ${inputBg}`}
+                                  />
+                                  <span className={`absolute right-3 text-xs font-bold font-mono ${textMuted}`}>TL</span>
+                                </div>
+                                <span className={`text-[11px] block leading-tight ${textMuted}`}>
+                                  Bakanlık tebliğindeki otopark birim yapı bedelidir.
+                                </span>
+                              </div>
+
+                              <div className="space-y-1">
+                                <label htmlFor="parkingRegionalRatioInput" className={`text-xs font-semibold block ${textTitle}`}>
+                                  Belediye Bölge Katsayısı (Y)
+                                </label>
+                                <div className="flex items-center gap-2 min-h-10">
+                                  <input
+                                    id="parkingRegionalRatioInput"
+                                    type="range"
+                                    min="60"
+                                    max="100"
+                                    step="5"
+                                    value={params.parkingRegionalRatio !== undefined ? params.parkingRegionalRatio : 80}
+                                    onChange={(e) => onChangeParams({ parkingRegionalRatio: parseInt(e.target.value, 10) })}
+                                    className="flex-1 accent-indigo-600 cursor-pointer h-1.5 bg-slate-300 rounded-lg"
+                                  />
+                                  <span
+                                    className={`text-xs font-bold font-mono tabular-nums px-2 py-1 rounded-md border min-w-[52px] text-center ${
+                                      isDark
+                                        ? 'text-indigo-300 bg-indigo-500/15 border-indigo-500/30'
+                                        : 'text-indigo-700 bg-indigo-50 border-indigo-200'
+                                    }`}
+                                  >
+                                    %{params.parkingRegionalRatio !== undefined ? params.parkingRegionalRatio : 80}
+                                  </span>
+                                </div>
+                                <span className={`text-[11px] block leading-tight ${textMuted}`}>
+                                  Belediye meclis kararı bölgesel katsayısı (%60 – %100).
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Canlı Hesaplama Sonuçları */}
+                          <div
+                            className={`lg:col-span-6 rounded-xl border p-4 space-y-4 flex flex-col justify-between tabular-nums ${
+                              isDark
+                                ? 'bg-slate-900 border-slate-800'
+                                : 'bg-white border-slate-200'
+                            }`}
+                          >
+                            <div>
+                              <div
+                                className={`text-xs font-bold flex items-center justify-between border-b pb-2 mb-3 ${
+                                  isDark ? 'text-slate-100 border-slate-800' : 'text-slate-800 border-slate-100'
+                                }`}
+                              >
+                                <span>Mevzuat Özeti ve Harç Sonucu</span>
+                                {results.parkingFeeIsKentselDiscount && (
+                                  <span
+                                    className={`text-[11px] font-bold px-2 py-0.5 rounded-md border inline-flex items-center gap-1 ${
+                                      isDark
+                                        ? 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30'
+                                        : 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                                    }`}
+                                  >
+                                    <ShieldCheck className="w-3.5 h-3.5" />
+                                    %75 Kentsel İndirim Aktif
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-4">
+                                <div className={`p-2.5 rounded-lg border space-y-0.5 ${innerCardBg}`}>
+                                  <span className={`text-[10px] font-bold uppercase ${textMuted}`}>Zorunluluk</span>
+                                  <div className={`text-xs font-black font-mono ${textTitle}`}>
+                                    {results.parkingRequiredSpaces?.toLocaleString('tr-TR')} Araç
+                                  </div>
+                                </div>
+
+                                <div className={`p-2.5 rounded-lg border space-y-0.5 ${innerCardBg}`}>
+                                  <span className={`text-[10px] font-bold uppercase ${textMuted}`}>Eksik Araç</span>
+                                  <div className={`text-xs font-black font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                                    {results.parkingDeficientSpaces?.toLocaleString('tr-TR')} Araç
+                                  </div>
+                                </div>
+
+                                <div className={`p-2.5 rounded-lg border space-y-0.5 ${innerCardBg}`}>
+                                  <span className={`text-[10px] font-bold uppercase ${textMuted}`}>1 Araç Bedeli</span>
+                                  <div className={`text-xs font-black font-mono ${textTitle}`}>
+                                    {results.parkingBirimBedeli?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                                  </div>
+                                </div>
+
+                                <div className={`p-2.5 rounded-lg border space-y-0.5 ${innerCardBg}`}>
+                                  <span className={`text-[10px] font-bold uppercase ${textMuted}`}>Daire Başı Pay</span>
+                                  <div className={`text-xs font-black font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                                    {results.parkingFeePerFlat?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${innerCardBg}`}>
+                              <div>
+                                <span className={`text-[11px] font-bold uppercase block ${textMuted}`}>
+                                  Toplam Ödenecek Otopark Harcı ({results.parkingDeficientSpaces?.toLocaleString('tr-TR')} Araç)
+                                </span>
+                                <div className="flex items-baseline gap-2 mt-1">
+                                  <span className={`text-xl font-black font-mono ${textTitle}`}>
+                                    {results.parkingFeeActual?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                                  </span>
+                                  <span className={`text-xs font-semibold ${isDark ? 'text-indigo-300' : 'text-indigo-600'}`}>
+                                    (Daire başı: {results.parkingFeePerFlat?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL)
+                                  </span>
+                                </div>
+                                <span className={`text-[11px] block mt-0.5 ${textMuted}`}>
+                                  {results.parkingDeficientSpaces} Araç × {results.parkingBirimBedeli?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL {results.parkingFeeIsKentselDiscount ? '(%75 kentsel indirimli)' : ''}
+                                </span>
+                              </div>
+                              <div className="shrink-0">
+                                {params.parkingFeeMode === 'included' ? (
+                                  <div className="text-left sm:text-right">
+                                    <span
+                                      className={`inline-block text-xs font-bold px-2.5 py-1 rounded-lg border ${
+                                        isDark
+                                          ? 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30'
+                                          : 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                                      }`}
+                                    >
+                                      Teklife Dahil Edildi
+                                    </span>
+                                    <span className={`block text-[11px] mt-1 ${textMuted}`}>Müteahhit maliyetine dahil.</span>
+                                  </div>
+                                ) : (
+                                  <div className="text-left sm:text-right">
+                                    <span
+                                      className={`inline-block text-xs font-bold px-2.5 py-1 rounded-lg border ${
+                                        isDark
+                                          ? 'text-amber-300 bg-amber-500/15 border-amber-500/30'
+                                          : 'text-amber-800 bg-amber-50 border-amber-200'
+                                      }`}
+                                    >
+                                      Teklif Harici (İşveren Öder)
+                                    </span>
+                                    <span className={`block text-[11px] mt-1 ${textMuted}`}>Malikler/işveren belediyeye öder.</span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* MEVZUAT VE İMAR DENETİMİ PANELİ */}
+                    <div className={`pt-4 border-t ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+                      <ZoningAuditPanel params={params} theme={theme} defaultExpanded />
+                    </div>
+                  </div>
+                </details>
+              }
+            />
+          )}
+
+      {/* 3. AŞAMA: MİMARİ TASARIM VE YAPILANDIRMA */}
+      {workbenchStage === 3 && (() => {
+        const stage3Status = workbenchEvaluation.stages[3]?.status;
         const archBadge =
-          stage2Status === 'completed'
+          stage3Status === 'completed'
             ? {
                 label: 'Bina Planı Hazır',
                 classes: isDark
@@ -580,7 +1048,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   : 'bg-emerald-50 text-emerald-700 border-emerald-200',
                 isOk: true,
               }
-            : stage2Status === 'needs_check'
+            : stage3Status === 'needs_check'
             ? {
                 label: 'Bölüm Kontrolü Gerekli',
                 classes: isDark
@@ -602,10 +1070,10 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
             <div className={`flex flex-wrap items-start justify-between gap-3 pb-4 border-b ${isDark ? 'border-slate-800' : isGray ? 'border-slate-300' : 'border-slate-200/80'}`}>
               <div className="space-y-1 min-w-0">
                 <h2 className={`text-base sm:text-lg font-bold tracking-tight ${textTitle}`}>
-                  2. Mimari Tasarım ve Yapılandırma
+                  3. Mimari Tasarım ve Yapılandırma
                 </h2>
                 <p className={`text-xs leading-relaxed ${textMuted}`}>
-                  Kat sayısı, daire dağılımı, bodrum, çatı ve konsol çıkma kurgusunu belirleyin; 3. aşamada parsel ve imar sınırlarıyla eşleştirin.
+                  2. aşamadaki parsel ve taban oturumu sınırlarına göre kat sayısı, daire dağılımı, bodrum, çatı ve konsol çıkma kurgusunu belirleyin.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -621,15 +1089,15 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={() => goToStage(1, 'projectBaseAreaInput')}
+                  onClick={() => goToStage(2, 'projectBaseAreaInput')}
                   className={`min-h-9 rounded-lg border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors cursor-pointer ${focusRingClass} ${
                     isDark
                       ? 'border-emerald-800/70 bg-emerald-950/50 text-emerald-300 hover:bg-emerald-950'
                       : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
                   }`}
-                  title="Arsa ve taban oturumunu 1. aşamada düzenle"
+                  title="Arsa ve taban oturumunu 2. aşamada düzenle"
                 >
-                  Taban oturumu {params.baseBuildArea.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m² · 1. aşamada düzenle
+                  Taban oturumu {params.baseBuildArea.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m² · 2. aşamada düzenle
                 </button>
               </div>
             </div>
@@ -1594,7 +2062,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
           >
             <button
               type="button"
-              onClick={() => goToStage(1)}
+              onClick={() => goToStage(2)}
               className={`min-h-10 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer ${focusRingClass} ${
                 isDark
                   ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
@@ -1604,15 +2072,15 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
               }`}
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>1. Aşama: Müşteri Tanımı</span>
+              <span>2. Aşama: Arsa ve İmar Analizi</span>
             </button>
 
             <button
               type="button"
-              onClick={() => goToStage(3)}
+              onClick={() => goToStage(4)}
               className={`min-h-10 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer shrink-0 ${focusRingClass}`}
             >
-              <span>3. Aşama: Arsa ve İmar Analizi</span>
+              <span>4. Aşama: Malik Kayıt &amp; Tahsis</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -1620,304 +2088,25 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
         );
       })()}
 
-      {/* 3. AŞAMA: ARSA VE İMAR ANALİZİ (OTOPARK HARCI & MEVZUAT DENETİMİ DAHİL) */}
-      {workbenchStage === 3 && (
-        <Stage2LandAndZoning
-          params={params}
-          results={results}
-          onChangeParams={onChangeParams}
-          theme={theme}
-          evaluation={workbenchEvaluation}
-          activePoints={activePoints}
-          currentPolyBounds={currentPolyBounds}
-          currentPolyPerimeter={currentPolyPerimeter}
-          activeBuildingModelParams={activeBuildingModelParams}
-          onBaseAreaInputChange={handleBaseAreaInputChange}
-          onPolygonPointsChange={handlePolygonPointsChange}
-          onApplyPreset={handleApplyPreset}
-          onRequestDeleteBuilding={(b) => setPendingDeleteBuilding(b)}
-          onGoToStage={goToStage}
-          parkingAndAuditSlot={
-            <details className={`${bgCard} rounded-2xl p-4 border sm:p-6`}>
-              <summary className={`min-h-9 flex items-center cursor-pointer text-sm font-bold ${textTitle}`}>
-                Otopark harcı hesabı ve İstanbul imar mevzuatı denetimi (I-43 dahil)
-              </summary>
-              <div className="mt-4 space-y-5">
-                {/* OTOPARK HARCI HESAPLAMA MODÜLÜ */}
-                <div className="space-y-4">
-                  <div
-                    className={`flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-xl border ${
-                      isDark
-                        ? 'bg-indigo-500/10 border-indigo-500/30'
-                        : 'bg-indigo-50/50 border-indigo-200'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
-                        <Car className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <h3 className={`text-sm font-bold ${textTitle}`}>
-                          Otopark Harcı Hesaplama Modülü
-                        </h3>
-                        <p className={`text-xs leading-relaxed ${textMuted}`}>
-                          Otopark Yönetmeliği esaslarına göre arsa payı, yapı yaklaşık maliyeti, bölgesel katsayı ve kentsel dönüşüm %75 yasal indirimiyle harç analizi.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <label htmlFor="parkingFeeModeSelect" className={`text-xs font-bold whitespace-nowrap ${textTitle}`}>
-                        Teklife Etkisi:
-                      </label>
-                      <select
-                        id="parkingFeeModeSelect"
-                        value={params.parkingFeeMode || 'excluded'}
-                        onChange={(e) => onChangeParams({ parkingFeeMode: e.target.value as any })}
-                        className={`min-h-10 text-xs font-bold px-3 py-2 rounded-xl border cursor-pointer ${inputBg}`}
-                      >
-                        <option value="none">Hesaplamayı Kapat</option>
-                        <option value="excluded">Teklif Harici (İşveren Öder)</option>
-                        <option value="included">Teklife Dahil (Müteahhit Öder)</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {params.parkingFeeMode !== 'none' && (
-                    <div className={`grid grid-cols-1 lg:grid-cols-12 gap-5 p-4 rounded-xl border ${innerCardBg}`}>
-                      {/* Parametre Girdileri */}
-                      <div className="lg:col-span-6 space-y-4">
-                        <h4 className={`text-xs font-bold uppercase tracking-wider ${textTitle}`}>
-                          Harcı Etkileyen Mevzuat Parametreleri
-                        </h4>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                          <div className="space-y-1">
-                            <label htmlFor="providedParkingSpacesInput" className={`text-xs font-semibold block ${textTitle}`}>
-                              Yapılan Otopark Sayısı (Adet)
-                            </label>
-                            <input
-                              id="providedParkingSpacesInput"
-                              type="number"
-                              min="0"
-                              value={params.providedParkingSpaces !== undefined ? params.providedParkingSpaces : 0}
-                              onChange={(e) => onChangeParams({ providedParkingSpaces: Math.max(0, parseInt(e.target.value, 10) || 0) })}
-                              placeholder="Yapılan otopark sayısı"
-                              className={`w-full min-h-10 text-xs font-bold font-mono tabular-nums px-3 py-2 rounded-xl border ${inputBg}`}
-                            />
-                            <span className={`text-[11px] block leading-tight ${textMuted}`}>
-                              Parselde yapılan otopark adedi zorunlu miktarı düşürür.
-                            </span>
-                          </div>
-
-                          <div className="space-y-1">
-                            <label htmlFor="parkingLandTaxValueInput" className={`text-xs font-semibold block ${textTitle}`}>
-                              Emlak Vergisi Arsa m² Değeri (A)
-                            </label>
-                            <div className="relative flex items-center">
-                              <input
-                                id="parkingLandTaxValueInput"
-                                type="number"
-                                min="0"
-                                value={params.parkingLandTaxValue !== undefined ? params.parkingLandTaxValue : 12000}
-                                onChange={(e) => onChangeParams({ parkingLandTaxValue: Math.max(0, parseFloat(e.target.value) || 0) })}
-                                placeholder="Emlak vergisi değeri"
-                                className={`w-full min-h-10 text-xs font-bold font-mono tabular-nums pl-3 pr-9 py-2 rounded-xl border ${inputBg}`}
-                              />
-                              <span className={`absolute right-3 text-xs font-bold font-mono ${textMuted}`}>TL</span>
-                            </div>
-                            <span className={`text-[11px] block leading-tight ${textMuted}`}>
-                              Belediye emlak vergisi arsa rayiç m² bedelidir.
-                            </span>
-                          </div>
-
-                          <div className="space-y-1">
-                            <label htmlFor="parkingBuildingCostValueInput" className={`text-xs font-semibold block ${textTitle}`}>
-                              Yapı Yaklaşık Birim Maliyeti (B)
-                            </label>
-                            <div className="relative flex items-center">
-                              <input
-                                id="parkingBuildingCostValueInput"
-                                type="number"
-                                min="0"
-                                value={params.parkingBuildingCostValue !== undefined ? params.parkingBuildingCostValue : 9000}
-                                onChange={(e) => onChangeParams({ parkingBuildingCostValue: Math.max(0, parseFloat(e.target.value) || 0) })}
-                                placeholder="Maliye birim değeri"
-                                className={`w-full min-h-10 text-xs font-bold font-mono tabular-nums pl-3 pr-9 py-2 rounded-xl border ${inputBg}`}
-                              />
-                              <span className={`absolute right-3 text-xs font-bold font-mono ${textMuted}`}>TL</span>
-                            </div>
-                            <span className={`text-[11px] block leading-tight ${textMuted}`}>
-                              Bakanlık tebliğindeki otopark birim yapı bedelidir.
-                            </span>
-                          </div>
-
-                          <div className="space-y-1">
-                            <label htmlFor="parkingRegionalRatioInput" className={`text-xs font-semibold block ${textTitle}`}>
-                              Belediye Bölge Katsayısı (Y)
-                            </label>
-                            <div className="flex items-center gap-2 min-h-10">
-                              <input
-                                id="parkingRegionalRatioInput"
-                                type="range"
-                                min="60"
-                                max="100"
-                                step="5"
-                                value={params.parkingRegionalRatio !== undefined ? params.parkingRegionalRatio : 80}
-                                onChange={(e) => onChangeParams({ parkingRegionalRatio: parseInt(e.target.value, 10) })}
-                                className="flex-1 accent-indigo-600 cursor-pointer h-1.5 bg-slate-300 rounded-lg"
-                              />
-                              <span
-                                className={`text-xs font-bold font-mono tabular-nums px-2 py-1 rounded-md border min-w-[52px] text-center ${
-                                  isDark
-                                    ? 'text-indigo-300 bg-indigo-500/15 border-indigo-500/30'
-                                    : 'text-indigo-700 bg-indigo-50 border-indigo-200'
-                                }`}
-                              >
-                                %{params.parkingRegionalRatio !== undefined ? params.parkingRegionalRatio : 80}
-                              </span>
-                            </div>
-                            <span className={`text-[11px] block leading-tight ${textMuted}`}>
-                              Belediye meclis kararı bölgesel katsayısı (%60 – %100).
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Canlı Hesaplama Sonuçları */}
-                      <div
-                        className={`lg:col-span-6 rounded-xl border p-4 space-y-4 flex flex-col justify-between tabular-nums ${
-                          isDark
-                            ? 'bg-slate-900 border-slate-800'
-                            : 'bg-white border-slate-200'
-                        }`}
-                      >
-                        <div>
-                          <div
-                            className={`text-xs font-bold flex items-center justify-between border-b pb-2 mb-3 ${
-                              isDark ? 'text-slate-100 border-slate-800' : 'text-slate-800 border-slate-100'
-                            }`}
-                          >
-                            <span>Mevzuat Özeti ve Harç Sonucu</span>
-                            {results.parkingFeeIsKentselDiscount && (
-                              <span
-                                className={`text-[11px] font-bold px-2 py-0.5 rounded-md border inline-flex items-center gap-1 ${
-                                  isDark
-                                    ? 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30'
-                                    : 'text-emerald-800 bg-emerald-50 border-emerald-200'
-                                }`}
-                              >
-                                <ShieldCheck className="w-3.5 h-3.5" />
-                                %75 Kentsel İndirim Aktif
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-4">
-                            <div className={`p-2.5 rounded-lg border space-y-0.5 ${innerCardBg}`}>
-                              <span className={`text-[10px] font-bold uppercase ${textMuted}`}>Zorunluluk</span>
-                              <div className={`text-xs font-black font-mono ${textTitle}`}>
-                                {results.parkingRequiredSpaces?.toLocaleString('tr-TR')} Araç
-                              </div>
-                            </div>
-
-                            <div className={`p-2.5 rounded-lg border space-y-0.5 ${innerCardBg}`}>
-                              <span className={`text-[10px] font-bold uppercase ${textMuted}`}>Eksik Araç</span>
-                              <div className={`text-xs font-black font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
-                                {results.parkingDeficientSpaces?.toLocaleString('tr-TR')} Araç
-                              </div>
-                            </div>
-
-                            <div className={`p-2.5 rounded-lg border space-y-0.5 ${innerCardBg}`}>
-                              <span className={`text-[10px] font-bold uppercase ${textMuted}`}>1 Araç Bedeli</span>
-                              <div className={`text-xs font-black font-mono ${textTitle}`}>
-                                {results.parkingBirimBedeli?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                              </div>
-                            </div>
-
-                            <div className={`p-2.5 rounded-lg border space-y-0.5 ${innerCardBg}`}>
-                              <span className={`text-[10px] font-bold uppercase ${textMuted}`}>Daire Başı Pay</span>
-                              <div className={`text-xs font-black font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
-                                {results.parkingFeePerFlat?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${innerCardBg}`}>
-                          <div>
-                            <span className={`text-[11px] font-bold uppercase block ${textMuted}`}>
-                              Toplam Ödenecek Otopark Harcı ({results.parkingDeficientSpaces?.toLocaleString('tr-TR')} Araç)
-                            </span>
-                            <div className="flex items-baseline gap-2 mt-1">
-                              <span className={`text-xl font-black font-mono ${textTitle}`}>
-                                {results.parkingFeeActual?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                              </span>
-                              <span className={`text-xs font-semibold ${isDark ? 'text-indigo-300' : 'text-indigo-600'}`}>
-                                (Daire başı: {results.parkingFeePerFlat?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL)
-                              </span>
-                            </div>
-                            <span className={`text-[11px] block mt-0.5 ${textMuted}`}>
-                              {results.parkingDeficientSpaces} Araç × {results.parkingBirimBedeli?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL {results.parkingFeeIsKentselDiscount ? '(%75 kentsel indirimli)' : ''}
-                            </span>
-                          </div>
-                          <div className="shrink-0">
-                            {params.parkingFeeMode === 'included' ? (
-                              <div className="text-left sm:text-right">
-                                <span
-                                  className={`inline-block text-xs font-bold px-2.5 py-1 rounded-lg border ${
-                                    isDark
-                                      ? 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30'
-                                      : 'text-emerald-800 bg-emerald-50 border-emerald-200'
-                                  }`}
-                                >
-                                  Teklife Dahil Edildi
-                                </span>
-                                <span className={`block text-[11px] mt-1 ${textMuted}`}>Müteahhit maliyetine dahil.</span>
-                              </div>
-                            ) : (
-                              <div className="text-left sm:text-right">
-                                <span
-                                  className={`inline-block text-xs font-bold px-2.5 py-1 rounded-lg border ${
-                                    isDark
-                                      ? 'text-amber-300 bg-amber-500/15 border-amber-500/30'
-                                      : 'text-amber-800 bg-amber-50 border-amber-200'
-                                  }`}
-                                >
-                                  Teklif Harici (İşveren Öder)
-                                </span>
-                                <span className={`block text-[11px] mt-1 ${textMuted}`}>Malikler/işveren belediyeye öder.</span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* MEVZUAT VE İMAR DENETİMİ PANELİ (Tek tıkla açık gelir — çift katlama kaldırıldı) */}
-                <div className={`pt-4 border-t ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
-                  <ZoningAuditPanel params={params} theme={theme} defaultExpanded />
-                </div>
-              </div>
-            </details>
-          }
-        />
-      )}
-
-      {/* 4. AŞAMA: MALİK PAYLAŞIMI VE TİCARİ MODEL */}
+      {/* 4. AŞAMA: MALİK KAYIT DEFTERİ, TAHSİS VE PAYLAŞIM */}
       {workbenchStage === 4 && (
-        <div className="space-y-4 animate-fade-in">
+        <div className="space-y-5 animate-fade-in">
+          <Stage4LandownerRegistry
+            params={params}
+            onChangeParams={onChangeParams}
+            theme={theme}
+          />
+
           <OwnersTab
             params={params}
             results={results}
             onChangeParams={onChangeParams}
             onCalculate={onCalculate}
-            onNavigateToUnits={() => goToStage(2)}
+            onNavigateToUnits={() => goToStage(3)}
             onNavigateToCost={() => goToStage(7)}
             onNavigateToOffer={() => goToStage(8, undefined, { stage8SubView: 'offer' })}
-            onNavigateToPricing={() => goToStage(1, 'stage2OfferUnitPriceInput')}
-            onNavigateToLandowners={() => goToStage(1, 'stage1LandownersSection')}
+            onNavigateToPricing={() => goToStage(7, 'stage2OfferUnitPriceInput', { stage6SubView: 'cost' })}
+            onNavigateToLandowners={() => focusDomTarget('stage1LandownersSection', true)}
             theme={theme}
           />
 
@@ -1936,7 +2125,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
               }`}
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>3. Aşama: Arsa ve İmar Analizi</span>
+              <span>3. Aşama: Mimari Tasarım</span>
             </button>
 
             <button
@@ -1962,8 +2151,8 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
           projectAddress={params.projectAddress}
           landArea={params.landArea}
           onUpdateParams={handleUpdateBuildingModel}
-          onNavigateToSetup={() => goToStage(3)}
-          onNavigateToArchitecture={() => goToStage(2)}
+          onNavigateToSetup={() => goToStage(2)}
+          onNavigateToArchitecture={() => goToStage(3)}
           onNavigateToSpecification={() => goToStage(6)}
           onNavigateToOwners={() => goToStage(4)}
           onNavigateToOffer={() => goToStage(8, undefined, { stage8SubView: 'offer' })}
@@ -3072,7 +3261,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                         Teslim süresi ve teklif birim m² fiyatı doğrudan maliyet ve takvim hesabını günceller
                       </span>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                       {/* Teslim Süresi */}
                       <div>
                         <label htmlFor="stage6DurationSelect" className={`block text-[11px] font-bold uppercase mb-1 ${textMuted}`}>
@@ -3128,18 +3317,52 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                         </div>
                       </div>
 
-                      <div className="self-end">
-                        <button
-                          type="button"
-                          onClick={() => goToStage(1, 'stage2OfferUnitPriceInput')}
-                          className={`w-full min-h-10 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${focusRingClass} ${
-                            isDark
-                              ? 'border-indigo-700 bg-indigo-950/60 hover:bg-indigo-950 text-indigo-200'
-                              : 'border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800'
-                          }`}
-                        >
-                          Teklif m² fiyatlarını düzenle (1. Aşama)
-                        </button>
+                      {/* Konut Teklif Birim m² Fiyatı */}
+                      <div>
+                        <label htmlFor="stage2OfferUnitPriceInput" className={`block text-[11px] font-bold uppercase mb-1 ${textMuted}`}>
+                          Konut Teklif m² Fiyatı
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            id="stage2OfferUnitPriceInput"
+                            type="number"
+                            min="0"
+                            step="500"
+                            value={params.manualFlatUnitPrice ?? ''}
+                            onChange={(e) =>
+                              onChangeParams({
+                                manualFlatUnitPrice: parseOptionalPositiveNumber(e.target.value),
+                              })
+                            }
+                            placeholder={`Oto (${Math.round(results.grossCostPerSqM || 0).toLocaleString('tr-TR')})`}
+                            className={`w-full min-h-10 text-xs font-mono tabular-nums font-bold px-2.5 py-2 rounded-lg border ${inputBg} ${focusRingClass}`}
+                          />
+                          <span className={`text-xs font-bold shrink-0 ${textMuted}`}>₺/m²</span>
+                        </div>
+                      </div>
+
+                      {/* Dükkân Teklif Birim m² Fiyatı */}
+                      <div>
+                        <label htmlFor="stage2ShopOfferUnitPriceInput" className={`block text-[11px] font-bold uppercase mb-1 ${textMuted}`}>
+                          Dükkân Teklif m² Fiyatı
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            id="stage2ShopOfferUnitPriceInput"
+                            type="number"
+                            min="0"
+                            step="500"
+                            value={params.manualShopUnitPrice ?? ''}
+                            onChange={(e) =>
+                              onChangeParams({
+                                manualShopUnitPrice: parseOptionalPositiveNumber(e.target.value),
+                              })
+                            }
+                            placeholder={`Oto (${Math.round(results.grossCostPerSqM || 0).toLocaleString('tr-TR')})`}
+                            className={`w-full min-h-10 text-xs font-mono tabular-nums font-bold px-2.5 py-2 rounded-lg border ${inputBg} ${focusRingClass}`}
+                          />
+                          <span className={`text-xs font-bold shrink-0 ${textMuted}`}>₺/m²</span>
+                        </div>
                       </div>
                     </div>
                   </div>

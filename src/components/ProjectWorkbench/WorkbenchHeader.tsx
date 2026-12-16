@@ -195,17 +195,17 @@ export const WorkbenchHeader: React.FC<WorkbenchHeaderProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onSelectStage?.(1, 'projectLandAreaInput')}
+              onClick={() => onSelectStage?.(2, 'projectLandAreaInput')}
               className={`whitespace-nowrap hover:text-indigo-500 transition-colors cursor-pointer rounded-md ${focusRingClass}`}
-              title="Arsa alanını düzenle (1. Aşama)"
+              title="Arsa alanını düzenle (2. Aşama)"
             >
               Arsa: <strong className={`${textStrong} font-mono`}>{(params.landArea || 0).toLocaleString('tr-TR')} m²</strong>
             </button>
             <button
               type="button"
-              onClick={() => onSelectStage?.(2, 'minimalFloorCountInput')}
+              onClick={() => onSelectStage?.(3, 'minimalFloorCountInput')}
               className={`whitespace-nowrap hover:text-indigo-500 transition-colors cursor-pointer rounded-md ${focusRingClass}`}
-              title="Mimari tasarıma git (2. Aşama)"
+              title="Mimari tasarıma git (3. Aşama)"
             >
               İnşaat: <strong className={`${textStrong} font-mono`}>{Math.round(results.totalArea || 0).toLocaleString('tr-TR')} m²</strong>
             </button>
@@ -245,11 +245,21 @@ export const WorkbenchHeader: React.FC<WorkbenchHeaderProps> = ({
                   : 'border-slate-300 bg-white text-slate-800'
               }`}
             >
-              {projectStages.map((stage) => (
-                <option key={stage.id} value={stage.step}>
-                  {stage.label}
-                </option>
-              ))}
+              {projectStages.map((stage) => {
+                const stEval = stage.step ? evaluation?.stages[stage.step] : undefined;
+                const suffix =
+                  stEval && !stEval.canEnter
+                    ? ' (Kilitli)'
+                    : stEval?.hasUpstreamChange
+                    ? ' (Kontrol)'
+                    : '';
+                return (
+                  <option key={stage.id} value={stage.step}>
+                    {stage.label}
+                    {suffix}
+                  </option>
+                );
+              })}
             </select>
           )}
 

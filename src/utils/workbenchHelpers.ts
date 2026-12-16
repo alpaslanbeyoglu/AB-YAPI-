@@ -141,7 +141,7 @@ export const PROJECT_TYPE_OPTIONS: readonly ProjectTypeMeta[] = [
     model: 'contractorShare',
     label: 'Kat Karşılığı',
     desc: 'Arsa payı karşılığı daire ve gelir paylaşım modeli.',
-    operatorImpact: '7. Aşamada müteahhit daire tahsisi ve pay oranı gerektirir.',
+    operatorImpact: '4. Aşamada müteahhit daire tahsisi ve pay oranı gerektirir.',
   },
   {
     id: 'muteahhitlik',

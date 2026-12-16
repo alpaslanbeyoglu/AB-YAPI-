@@ -4,15 +4,17 @@ import {
   Check,
   ChevronRight,
   ChevronsUpDown,
+  Lock,
   PanelLeft,
   PanelLeftClose,
   Plus,
   Settings2,
 } from 'lucide-react';
 import { Logo } from './Logo';
-import { TabCategoryId, TabConfig, TabId } from '../config/tabs';
+import { STANDALONE_TAB_TO_WORKBENCH_STAGE, TabCategoryId, TabConfig, TabId } from '../config/tabs';
 import { AppTheme, SavedProjectData } from '../types';
 import { normalizeArchiveAddressKey } from '../utils/projectArchive';
+import { WorkbenchEvaluation } from './ProjectWorkbench/WorkbenchLiveSummary';
 
 export interface CategorizedTabGroup {
   id: TabCategoryId;
@@ -40,6 +42,7 @@ export interface SidebarNavProps {
   onOpenMenuSettings?: () => void;
   userPhotoUrl?: string | null;
   userName?: string | null;
+  evaluation?: WorkbenchEvaluation;
 }
 
 interface CollapsedTooltipState {
@@ -68,6 +71,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
   onOpenMenuSettings,
   userPhotoUrl,
   userName,
+  evaluation,
 }) => {
   const isGray = theme === 'gray';
   const isDark = theme === 'dark';
@@ -568,22 +572,29 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
                 const isActive =
                   activeTab === tab.id ||
                   (tab.id === 'kurulum' && isStudioContextActive);
+                const mappedStage =
+                  tab.id !== 'kurulum' ? STANDALONE_TAB_TO_WORKBENCH_STAGE[tab.id] : undefined;
+                const tabStageEval = mappedStage ? evaluation?.stages?.[mappedStage] : undefined;
+                const isTabLocked = Boolean(tabStageEval && !tabStageEval.canEnter);
                 const hasCollapsedStages = !sidebarOpen && tab.id === 'kurulum' && Boolean(tab.subTabs?.length);
                 const activeStageLabel =
                   tab.id === 'kurulum' && activeSidebarStage
                     ? tab.subTabs?.find((s) => s.step === activeSidebarStage)?.label
                     : undefined;
-                const tooltipDetail =
-                  tab.id === 'gecmis'
-                    ? `${archiveProjectCount} kayıtlı proje`
-                    : hasCollapsedStages
-                    ? activeStageLabel || '9 aşamalı stüdyo akışı'
-                    : undefined;
+                const tooltipDetail = isTabLocked
+                  ? tabStageEval?.lockedReason || 'Önceki zorunlu adımları tamamlayın'
+                  : tab.id === 'gecmis'
+                  ? `${archiveProjectCount} kayıtlı proje`
+                  : hasCollapsedStages
+                  ? activeStageLabel || '9 aşamalı stüdyo akışı'
+                  : undefined;
                 const buttonTitle =
                   tab.id === 'gecmis'
                     ? `${tab.shortLabel} (${archiveProjectCount})`
                     : hasCollapsedStages
                     ? `${tab.shortLabel} (9 Aşama)`
+                    : isTabLocked
+                    ? `${tab.shortLabel} (Kilitli)`
                     : tab.shortLabel;
 
                 return (
@@ -608,7 +619,13 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
                         showCollapsedTooltip(e.currentTarget, tab.shortLabel, tooltipDetail)
                       }
                       onBlur={hideCollapsedTooltip}
-                      title={sidebarOpen ? tab.label : buttonTitle}
+                      title={
+                        sidebarOpen
+                          ? isTabLocked && tabStageEval?.lockedReason
+                            ? tabStageEval.lockedReason
+                            : tab.label
+                          : buttonTitle
+                      }
                       aria-label={!sidebarOpen ? buttonTitle : undefined}
                       aria-current={isActive ? 'page' : undefined}
                       aria-expanded={hasCollapsedStages ? Boolean(stageFlyoutPos) : undefined}
@@ -618,6 +635,12 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
                       } py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap overflow-hidden group cursor-pointer relative ${focusRingClass} ${
                         isActive
                           ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/20'
+                          : isTabLocked
+                          ? isDark
+                            ? 'text-slate-400 opacity-75 hover:text-slate-200 hover:bg-slate-800/70'
+                            : isGray
+                            ? 'text-slate-600 opacity-75 hover:text-slate-900 hover:bg-slate-200/70'
+                            : 'text-slate-500 opacity-75 hover:text-slate-800 hover:bg-slate-100/80'
                           : isDark
                           ? 'text-slate-300 hover:text-white hover:bg-slate-800'
                           : isGray
@@ -638,6 +661,18 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
                         <span className="truncate flex-1 text-left font-semibold">
                           {tab.shortLabel}
                         </span>
+                      )}
+                      {sidebarOpen && isTabLocked && !isActive && (
+                        <Lock
+                          aria-hidden="true"
+                          className="w-3.5 h-3.5 shrink-0 text-amber-500"
+                        />
+                      )}
+                      {!sidebarOpen && isTabLocked && !isActive && (
+                        <Lock
+                          aria-hidden="true"
+                          className="w-2.5 h-2.5 absolute top-1.5 right-1.5 text-amber-500"
+                        />
                       )}
                       {sidebarOpen && tab.id === 'gecmis' && (
                         <span
@@ -691,11 +726,21 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
                       >
                         {tab.subTabs.map((sub) => {
                           const isSubActive = activeSidebarStage === sub.step;
+                          const subEval = sub.step ? evaluation?.stages?.[sub.step] : undefined;
+                          const isSubLocked = Boolean(subEval && !subEval.canEnter);
+                          const needsCheck = Boolean(!isSubLocked && subEval?.hasUpstreamChange);
                           return (
                             <button
                               key={sub.id}
                               type="button"
                               aria-current={isSubActive ? 'step' : undefined}
+                              title={
+                                isSubLocked
+                                  ? subEval?.lockedReason || sub.label
+                                  : needsCheck
+                                  ? subEval?.needsReviewReason || 'Üst adım güncellendi; kontrol gerekli'
+                                  : sub.label
+                              }
                               onClick={(e) => {
                                 e.stopPropagation();
                                 if (sub.step) onSelectWorkbenchStage(sub.step);
@@ -705,6 +750,10 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
                                   ? isDark
                                     ? 'bg-indigo-500/20 text-indigo-200 font-semibold ring-1 ring-indigo-500/40'
                                     : 'bg-indigo-50 text-indigo-700 font-semibold ring-1 ring-indigo-200/70'
+                                  : isSubLocked
+                                  ? isDark
+                                    ? 'text-slate-500 opacity-75 hover:text-slate-300 hover:bg-slate-800/60'
+                                    : 'text-slate-500 opacity-75 hover:text-slate-800 hover:bg-slate-100/70'
                                   : isDark
                                   ? 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'
                                   : isGray
@@ -713,14 +762,25 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
                               }`}
                             >
                               <span className="truncate">{sub.label}</span>
-                              {isSubActive && (
-                                <ChevronRight
-                                  aria-hidden="true"
-                                  className={`w-3.5 h-3.5 shrink-0 ${
-                                    isDark ? 'text-indigo-300' : 'text-indigo-600'
-                                  }`}
-                                />
-                              )}
+                              <span className="flex items-center gap-1 shrink-0">
+                                {isSubLocked && (
+                                  <Lock aria-hidden="true" className="w-3 h-3 text-amber-500" />
+                                )}
+                                {needsCheck && (
+                                  <span
+                                    aria-label="Kontrol gerekli"
+                                    className="w-1.5 h-1.5 rounded-full bg-amber-500"
+                                  />
+                                )}
+                                {isSubActive && (
+                                  <ChevronRight
+                                    aria-hidden="true"
+                                    className={`w-3.5 h-3.5 shrink-0 ${
+                                      isDark ? 'text-indigo-300' : 'text-indigo-600'
+                                    }`}
+                                  />
+                                )}
+                              </span>
                             </button>
                           );
                         })}
@@ -802,12 +862,22 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
           <div className="space-y-0.5 pt-0.5 max-h-[340px] overflow-y-auto">
             {workbenchTab.subTabs.map((sub) => {
               const isSubActive = isStudioContextActive && activeSidebarStage === sub.step;
+              const subEval = sub.step ? evaluation?.stages?.[sub.step] : undefined;
+              const isSubLocked = Boolean(subEval && !subEval.canEnter);
+              const needsCheck = Boolean(!isSubLocked && subEval?.hasUpstreamChange);
               return (
                 <button
                   key={sub.id}
                   type="button"
                   role="menuitem"
                   aria-current={isSubActive ? 'step' : undefined}
+                  title={
+                    isSubLocked
+                      ? subEval?.lockedReason || sub.label
+                      : needsCheck
+                      ? subEval?.needsReviewReason || 'Üst adım güncellendi; kontrol gerekli'
+                      : sub.label
+                  }
                   onClick={() => {
                     setStageFlyoutPos(null);
                     if (sub.step) onSelectWorkbenchStage(sub.step);
@@ -817,20 +887,35 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
                       ? isDark
                         ? 'bg-indigo-500/20 text-indigo-200 font-semibold'
                         : 'bg-indigo-50 text-indigo-700 font-semibold'
+                      : isSubLocked
+                      ? isDark
+                        ? 'text-slate-500 opacity-75 hover:bg-slate-800/70 font-medium'
+                        : 'text-slate-500 opacity-75 hover:bg-slate-50 font-medium'
                       : isDark
                       ? 'text-slate-300 hover:bg-slate-800 hover:text-white font-medium'
                       : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900 font-medium'
                   }`}
                 >
                   <span className="truncate">{sub.label}</span>
-                  {isSubActive && (
-                    <ChevronRight
-                      aria-hidden="true"
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        isDark ? 'text-indigo-300' : 'text-indigo-600'
-                      }`}
-                    />
-                  )}
+                  <span className="flex items-center gap-1 shrink-0">
+                    {isSubLocked && (
+                      <Lock aria-hidden="true" className="w-3 h-3 text-amber-500" />
+                    )}
+                    {needsCheck && (
+                      <span
+                        aria-label="Kontrol gerekli"
+                        className="w-1.5 h-1.5 rounded-full bg-amber-500"
+                      />
+                    )}
+                    {isSubActive && (
+                      <ChevronRight
+                        aria-hidden="true"
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          isDark ? 'text-indigo-300' : 'text-indigo-600'
+                        }`}
+                      />
+                    )}
+                  </span>
                 </button>
               );
             })}

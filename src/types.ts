@@ -491,9 +491,12 @@ export interface ProjectParams {
   priceAdjustmentMode?: 'fixed' | 'indexed';
 
   // Landowners (Arsa Malikleri Kayıt Defteri - Opsiyonel)
-  landownerCount?: number; // 1. aşamada belirlenen toplam arsa sahibi (malik) sayısı
+  landownerCount?: number; // 4. aşamada belirlenen toplam arsa sahibi (malik) sayısı
   ownerDistributionMode?: 'auto' | 'manual'; // Maliklerin bağımsız bölümlere dağıtım modu
   landowners?: LandownerItem[];
+
+  // Aşama Onay ve Üst Adım Bağımlılık İzleri (Gatekeeper)
+  stageReviewStamps?: Partial<Record<number, string>>;
 
   // Flats
   flats: FlatItem[];

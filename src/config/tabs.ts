@@ -36,13 +36,13 @@ export interface WorkbenchStageMeta {
 }
 
 export const WORKBENCH_STAGES: WorkbenchStageMeta[] = [
-  { id: 1, subTabId: 'step-1', title: '1. Müşteri ve Proje Tanımlama', desc: 'Kimlik, adres ve proje modeli', icon: Home },
-  { id: 2, subTabId: 'step-2', title: '2. Mimari Tasarım ve Yapılandırma', desc: 'Kat, cephe, daire matrisi', icon: Layers },
-  { id: 3, subTabId: 'step-3', title: '3. Arsa ve İmar Analizi', desc: 'Parsel, TAKS/KAKS, imar, otopark', icon: Compass },
-  { id: 4, subTabId: 'step-4', title: '4. Malik Paylaşımı ve Ticari Model', desc: 'Malik CRM, pay ve destekler', icon: Users },
-  { id: 5, subTabId: 'step-5', title: '5. 3D Tasarım ve Görselleştirme', desc: '3D model, AI render ve güneş', icon: Box },
+  { id: 1, subTabId: 'step-1', title: '1. Müşteri ve Proje Tanımlama', desc: 'Kimlik, adres ve sözleşme modeli', icon: Home },
+  { id: 2, subTabId: 'step-2', title: '2. Arsa ve İmar Analizi', desc: 'Parsel, oturum, TAKS/KAKS, imar', icon: Compass },
+  { id: 3, subTabId: 'step-3', title: '3. Mimari Tasarım ve Yapılandırma', desc: 'Kat, daire, bodrum, çatı ve çıkma', icon: Layers },
+  { id: 4, subTabId: 'step-4', title: '4. Malik Kayıt, Tahsis ve Paylaşım', desc: 'Malik defteri, kat dağılımı ve haklar', icon: Users },
+  { id: 5, subTabId: 'step-5', title: '5. 3D Tasarım ve Görselleştirme', desc: '3D model, cephe ve güneş analizi', icon: Box },
   { id: 6, subTabId: 'step-6', title: '6. Teknik Şartname ve Metraj', desc: 'Şartname, keşif ve donanım', icon: FileSpreadsheet },
-  { id: 7, subTabId: 'step-7', title: '7. Maliyet ve Fizibilite', desc: 'Bütçe, rayiç ve CFO raporu', icon: DollarSign },
+  { id: 7, subTabId: 'step-7', title: '7. Maliyet ve Fizibilite', desc: 'Birim m² fiyatı, bütçe ve CFO', icon: DollarSign },
   { id: 8, subTabId: 'step-8', title: '8. Teklif ve Sözleşme', desc: 'Müşteri teklifi ve sözleşme', icon: FileText },
   { id: 9, subTabId: 'step-9', title: '9. Proje ve Şantiye Yönetimi', desc: 'İcra, taşeron ve arşiv', icon: Hammer },
 ];

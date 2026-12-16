@@ -26,7 +26,11 @@ import {
   evaluateWorkbenchProject,
   WorkbenchNavigationRequest,
   WorkbenchStageNavigationOptions,
+  WorkbenchEvaluation,
   isStage6CostFocusField,
+  resolveGuardedStageTarget,
+  resolveGuardedTabTarget,
+  buildStageReviewStampPatch,
 } from './components/ProjectWorkbench/WorkbenchLiveSummary';
 
 // Resilient lazy loader for secondary tabs that retries once on network hiccups
@@ -61,6 +65,7 @@ import {
   TabConfig,
   TabId,
   TAB_CATEGORIES,
+  STANDALONE_TAB_TO_WORKBENCH_STAGE,
   isProjectStudioTab,
   mergeSavedTabsConfig,
   resolveSidebarActiveStage,
@@ -95,6 +100,7 @@ import {
   syncFlatsContractorShareFlags,
   syncProjectParamsToBuildingModel,
 } from './utils/workflowConsistencyUtils';
+import { isProjectAddressSaved } from './utils/workbenchHelpers';
 import {
   ProjectParams,
   CalculationResult,
@@ -437,7 +443,12 @@ export default function App() {
     }, 120);
   };
 
-  const navigateToWorkbenchStage = useCallback((
+  const latestEvaluationRef = useRef<WorkbenchEvaluation | null>(null);
+  const latestParamsRef = useRef<ProjectParams | null>(null);
+  const showNotificationRef = useRef<(type: 'success' | 'error', message: string) => void>(() => {});
+  const updateCalculatorParamsRef = useRef<(updates: ProjectParams | Partial<ProjectParams>) => void>(() => {});
+
+  const dispatchWorkbenchNavigation = useCallback((
     stage: number,
     focusFieldId?: string,
     options?: WorkbenchStageNavigationOptions
@@ -458,6 +469,39 @@ export default function App() {
     setActiveTab('kurulum');
   }, []);
 
+  const navigateToWorkbenchStage = useCallback((
+    stage: number,
+    focusFieldId?: string,
+    options?: WorkbenchStageNavigationOptions
+  ) => {
+    const normalized = Math.min(9, Math.max(1, stage));
+    const evalSnap = latestEvaluationRef.current;
+    if (!evalSnap) {
+      dispatchWorkbenchNavigation(normalized, focusFieldId, options);
+      return;
+    }
+
+    const guard = resolveGuardedStageTarget(evalSnap, normalized, focusFieldId, options);
+    if (!guard.allowed && guard.blockedReason) {
+      showNotificationRef.current('error', guard.blockedReason);
+      dispatchWorkbenchNavigation(guard.targetStage, guard.focusFieldId);
+      return;
+    }
+
+    if (guard.targetStage > 1 && !evalSnap.stages[guard.targetStage]?.hasUpstreamChange && latestParamsRef.current) {
+      const stampPatch = buildStageReviewStampPatch(
+        latestParamsRef.current,
+        guard.targetStage,
+        evalSnap.upstreamFingerprints
+      );
+      if (stampPatch) {
+        updateCalculatorParamsRef.current(stampPatch);
+      }
+    }
+
+    dispatchWorkbenchNavigation(guard.targetStage, guard.focusFieldId, guard.options);
+  }, [dispatchWorkbenchNavigation]);
+
   const handleSummaryChipNavigate = (itemId: string) => {
     let targetTab: TabId = 'kurulum';
     let targetId = '';
@@ -466,27 +510,27 @@ export default function App() {
     switch (itemId) {
       case 'taban-alani':
         targetTab = 'kurulum';
-        setupStep = 1;
+        setupStep = 2;
         targetId = 'projectBaseAreaInput';
         break;
       case 'cikmali-taban':
         targetTab = 'kurulum';
-        setupStep = 2;
+        setupStep = 3;
         targetId = 'stage3CantileverCard';
         break;
       case 'kat-bolum':
         targetTab = 'kurulum';
-        setupStep = 2;
+        setupStep = 3;
         targetId = 'minimalFloorCountInput';
         break;
       case 'toplam-insaat':
         targetTab = 'kurulum';
-        setupStep = 2;
+        setupStep = 3;
         targetId = 'minimalFloorCountInput';
         break;
       case 'birim-satis':
         targetTab = 'kurulum';
-        setupStep = 1;
+        setupStep = 7;
         targetId = 'stage2OfferUnitPriceInput';
         break;
       case 'net-maliyet':
@@ -508,8 +552,18 @@ export default function App() {
     }
 
     if (targetTab === 'kurulum' && setupStep !== undefined) {
-      navigateToWorkbenchStage(setupStep, targetId || undefined);
+      navigateToWorkbenchStage(setupStep, targetId || undefined, setupStep === 7 ? { stage6SubView: 'cost' } : undefined);
       return;
+    }
+
+    const evalSnap = latestEvaluationRef.current;
+    if (evalSnap) {
+      const tabGuard = resolveGuardedTabTarget(evalSnap, targetTab);
+      if (!tabGuard.allowed) {
+        showNotificationRef.current('error', tabGuard.blockedReason || 'Önceki zorunlu adımları tamamlayın.');
+        dispatchWorkbenchNavigation(tabGuard.fallbackStage || 1, tabGuard.focusFieldId);
+        return;
+      }
     }
 
     setActiveTab(targetTab);
@@ -714,6 +768,7 @@ export default function App() {
       return sanitizedParams;
     });
   };
+  updateCalculatorParamsRef.current = updateCalculatorParams;
 
   // Live Sync from Building Model to Calculator: Synchronize all shared/matching data instantly
   const updateBuildingModelParams = (updates: Partial<BuildingModelParams>) => {
@@ -888,6 +943,17 @@ export default function App() {
 
   const currentArchive = useMemo(() => getCurrentArchiveProjects(historyList), [historyList]);
   const archiveProjectCount = currentArchive.length;
+
+  const isCurrentProjectSaved = useMemo(
+    () => isProjectAddressSaved(historyList, params.projectAddress),
+    [historyList, params.projectAddress]
+  );
+  const workbenchEvaluation = useMemo(
+    () => evaluateWorkbenchProject(params, results, isCurrentProjectSaved),
+    [params, results, isCurrentProjectSaved]
+  );
+  latestEvaluationRef.current = workbenchEvaluation;
+  latestParamsRef.current = params;
 
   const openedArchiveKeyRef = useRef<string | null>(null);
   const latestHistoryRef = useRef(historyList);
@@ -1092,15 +1158,28 @@ export default function App() {
           }
           let syncedTabs = tabsConfig;
           if (cloudActiveState.uiState) {
-            if (cloudActiveTabValid(cloudActiveTab)) {
-              setActiveTab(cloudActiveTab);
-            }
             if (cloudTabsConfig) {
               syncedTabs = mergeSavedTabsConfig(cloudTabsConfig);
               setTabsConfig(syncedTabs);
               try {
                 localStorage.setItem('ab_yapi_tabs', JSON.stringify(serializeTabsConfig(syncedTabs)));
               } catch (e) {}
+            }
+            if (cloudActiveTabValid(cloudActiveTab)) {
+              const cloudEval = evaluateWorkbenchProject(
+                nextParams,
+                calculateProject(nextParams),
+                isProjectAddressSaved(filteredMerged, nextParams.projectAddress)
+              );
+              const tabGuard = resolveGuardedTabTarget(cloudEval, cloudActiveTab);
+              if (!tabGuard.allowed) {
+                dispatchWorkbenchNavigation(
+                  tabGuard.fallbackStage || cloudEval.firstIncompleteRequiredStage,
+                  tabGuard.focusFieldId || cloudEval.firstIncompleteFocusFieldId
+                );
+              } else {
+                setActiveTab(cloudActiveTab);
+              }
             }
           }
 
@@ -1277,6 +1356,7 @@ export default function App() {
       setFeedback(null);
     }, 4500);
   };
+  showNotificationRef.current = showNotification;
 
   // The address identifies the archive entry both locally and in Firestore.
   const activeAddressKey = getSafeProjectKey(params.projectAddress);
@@ -1467,6 +1547,60 @@ const handleQuickSave = () => {
     showNotification('success', 'Proje verileri başarıyla dışa aktarıldı (JSON).');
   };
 
+  const applySmartLandingAfterLoad = (
+    loadedParams: ProjectParams,
+    targetTab: TabId,
+    isSaved: boolean,
+    projectLabel: string,
+    successMessage: string
+  ) => {
+    const loadedResults = calculateProject(loadedParams);
+    const evalRes = evaluateWorkbenchProject(loadedParams, loadedResults, isSaved);
+    const tabGuard = resolveGuardedTabTarget(evalRes, targetTab);
+
+    const hasMissingCriticalOrUnready = !evalRes.isOfferReady;
+    const mustRedirectToFirstIncomplete =
+      !tabGuard.allowed || (targetTab === 'kurulum' && hasMissingCriticalOrUnready);
+
+    if (mustRedirectToFirstIncomplete) {
+      const targetStage = !tabGuard.allowed
+        ? tabGuard.fallbackStage || evalRes.firstIncompleteRequiredStage
+        : evalRes.firstIncompleteRequiredStage;
+      const targetFocusId = !tabGuard.allowed
+        ? tabGuard.focusFieldId || evalRes.firstIncompleteFocusFieldId
+        : evalRes.firstIncompleteFocusFieldId;
+
+      const criticalMessages = evalRes.issues
+        .filter((i) => i.severity === 'critical')
+        .slice(0, 3)
+        .map((i) => i.message);
+      const warningMessages = evalRes.issues
+        .filter((i) => i.stage === targetStage)
+        .slice(0, 2)
+        .map((i) => i.message);
+      const summaryItems =
+        criticalMessages.length > 0
+          ? criticalMessages
+          : warningMessages.length > 0
+          ? warningMessages
+          : [tabGuard.blockedReason || evalRes.stages[targetStage]?.needsReviewReason || 'Kontrol gereken alanlar mevcut'];
+
+      dispatchWorkbenchNavigation(targetStage, targetFocusId);
+      showNotification(
+        'error',
+        `"${projectLabel}" açıldı. Eksik/kontrol gerekenler (${summaryItems.join(' · ')}) — ${targetStage}. Aşamaya yönlendirildi.`
+      );
+      return;
+    }
+
+    if (targetTab === 'kurulum') {
+      dispatchWorkbenchNavigation(1);
+    } else {
+      setActiveTab(targetTab);
+    }
+    showNotification('success', successMessage);
+  };
+
   const handleImportJson = (file: File) => {
     const reader = new FileReader();
     reader.onload = (e) => {
@@ -1487,14 +1621,24 @@ const handleQuickSave = () => {
               syncProjectParamsToBuildingModel(DEFAULT_BUILDING_PARAMS, sanitizedLoadedParams)
             );
           }
+          const nextHistory =
+            data.historyList && Array.isArray(data.historyList) ? data.historyList : historyList;
           if (data.historyList && Array.isArray(data.historyList)) {
             setHistoryList(data.historyList);
             try {
               localStorage.setItem('ab_yapi_history', JSON.stringify(data.historyList));
             } catch (err) {}
           }
-          showNotification('success', `"${paramsObj.projectAddress || 'Proje'}" başarıyla yüklendi.`);
-          setActiveTab('kurulum');
+          const projectLabel = paramsObj.projectName || paramsObj.projectAddress || 'Proje';
+          const isSaved = isProjectAddressSaved(nextHistory, sanitizedLoadedParams.projectAddress);
+          activateProjectTabs();
+          applySmartLandingAfterLoad(
+            sanitizedLoadedParams,
+            'kurulum',
+            isSaved,
+            projectLabel,
+            `"${projectLabel}" başarıyla yüklendi.`
+          );
         } else {
           throw new Error('Geçersiz veya eksik dosya formatı.');
         }
@@ -1524,14 +1668,27 @@ const handleQuickSave = () => {
             syncProjectParamsToBuildingModel(DEFAULT_BUILDING_PARAMS, sanitizedLoadedParams)
           );
         }
+        const nextHistory =
+          imported.historyList && Array.isArray(imported.historyList)
+            ? imported.historyList
+            : historyList;
         if (imported.historyList && Array.isArray(imported.historyList)) {
           setHistoryList(imported.historyList);
           try {
             localStorage.setItem('ab_yapi_history', JSON.stringify(imported.historyList));
           } catch (e) {}
         }
-        showNotification('success', `"${imported.params.projectAddress || 'Proje'}" verileri çalışma alanına yüklendi.`);
-        setActiveTab('kurulum');
+        const projectLabel =
+          imported.params.projectName || imported.params.projectAddress || 'Proje';
+        const isSaved = isProjectAddressSaved(nextHistory, sanitizedLoadedParams.projectAddress);
+        activateProjectTabs();
+        applySmartLandingAfterLoad(
+          sanitizedLoadedParams,
+          'kurulum',
+          isSaved,
+          projectLabel,
+          `"${projectLabel}" verileri çalışma alanına yüklendi.`
+        );
       }
     } catch (err: any) {
       showNotification('error', 'Proje aktarılamadı: ' + err.message);
@@ -1568,8 +1725,15 @@ const handleQuickSave = () => {
       } catch (e) {}
 
       activateProjectTabs();
-      showNotification('success', `"${savedData.params.projectName || savedData.projectAddress}" projesi ve 3D modeli başarıyla yüklendi.`);
-      setActiveTab(targetTab);
+      const projectLabel =
+        savedData.params.projectName || savedData.projectAddress || 'Proje';
+      applySmartLandingAfterLoad(
+        sanitizedLoadedParams,
+        targetTab,
+        true,
+        projectLabel,
+        `"${projectLabel}" projesi ve 3D modeli başarıyla yüklendi.`
+      );
     }
   };
 
@@ -1790,6 +1954,16 @@ const handleQuickSave = () => {
   );
 
   const handleSidebarSelectTab = useCallback((tabId: TabId) => {
+    const evalSnap = latestEvaluationRef.current;
+    if (tabId !== 'kurulum' && evalSnap) {
+      const tabGuard = resolveGuardedTabTarget(evalSnap, tabId);
+      if (!tabGuard.allowed) {
+        showNotificationRef.current('error', tabGuard.blockedReason || 'Önceki zorunlu adımları tamamlayın.');
+        navigateToWorkbenchStage(tabGuard.fallbackStage || 1, tabGuard.focusFieldId);
+        return;
+      }
+    }
+
     if (tabId === 'kurulum' && activeTab !== 'kurulum') {
       navigateToWorkbenchStage(activeSidebarStage ?? requestedSetupStep ?? 1);
     } else {
@@ -1885,6 +2059,7 @@ const handleQuickSave = () => {
           onOpenMenuSettings={handleOpenMenuSettings}
           userPhotoUrl={user?.photoURL}
           userName={user?.displayName}
+          evaluation={workbenchEvaluation}
         />
 
         {/* RIGHT CONTENT BODY COLUMN */}
@@ -1927,9 +2102,19 @@ const handleQuickSave = () => {
                   if (categoryTabs.length === 0) return null;
                   return (
                     <optgroup key={category.id} label={category.label}>
-                      {categoryTabs.map(tab => (
-                        <option key={tab.id} value={tab.id}>{tab.shortLabel}</option>
-                      ))}
+                      {categoryTabs.map(tab => {
+                        const mappedStage = tab.id !== 'kurulum' ? STANDALONE_TAB_TO_WORKBENCH_STAGE[tab.id] : undefined;
+                        const isTabLocked = Boolean(
+                          mappedStage &&
+                            workbenchEvaluation.stages[mappedStage] &&
+                            !workbenchEvaluation.stages[mappedStage].canEnter
+                        );
+                        return (
+                          <option key={tab.id} value={tab.id}>
+                            {isTabLocked ? `${tab.shortLabel} (Kilitli)` : tab.shortLabel}
+                          </option>
+                        );
+                      })}
                     </optgroup>
                   );
                 })}
@@ -2003,9 +2188,9 @@ const handleQuickSave = () => {
             <ProjectSetupTab
               params={params}
               onChangeParams={updateCalculatorParams}
-              onNext={() => setActiveTab('model')}
-              onNavigateToModel={() => setActiveTab('model')}
-              onNavigateToOwners={() => setActiveTab('malikler')}
+              onNext={() => handleSidebarSelectTab('model')}
+              onNavigateToModel={() => handleSidebarSelectTab('model')}
+              onNavigateToOwners={() => handleSidebarSelectTab('malikler')}
               onOpenTransferModal={() => setIsProjectTransferOpen(true)}
               theme={theme}
               requestedStep={requestedSetupStep}
@@ -2014,9 +2199,9 @@ const handleQuickSave = () => {
                 setWorkbenchNavRequest((prev) => (prev && prev.nonce === nonce ? null : prev))
               }
               onStepChange={setRequestedSetupStep}
-              onNavigateToTab={setActiveTab}
+              onNavigateToTab={handleSidebarSelectTab}
               onQuickSave={handleCalculate}
-              onNavigateToSite={() => setActiveTab('surec')}
+              onNavigateToSite={() => handleSidebarSelectTab('surec')}
               buildingModelParams={buildingModelParams}
               onUpdateBuildingModelParams={updateBuildingModelParams}
               onCalculate={handleCalculate}
@@ -2026,9 +2211,10 @@ const handleQuickSave = () => {
               onSelectProjectForProgress={handleLoadProjectForProgress}
               onAddNewConstructionProject={handleAddNewConstructionProject}
               onDeleteHistoryProject={handleDeleteHistoryItem}
-              onNavigateToContract={() => setActiveTab('sozlesme')}
+              onNavigateToContract={() => handleSidebarSelectTab('sozlesme')}
               isFlowOpen={isProjectFlowOpen}
               onToggleFlow={() => setIsProjectFlowOpen((prev) => !prev)}
+              onGuardBlocked={(reason) => showNotification('error', reason)}
             />
           )}
 
@@ -2040,16 +2226,10 @@ const handleQuickSave = () => {
               projectAddress={params.projectAddress}
               landArea={params.landArea}
               onUpdateParams={updateBuildingModelParams}
-              onNavigateToSetup={() => {
-                setRequestedSetupStep(2);
-                setActiveTab('kurulum');
-              }}
-              onNavigateToArchitecture={() => {
-                setRequestedSetupStep(3);
-                setActiveTab('kurulum');
-              }}
-              onNavigateToOwners={() => setActiveTab('malikler')}
-              onNavigateToOffer={() => setActiveTab('teklif')}
+              onNavigateToSetup={() => navigateToWorkbenchStage(2)}
+              onNavigateToArchitecture={() => navigateToWorkbenchStage(3)}
+              onNavigateToOwners={() => handleSidebarSelectTab('malikler')}
+              onNavigateToOffer={() => handleSidebarSelectTab('teklif')}
               theme={theme}
             />
           )}
@@ -2070,16 +2250,10 @@ const handleQuickSave = () => {
               results={results}
               onChangeParams={updateCalculatorParams}
               onCalculate={handleCalculate}
-              onNavigateToUnits={() => {
-                setRequestedSetupStep(3);
-                setActiveTab('kurulum');
-              }}
-              onNavigateToLandowners={() => {
-                setRequestedSetupStep(1);
-                setActiveTab('kurulum');
-              }}
-              onNavigateToCost={() => setActiveTab('maliyet')}
-              onNavigateToOffer={() => setActiveTab('teklif')}
+              onNavigateToUnits={() => navigateToWorkbenchStage(3)}
+              onNavigateToLandowners={() => navigateToWorkbenchStage(4, 'stage1LandownersSection')}
+              onNavigateToCost={() => handleSidebarSelectTab('maliyet')}
+              onNavigateToOffer={() => handleSidebarSelectTab('teklif')}
               theme={theme}
             />
           )}
@@ -2090,9 +2264,9 @@ const handleQuickSave = () => {
               results={results}
               onUpdateParam={(key, val) => updateCalculatorParams({ [key]: val })}
               onUpdateAllParams={updateCalculatorParams}
-              onNavigateToSurec={() => setActiveTab('surec')}
+              onNavigateToSurec={() => handleSidebarSelectTab('surec')}
               onSaveOffer={saveProjectToArchive}
-              evaluation={evaluateWorkbenchProject(params, results, historyList.some((h) => h.projectAddress === params.projectAddress))}
+              evaluation={workbenchEvaluation}
               onSelectWorkbenchStage={(stage, focusFieldId) => {
                 navigateToWorkbenchStage(stage, focusFieldId);
               }}
@@ -2115,8 +2289,8 @@ const handleQuickSave = () => {
               onSaveCurrentProject={handleCalculate}
               onUpdateParam={(key, val) => updateCalculatorParams({ [key]: val })}
               onUpdateAllParams={updateCalculatorParams}
-              onNavigateToOffer={() => setActiveTab('teklif')}
-              onNavigateToContract={() => setActiveTab('sozlesme')}
+              onNavigateToOffer={() => handleSidebarSelectTab('teklif')}
+              onNavigateToContract={() => handleSidebarSelectTab('sozlesme')}
             />
           ))}
 
@@ -2126,9 +2300,9 @@ const handleQuickSave = () => {
               results={results}
               onUpdateParam={(key, val) => updateCalculatorParams({ [key]: val })}
               onUpdateAllParams={updateCalculatorParams}
-              onNavigateToSurec={() => setActiveTab('surec')}
+              onNavigateToSurec={() => handleSidebarSelectTab('surec')}
               onSaveOffer={saveProjectToArchive}
-              evaluation={evaluateWorkbenchProject(params, results, historyList.some((h) => h.projectAddress === params.projectAddress))}
+              evaluation={workbenchEvaluation}
               onSelectWorkbenchStage={(stage, focusFieldId) => {
                 navigateToWorkbenchStage(stage, focusFieldId);
               }}
@@ -2168,6 +2342,12 @@ const handleQuickSave = () => {
                 const resolvedTab = (targetTab as TabId) || 'kurulum';
                 if (resolvedTab === 'kurulum' && setupStep !== undefined) {
                   navigateToWorkbenchStage(setupStep, focusFieldId);
+                  return;
+                }
+                const guard = resolveGuardedTabTarget(workbenchEvaluation, resolvedTab);
+                if (!guard.allowed) {
+                  showNotification('error', guard.blockedReason || 'Önceki zorunlu adımları tamamlayın.');
+                  navigateToWorkbenchStage(guard.fallbackStage || 1, guard.focusFieldId);
                   return;
                 }
                 if (setupStep !== undefined) {

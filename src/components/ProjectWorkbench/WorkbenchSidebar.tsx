@@ -8,6 +8,7 @@ import {
   AlertCircle,
   ChevronRight,
   PanelLeftClose,
+  Lock,
 } from 'lucide-react';
 
 interface WorkbenchSidebarProps {
@@ -55,6 +56,7 @@ export const WorkbenchSidebar: React.FC<WorkbenchSidebarProps> = ({
     in_progress: { label: 'Devam ediyor' },
     needs_check: { label: 'Kontrol gerekli' },
     incomplete: { label: 'Eksik' },
+    locked: { label: 'Kilitli (Ön aşama eksik)' },
   };
 
   return (
@@ -113,21 +115,42 @@ export const WorkbenchSidebar: React.FC<WorkbenchSidebarProps> = ({
             status: 'incomplete' as StageStatus,
             isOptional: false,
             issueCount: 0,
+            canEnter: true,
+            blockedByStages: [],
           };
           const status = stageEval.status;
           const isActive = activeWorkbenchStage === stage.id;
+          const isLocked = status === 'locked' || stageEval.canEnter === false;
           const isCompleted = status === 'completed';
-          const isCheck = status === 'needs_check';
+          const isCheck = status === 'needs_check' || Boolean(stageEval.hasUpstreamChange);
+
+          const subtitleText = isLocked
+            ? stageEval.blockedByStages.length > 0
+              ? `Kilitli · Önce ${stageEval.blockedByStages[0]}. Aşama`
+              : stage.id === 9
+              ? 'Kilitli · Önce arşive kaydedin'
+              : 'Kilitli · Ön koşul eksik'
+            : isCheck && stageEval.hasUpstreamChange
+            ? 'Üst aşama değişti · Kontrol edin'
+            : stageEval.isOptional && !isCompleted && !isCheck
+            ? `${stage.desc} (İsteğe bağlı)`
+            : stage.desc;
 
           return (
             <button
               key={stage.id}
               type="button"
               aria-current={isActive ? 'step' : undefined}
+              aria-disabled={isLocked ? true : undefined}
+              title={isLocked ? stageEval.lockedReason || statusMeta.locked.label : stage.desc}
               onClick={() => onSelectWorkbenchStage(stage.id)}
               className={`w-full text-left min-h-[40px] px-2.5 py-2 rounded-xl transition-colors flex items-center justify-between gap-2 cursor-pointer ${focusRingClass} ${
                 isActive
                   ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/20'
+                  : isLocked
+                  ? isDark
+                    ? 'bg-slate-950/60 hover:bg-slate-900 text-slate-400 border border-slate-800/80 opacity-75'
+                    : 'bg-slate-50/70 hover:bg-slate-100/80 text-slate-500 border border-slate-200/70 opacity-80'
                   : isDark
                   ? 'bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800'
                   : isCompleted
@@ -140,45 +163,64 @@ export const WorkbenchSidebar: React.FC<WorkbenchSidebarProps> = ({
                   className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                     isActive
                       ? 'bg-white/20 text-white'
+                      : isLocked
+                      ? isDark
+                        ? 'bg-slate-900 text-slate-500 border border-slate-800'
+                        : 'bg-slate-100 text-slate-400 border border-slate-200'
                       : isCompleted
                       ? isDark
                         ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
                         : 'bg-emerald-50 text-emerald-600 border border-emerald-200'
                       : isCheck
                       ? isDark
-                        ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
-                        : 'bg-rose-50 text-rose-600 border border-rose-200'
+                        ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                        : 'bg-amber-50 text-amber-600 border border-amber-200'
                       : isDark
                       ? 'bg-slate-800 text-slate-400'
                       : 'bg-slate-100 text-slate-500'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  {isLocked ? <Lock className="w-3.5 h-3.5" /> : <Icon className="w-3.5 h-3.5" />}
                 </div>
                 <div className="min-w-0">
-                  <div className={`text-xs font-bold truncate leading-tight tabular-nums ${isActive ? 'text-white' : textTitle}`}>
+                  <div
+                    className={`text-xs font-bold truncate leading-tight tabular-nums ${
+                      isActive ? 'text-white' : isLocked ? (isDark ? 'text-slate-400' : 'text-slate-500') : textTitle
+                    }`}
+                  >
                     {stage.title}
                   </div>
                   <div
                     className={`text-[11px] truncate leading-tight mt-0.5 ${
-                      isActive ? 'text-indigo-100' : isDark ? 'text-slate-400' : 'text-slate-500'
+                      isActive
+                        ? 'text-indigo-100'
+                        : isCheck
+                        ? isDark
+                          ? 'text-amber-300'
+                          : 'text-amber-700'
+                        : isDark
+                        ? 'text-slate-400'
+                        : 'text-slate-500'
                     }`}
                   >
-                    {stageEval.isOptional && !isCompleted && !isCheck
-                      ? `${stage.desc} (İsteğe bağlı)`
-                      : stage.desc}
+                    {subtitleText}
                   </div>
                 </div>
               </div>
 
-              <div className="shrink-0 flex items-center gap-1" title={statusMeta[status].label}>
-                {isCompleted ? (
+              <div
+                className="shrink-0 flex items-center gap-1"
+                title={stageEval.lockedReason || statusMeta[status].label}
+              >
+                {isLocked ? (
+                  <Lock className={`w-3.5 h-3.5 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+                ) : isCompleted ? (
                   <CheckCircle2
                     className={`w-3.5 h-3.5 ${isActive ? 'text-white' : 'text-emerald-500'}`}
                   />
                 ) : isCheck ? (
                   <AlertCircle
-                    className={`w-3.5 h-3.5 ${isActive ? 'text-amber-200' : 'text-rose-500'}`}
+                    className={`w-3.5 h-3.5 ${isActive ? 'text-amber-200' : 'text-amber-500'}`}
                   />
                 ) : (
                   <Clock

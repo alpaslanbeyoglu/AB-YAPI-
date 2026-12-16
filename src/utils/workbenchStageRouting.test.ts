@@ -8,6 +8,9 @@ import {
   isStage6CostFocusField,
   resolveStage6SubViewForNavigation,
   resolveStage8SubViewForNavigation,
+  resolveGuardedStageTarget,
+  resolveGuardedTabTarget,
+  buildStageReviewStampPatch,
 } from '../components/ProjectWorkbench/WorkbenchLiveSummary';
 import { mapIssueToTarget } from '../components/CompanyProfileTab';
 import { DEFAULT_PARAMS, calculateProject } from './calculatorEngine';
@@ -43,8 +46,8 @@ function makeValidProject(overrides: Partial<ProjectParams> = {}): ProjectParams
   return { ...base, flats };
 }
 
-describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
-  it('1. Stage 1 issues (missing name/address) target Stage 1 with exact focusFieldId', () => {
+describe('Phase 2: 9-Stage Workbench Evaluation, Gatekeeper & Cross-Routing', () => {
+  it('1. Stage 1 issues (missing name/address) target Stage 1 with exact focusFieldId and lock Stages 2-9', () => {
     const params = makeValidProject({ projectName: '', projectAddress: '   ' });
     const results = calculateProject(params);
     const evalRes = evaluateWorkbenchProject(params, results, false);
@@ -65,24 +68,34 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
       severity: 'critical',
     });
     expect(evalRes.stages[1].status).toBe('incomplete');
+    expect(evalRes.stages[1].canEnter).toBe(true);
     expect(evalRes.stages[1].isOptional).toBe(false);
+
+    for (let s = 2; s <= 9; s += 1) {
+      expect(evalRes.stages[s].status).toBe('locked');
+      expect(evalRes.stages[s].canEnter).toBe(false);
+      expect(evalRes.stages[s].blockedByStages).toContain(1);
+    }
+    expect(evalRes.firstIncompleteRequiredStage).toBe(1);
   });
 
-  it('2. Stage 1 land/base issues (landArea, baseArea, TAKS) target Stage 1 with exact focusFieldId', () => {
+  it('2. Stage 2 land/base/TAKS issues target Stage 2 and lock Stages 3-9', () => {
     const paramsExceed = makeValidProject({ landArea: 150, baseBuildArea: 200 });
     const resExceed = calculateProject(paramsExceed);
     const evalExceed = evaluateWorkbenchProject(paramsExceed, resExceed, false);
 
     const exceedIssue = evalExceed.issues.find((i) => i.id === 'base-exceeds-land');
     expect(exceedIssue).toMatchObject({
-      stage: 1,
-      stageLabel: '1. Aşama',
+      stage: 2,
+      stageLabel: '2. Aşama',
       focusFieldId: 'projectBaseAreaInput',
       severity: 'critical',
     });
-    expect(evalExceed.stages[1].status).toBe('needs_check');
-    expect(evalExceed.stages[3].status).toBe('needs_check');
-    expect(evalExceed.stages[3].isOptional).toBe(false);
+    expect(evalExceed.stages[2].canEnter).toBe(true);
+    expect(evalExceed.stages[2].status).toBe('incomplete');
+    expect(evalExceed.stages[3].canEnter).toBe(false);
+    expect(evalExceed.stages[3].status).toBe('locked');
+    expect(evalExceed.stages[3].blockedByStages).toContain(2);
 
     const paramsMissingLand = makeValidProject({ landArea: 0 });
     const evalMissingLand = evaluateWorkbenchProject(
@@ -91,10 +104,12 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
       false
     );
     expect(evalMissingLand.issues.find((i) => i.id === 'missing-land')).toMatchObject({
-      stage: 1,
-      stageLabel: '1. Aşama',
+      stage: 2,
+      stageLabel: '2. Aşama',
       focusFieldId: 'projectLandAreaInput',
     });
+    expect(evalMissingLand.firstIncompleteRequiredStage).toBe(2);
+    expect(evalMissingLand.firstIncompleteFocusFieldId).toBe('projectLandAreaInput');
 
     const paramsHighTaks = makeValidProject({ landArea: 250, baseBuildArea: 200 });
     const evalHighTaks = evaluateWorkbenchProject(
@@ -103,14 +118,17 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
       false
     );
     expect(evalHighTaks.issues.find((i) => i.id === 'high-taks')).toMatchObject({
-      stage: 1,
-      stageLabel: '1. Aşama',
+      stage: 2,
+      stageLabel: '2. Aşama',
       focusFieldId: 'projectBaseAreaInput',
       severity: 'warning',
     });
+    expect(evalHighTaks.stages[2].status).toBe('needs_check');
+    // Warning does not lock Stage 3
+    expect(evalHighTaks.stages[3].canEnter).toBe(true);
   });
 
-  it('3. Stage 2 issues (floors, flats, elevator, basement, flats mismatch, zero area) target Stage 2', () => {
+  it('3. Stage 3 issues (floors, flats, elevator, basement, flats mismatch) target Stage 3', () => {
     const params = makeValidProject({
       floorCount: 11,
       flatsPerFloor: 2,
@@ -132,23 +150,29 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     const evalRes = evaluateWorkbenchProject(params, results, false);
 
     expect(evalRes.issues.find((i) => i.id === 'double-elevator-required')).toMatchObject({
-      stage: 2,
-      stageLabel: '2. Aşama',
+      stage: 3,
+      stageLabel: '3. Aşama',
       focusFieldId: 'stage3ElevatorGroup',
     });
     expect(evalRes.issues.find((i) => i.id === 'shelter-basement-check')).toMatchObject({
-      stage: 2,
-      stageLabel: '2. Aşama',
+      stage: 3,
+      stageLabel: '3. Aşama',
       focusFieldId: 'stage3BasementCard',
     });
     expect(evalRes.issues.find((i) => i.id === 'flats-mismatch')).toMatchObject({
-      stage: 4,
-      stageLabel: '4. Aşama',
-      focusFieldId: 'stage3FlatsMatrixSection',
+      stage: 3,
+      stageLabel: '3. Aşama',
+      focusFieldId: 'minimalFlatsPerFloorInput',
       severity: 'critical',
     });
+    // Stage 3 critical blocks Stage 4..9
+    expect(evalRes.stages[4].canEnter).toBe(false);
+    expect(evalRes.stages[4].blockedByStages).toContain(3);
+    expect(evalRes.stages[5].canEnter).toBe(false);
+    expect(evalRes.stages[7].canEnter).toBe(false);
+    expect(evalRes.firstIncompleteRequiredStage).toBe(3);
 
-    // Aligned flats with zero-area flat
+    // Aligned flats with zero-area flat targets Stage 4
     const zeroAreaParams = makeValidProject();
     zeroAreaParams.flats[0].area = 0;
     const zeroEval = evaluateWorkbenchProject(
@@ -164,18 +188,18 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     });
   });
 
-  it('4. Offer unit price and missing costs target their respective stages', () => {
+  it('4. Offer unit price and missing costs both target Stage 7', () => {
     const lowPriceParams = makeValidProject({ manualFlatUnitPrice: 5000 });
     const lowPriceResults = calculateProject(lowPriceParams);
     const evalLowPrice = evaluateWorkbenchProject(lowPriceParams, lowPriceResults, false);
 
     expect(evalLowPrice.issues.find((i) => i.id === 'low-manual-unit-price')).toMatchObject({
-      stage: 1,
-      stageLabel: '1. Aşama',
+      stage: 7,
+      stageLabel: '7. Aşama',
       focusFieldId: 'stage2OfferUnitPriceInput',
       severity: 'warning',
     });
-    expect(evalLowPrice.stages[1].status).toBe('needs_check');
+    expect(evalLowPrice.stages[7].status).toBe('needs_check');
     expect(evalLowPrice.stages[7].isOptional).toBe(false);
 
     const noCostResults = { ...lowPriceResults, grandTotal: 0, subTotalCost: 0 };
@@ -186,9 +210,11 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
       focusFieldId: 'stage6CostParamsCard',
       severity: 'critical',
     });
+    expect(evalNoCost.stages[8].canEnter).toBe(false);
+    expect(evalNoCost.stages[8].blockedByStages).toContain(7);
   });
 
-  it('5. Stage 4 issues (contractorShare & landowner share) target Stage 4', () => {
+  it('5. Stage 4 issues (contractorShare & landowner share) target Stage 4 and lock Stage 7-9 when critical', () => {
     const params = makeValidProject({
       projectModel: 'contractorShare',
       contractorShareRate: 0,
@@ -211,6 +237,8 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
       severity: 'warning',
     });
     expect(evalRes.stages[4].isOptional).toBe(false);
+    expect(evalRes.stages[7].canEnter).toBe(false);
+    expect(evalRes.stages[7].blockedByStages).toContain(4);
   });
 
   it('6. Complete valid saved project marks all 9 stages ready/completed and isOfferReady = true', () => {
@@ -223,6 +251,7 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     expect(evalRes.requiredPercent).toBe(100);
     for (let s = 1; s <= 9; s += 1) {
       expect(evalRes.stages[s].status).toBe('completed');
+      expect(evalRes.stages[s].canEnter).toBe(true);
     }
     expect(evalRes.stages[4].isOptional).toBe(true);
     expect(evalRes.stages[5].isOptional).toBe(true);
@@ -254,16 +283,13 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     let stage = 8;
     let stage8SubView: Stage8SubView = 'offer';
 
-    // User switches to Sözleşme inside Stage 8
     stage8SubView = resolveStage8SubViewForNavigation(stage8SubView, 'contract');
     expect(stage8SubView).toBe('contract');
 
-    // User leaves Stage 8 to another stage (e.g. Stage 3)
     stage = 3;
     expect(stage).toBe(3);
-    expect(stage8SubView).toBe('contract'); // state persisted while away
+    expect(stage8SubView).toBe('contract');
 
-    // User returns to Stage 8 via Teklif/PDF/Teklif Hazırla link (explicit 'offer' intent)
     stage = 8;
     stage8SubView = resolveStage8SubViewForNavigation(stage8SubView, 'offer');
     expect(stage).toBe(8);
@@ -273,15 +299,13 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
   it('9. Stage 8 sub-view: Teklif -> Sözleşme bağlantısı switches to contract without losing plain stage navigation', () => {
     let stage8SubView: Stage8SubView = 'offer';
 
-    // Navigating via Contract link (e.g. Stage 9 onNavigateToContract or OfferTab -> Contract)
     stage8SubView = resolveStage8SubViewForNavigation(stage8SubView, 'contract');
     expect(stage8SubView).toBe('contract');
 
-    // Plain Stage 8 re-entry without explicit sub-view preserves current sub-view
     expect(resolveStage8SubViewForNavigation(stage8SubView)).toBe('contract');
   });
 
-  it('10. External offer-price warning opens Stage 1 and preserves the Stage 6 sub-view', () => {
+  it('10. External offer-price warning opens Stage 7 and switches Stage 7 view from admin_report to cost', () => {
     const lowPriceParams = makeValidProject({ manualFlatUnitPrice: 5000 });
     const evalLowPrice = evaluateWorkbenchProject(
       lowPriceParams,
@@ -291,11 +315,10 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     const lowPriceIssue = evalLowPrice.issues.find((i) => i.id === 'low-manual-unit-price');
     expect(lowPriceIssue).toBeDefined();
 
-    // External jump from CompanyProfileTab / CompactSummaryBar while Stage 6 was on admin_report
     const target = mapIssueToTarget(lowPriceIssue!);
     expect(target).toEqual({
       tab: 'kurulum',
-      setupStep: 1,
+      setupStep: 7,
       focusFieldId: 'stage2OfferUnitPriceInput',
     });
 
@@ -303,36 +326,111 @@ describe('Phase 2: 9-Stage Workbench Evaluation & Cross-Routing', () => {
     const nextSubView = resolveStage6SubViewForNavigation(currentSubView, {
       focusFieldId: target.focusFieldId,
     });
-    expect(nextSubView).toBe('admin_report');
+    expect(nextSubView).toBe('cost');
   });
 
-  it('11. Stage 6 cost targets individually switch admin_report -> cost, while non-cost navigation preserves admin_report', () => {
+  it('11. Stage 7 cost targets switch admin_report -> cost, while non-cost navigation preserves admin_report', () => {
     expect(STAGE6_COST_FOCUS_FIELD_IDS).toEqual([
       'stage6CostParamsCard',
       'stage6DurationSelect',
+      'stage2OfferUnitPriceInput',
+      'stage2ShopOfferUnitPriceInput',
     ]);
 
-    expect(isStage6CostFocusField('stage6CostParamsCard')).toBe(true);
-    expect(
-      resolveStage6SubViewForNavigation('admin_report', {
-        focusFieldId: 'stage6CostParamsCard',
-      })
-    ).toBe('cost');
+    for (const fieldId of STAGE6_COST_FOCUS_FIELD_IDS) {
+      expect(isStage6CostFocusField(fieldId)).toBe(true);
+      expect(
+        resolveStage6SubViewForNavigation('admin_report', {
+          focusFieldId: fieldId,
+        })
+      ).toBe('cost');
+    }
 
-    // 3) stage6DurationSelect
-    expect(isStage6CostFocusField('stage6DurationSelect')).toBe(true);
-    expect(
-      resolveStage6SubViewForNavigation('admin_report', {
-        focusFieldId: 'stage6DurationSelect',
-      })
-    ).toBe('cost');
-
-    // Non-cost navigation preserves admin_report
     expect(isStage6CostFocusField(undefined)).toBe(false);
     expect(isStage6CostFocusField('minimalFloorCountInput')).toBe(false);
     expect(resolveStage6SubViewForNavigation('admin_report')).toBe('admin_report');
     expect(
       resolveStage6SubViewForNavigation('cost', { explicitSubView: 'admin_report' })
     ).toBe('admin_report');
+  });
+
+  it('12. Gatekeeper resolves guarded stage and standalone tab redirects cleanly', () => {
+    const missingLandParams = makeValidProject({ landArea: 0 });
+    const evalMissingLand = evaluateWorkbenchProject(
+      missingLandParams,
+      calculateProject(missingLandParams),
+      false
+    );
+
+    const stageGuard = resolveGuardedStageTarget(evalMissingLand, 8);
+    expect(stageGuard.allowed).toBe(false);
+    expect(stageGuard.targetStage).toBe(2);
+    expect(stageGuard.focusFieldId).toBe('projectLandAreaInput');
+    expect(stageGuard.blockedReason).toContain('2. Aşama');
+
+    const tabGuard = resolveGuardedTabTarget(evalMissingLand, 'teklif');
+    expect(tabGuard.allowed).toBe(false);
+    expect(tabGuard.fallbackStage).toBe(2);
+    expect(tabGuard.focusFieldId).toBe('projectLandAreaInput');
+
+    // Stage 9 requires archive save even when all other fields are complete
+    const validUnsaved = makeValidProject();
+    const evalUnsaved = evaluateWorkbenchProject(
+      validUnsaved,
+      calculateProject(validUnsaved),
+      false
+    );
+    expect(evalUnsaved.stages[8].canEnter).toBe(true);
+    expect(evalUnsaved.stages[9].canEnter).toBe(false);
+    expect(resolveGuardedTabTarget(evalUnsaved, 'surec').allowed).toBe(false);
+  });
+
+  it('13. Upstream edit cascade flags impacted downstream stages as needs_check until re-confirmed', () => {
+    const baseParams = makeValidProject();
+    const baseResults = calculateProject(baseParams);
+    const initialEval = evaluateWorkbenchProject(baseParams, baseResults, true);
+
+    // Stamp Stages 2, 3, 4, 7 as reviewed
+    let stampedParams: ProjectParams = { ...baseParams };
+    for (const s of [2, 3, 4, 7]) {
+      const patch = buildStageReviewStampPatch(stampedParams, s, initialEval.upstreamFingerprints);
+      if (patch) stampedParams = { ...stampedParams, ...patch };
+    }
+
+    // Mutate Stage 2 landArea
+    const editedParams: ProjectParams = { ...stampedParams, landArea: 650 };
+    const editedEval = evaluateWorkbenchProject(
+      editedParams,
+      calculateProject(editedParams),
+      true
+    );
+
+    expect(editedEval.stages[3].hasUpstreamChange).toBe(true);
+    expect(editedEval.stages[3].status).toBe('needs_check');
+    expect(editedEval.stages[4].hasUpstreamChange).toBe(true);
+    expect(editedEval.stages[7].hasUpstreamChange).toBe(true);
+    expect(editedEval.stages[8].canEnter).toBe(false);
+    expect(editedEval.isOfferReady).toBe(false);
+
+    // Re-confirm Stage 3, 4, 7 -> unlocks Stage 8 again
+    let reconfirmedParams: ProjectParams = { ...editedParams };
+    for (const s of [3, 4, 7]) {
+      const patch = buildStageReviewStampPatch(
+        reconfirmedParams,
+        s,
+        editedEval.upstreamFingerprints
+      );
+      if (patch) reconfirmedParams = { ...reconfirmedParams, ...patch };
+    }
+    const finalEval = evaluateWorkbenchProject(
+      reconfirmedParams,
+      calculateProject(reconfirmedParams),
+      true
+    );
+    expect(finalEval.stages[3].hasUpstreamChange).toBe(false);
+    expect(finalEval.stages[4].hasUpstreamChange).toBe(false);
+    expect(finalEval.stages[7].hasUpstreamChange).toBe(false);
+    expect(finalEval.stages[8].canEnter).toBe(true);
+    expect(finalEval.isOfferReady).toBe(true);
   });
 });
