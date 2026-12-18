@@ -1275,7 +1275,9 @@ export function applyCalculatorParamsUpdate(
       newParams.basementConfig,
       newParams.shopLocation,
       newParams.shopArea,
-      newParams.shopBasementAnnexArea
+      newParams.shopBasementAnnexArea,
+      newParams.totalLandShareDenominator,
+      newParams.shopLandShareCoefficient
     );
 
     // Y-5: Mevcut bağımsız bölümlerin manuel alan, arsa payı ve malik verilerini kategori bazlı koru
@@ -1382,6 +1384,28 @@ export function applyCalculatorParamsUpdate(
       syncedLandowners,
       sanitizedContractorIds
     );
+  }
+
+  const shopCoeffExplicitlyUpdated =
+    Object.prototype.hasOwnProperty.call(newParamsOrUpdates, 'shopLandShareCoefficient') &&
+    newParams.shopLandShareCoefficient !== prevParams.shopLandShareCoefficient;
+
+  if (shopCoeffExplicitlyUpdated && synchronizedFlats.length > 0) {
+    const redistributed = distributeCentralLandShares(
+      {
+        flats: synchronizedFlats,
+        landowners: syncedLandowners,
+        contractorFlatIds: sanitizedContractorIds,
+        totalLandShareDenominator: newParams.totalLandShareDenominator,
+        landownerCount: syncedLandownerCount,
+        shopLandShareCoefficient: newParams.shopLandShareCoefficient,
+      },
+      'm2'
+    );
+    synchronizedFlats = redistributed.flats;
+    if (Array.isArray(syncedLandowners) && syncedLandowners.length > 0) {
+      syncedLandowners = redistributed.landowners;
+    }
   }
 
   return {
@@ -1684,7 +1708,9 @@ export function applyBuildingModelUpdateToProjectParams(
     nextBasementConfig,
     updates.shopLocation !== undefined ? updates.shopLocation : prev.shopLocation,
     nextShopArea,
-    updates.shopBasementAnnexArea !== undefined ? updates.shopBasementAnnexArea : prev.shopBasementAnnexArea
+    updates.shopBasementAnnexArea !== undefined ? updates.shopBasementAnnexArea : prev.shopBasementAnnexArea,
+    prev.totalLandShareDenominator,
+    prev.shopLandShareCoefficient
   );
 
   const contractorIdsExplicitlyUpdated = Object.prototype.hasOwnProperty.call(

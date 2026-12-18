@@ -90,6 +90,10 @@ import {
   formatIndependentUnitTitle,
 } from '../utils/workflowConsistencyUtils';
 import { sanitizeContractorIdsAgainstFlats } from '../utils/workbenchHelpers';
+import {
+  calculateWeightedLandShares,
+  normalizeLandShareDenominator,
+} from '../utils/ek1LandShareEngine';
 
 export const isPlaceholderOwnerName = (name?: string): boolean => {
   const trimmed = (name || '').trim();
@@ -486,13 +490,33 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         ...flat,
         floorNumber: targetFloor,
         area: equalArea,
-        landShareNumerator: Math.round(equalArea * 10),
       };
+    });
+
+    const denom = normalizeLandShareDenominator(params.totalLandShareDenominator);
+    const weightedShares = calculateWeightedLandShares(updatedFlats, {
+      denominator: denom,
+      shopCoefficient: params.shopLandShareCoefficient,
+    });
+    const shareBalancedFlats = updatedFlats.map((flat) => {
+      const entry = weightedShares.byUnitId.get(flat.id);
+      return {
+        ...flat,
+        landShareNumerator: entry ? entry.numerator : 0,
+        landShareDenominator: denom,
+      };
+    });
+    const syncedShares = recalculateCentralLandSharesFromFlats({
+      flats: shareBalancedFlats,
+      landowners: params.landowners,
+      contractorFlatIds: params.contractorFlatIds,
+      totalLandShareDenominator: denom,
     });
 
     onChangeParams({
       ...params,
-      flats: updatedFlats,
+      flats: syncedShares.flats,
+      landowners: syncedShares.landowners,
     });
     if (onCalculate) onCalculate();
   };

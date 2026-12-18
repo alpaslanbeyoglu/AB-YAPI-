@@ -162,6 +162,7 @@ export function isValidContractTcOrTaxNo(tc?: string): boolean {
   if (!raw || isPlaceholderOwnerTcValue(raw)) return false;
   const digits = raw.replace(/\D/g, '');
   if (digits.length !== 10 && digits.length !== 11) return false;
+  if (digits.length === 11 && digits[0] === '0') return false;
   if (isPlaceholderOwnerTcValue(digits)) return false;
   if (/^(\d)\1+$/.test(digits)) return false;
   return true;
@@ -331,14 +332,23 @@ export function resolveOwnerForUnitById(
   }
 
   // 1. Birincil eşleşme: bölümün kendi unique id'sine bağlı rawFlat.ownerId -> landowners.find(o => o.id === ownerId)
-  const candidateOwnerId = (rawFlat?.ownerId || unit.ownerId || '').trim() || undefined;
+  const rawOwnerId = (rawFlat?.ownerId || '').trim() || undefined;
+  const candidateOwnerId = rawFlat ? rawOwnerId : (unit.ownerId || '').trim() || undefined;
   let matchedOwner: LandownerItem | undefined = candidateOwnerId
     ? landowners.find((o) => o && o.id === candidateOwnerId)
     : undefined;
 
-  // 2. İkincil (sıra bağımsız) eşleşme: yalnızca bölümün kendi kaydında yer tutucu olmayan açık TC varsa
-  if (!matchedOwner && landowners.length > 0) {
-    const unitTc = (rawFlat?.tc || unit.tc || '').trim();
+  const rawFlatExplicitlyUnassigned = Boolean(
+    rawFlat &&
+      !rawOwnerId &&
+      (!rawFlat.name?.trim() ||
+        rawFlat.name.trim().toLocaleLowerCase('tr-TR') === 'atanmamış' ||
+        rawFlat.name.trim().toLocaleLowerCase('tr-TR') === 'atanmamis')
+  );
+
+  // 2. İkincil (sıra bağımsız) eşleşme: yalnızca bölüm açıkça atanmamış değilse ve kendi kaydında yer tutucu olmayan açık TC varsa
+  if (!matchedOwner && !rawFlatExplicitlyUnassigned && landowners.length > 0) {
+    const unitTc = (rawFlat ? rawFlat.tc || '' : unit.tc || '').trim();
     if (unitTc && !isPlaceholderOwnerTcValue(unitTc)) {
       matchedOwner = landowners.find(
         (o) => o && o.tcOrTaxNo && o.tcOrTaxNo.trim() === unitTc
@@ -346,9 +356,9 @@ export function resolveOwnerForUnitById(
     }
   }
 
-  // 3. Üçüncül (sıra bağımsız) eşleşme: yalnızca bölümün kendi kaydında yer tutucu olmayan açık ad varsa
-  if (!matchedOwner && landowners.length > 0) {
-    const unitNameLower = (rawFlat?.name || unit.name || '').trim().toLocaleLowerCase('tr-TR');
+  // 3. Üçüncül (sıra bağımsız) eşleşme: yalnızca bölüm açıkça atanmamış değilse, stale ownerId taşımıyorsa ve kendi kaydında yer tutucu olmayan açık ad varsa
+  if (!matchedOwner && !rawFlatExplicitlyUnassigned && !candidateOwnerId && landowners.length > 0) {
+    const unitNameLower = (rawFlat ? rawFlat.name || '' : unit.name || '').trim().toLocaleLowerCase('tr-TR');
     if (unitNameLower && !isPlaceholderOwnerNameValue(unitNameLower)) {
       matchedOwner = landowners.find((o) => {
         if (!o?.name) return false;
@@ -361,7 +371,7 @@ export function resolveOwnerForUnitById(
 
   // DİKKAT: Sıra numarasına (flatIndex / nonContractorIdx) göre fallback KESİNLİKLE YOKTUR.
   const matchedDisplayName = matchedOwner ? formatOwnerDisplayName(matchedOwner) : '';
-  const rawUnitName = (rawFlat?.name || unit.name || '').trim();
+  const rawUnitName = (rawFlat ? rawFlat.name || '' : unit.name || '').trim();
   const ownerName = matchedDisplayName || rawUnitName || 'Atanmamış';
 
   const matchedTc = (matchedOwner?.tcOrTaxNo || '').trim();
@@ -520,13 +530,27 @@ export function buildEk1AnnexRows(
     options?.shopCoefficient ?? params.shopLandShareCoefficient ?? DEFAULT_SHOP_LAND_SHARE_COEFFICIENT
   );
 
-  // Her bölümün brüt alanı kaynak rawFlat kaydından (yoksa hesaplanan flatResult'tan) benzersiz id ile alınır
-  const shareInputs: WeightedLandShareUnitInput[] = resultFlats.map((f) => {
-    const origFlat = rawFlats.find((fl) => fl.id === f.id);
+  // Kaynak birim listesi her zaman canlı params.flats (boşsa results.flatResults) üzerinden alınır;
+  // finansal sonuçlar yalnızca benzersiz bölüm id'si (r.id === sourceUnit.id) ile eşleştirilir.
+  const sourceUnits: Array<FlatItem | FlatCalcResult> =
+    rawFlats.length > 0 ? rawFlats : resultFlats;
+  const resultByUnitId = new Map<number, FlatCalcResult>();
+  resultFlats.forEach((r) => {
+    if (r && typeof r.id === 'number') {
+      resultByUnitId.set(r.id, r);
+    }
+  });
+
+  // Her bölümün brüt alanı ve niteliği kendi kaynak kaydından benzersiz id ile alınır
+  const shareInputs: WeightedLandShareUnitInput[] = sourceUnits.map((sourceUnit) => {
+    const matchedResult = resultByUnitId.get(sourceUnit.id);
     return {
-      id: f.id,
-      area: origFlat?.area !== undefined ? origFlat.area : f.area,
-      flatType: f.flatType || origFlat?.flatType,
+      id: sourceUnit.id,
+      area:
+        sourceUnit.area !== undefined && Number.isFinite(sourceUnit.area)
+          ? sourceUnit.area
+          : matchedResult?.area,
+      flatType: sourceUnit.flatType || matchedResult?.flatType,
     };
   });
 
@@ -537,44 +561,51 @@ export function buildEk1AnnexRows(
 
   const hasCommercialUnit = shareInputs.some((u) => isCommercialUnitType(u.flatType));
 
-  const rows: Ek1AnnexRow[] = resultFlats.map((f) => {
-    const origFlat = rawFlats.find((fl) => fl.id === f.id);
+  const rows: Ek1AnnexRow[] = sourceUnits.map((sourceUnit) => {
+    const matchedResult = resultByUnitId.get(sourceUnit.id);
     const resolvedOwner = resolveOwnerForUnitById(
-      f,
+      sourceUnit,
       rawFlats,
       landowners,
       contractorFlatIds
     );
-    const shareEntry = weightedShares.byUnitId.get(f.id);
+    const shareEntry = weightedShares.byUnitId.get(sourceUnit.id);
     const landShareNumerator = shareEntry ? shareEntry.numerator : 0;
     const landShareStr = shareEntry ? shareEntry.shareText : `0/${denominator}`;
 
-    const hasBasementAnnex = Boolean(f.hasBasementAnnex || origFlat?.hasBasementAnnex);
-    const multiFloorLabel = f.multiFloorLabel || origFlat?.multiFloorLabel;
+    const hasBasementAnnex = Boolean(
+      sourceUnit.hasBasementAnnex || matchedResult?.hasBasementAnnex
+    );
+    const multiFloorLabel = sourceUnit.multiFloorLabel || matchedResult?.multiFloorLabel;
 
     const { unitTitle, floorText, unitTypeLabel } = formatEk1UnitLabels(
       {
-        id: f.id,
-        flatType: f.flatType || origFlat?.flatType,
-        floorNumber: f.floorNumber !== undefined ? f.floorNumber : origFlat?.floorNumber,
+        id: sourceUnit.id,
+        flatType: sourceUnit.flatType || matchedResult?.flatType,
+        floorNumber:
+          sourceUnit.floorNumber !== undefined
+            ? sourceUnit.floorNumber
+            : matchedResult?.floorNumber,
         hasBasementAnnex,
       },
       params.flatsPerFloor || 2
     );
 
     const area =
-      origFlat?.area !== undefined && Number.isFinite(origFlat.area)
-        ? origFlat.area
-        : Number.isFinite(f.area)
-        ? f.area
+      sourceUnit.area !== undefined && Number.isFinite(sourceUnit.area)
+        ? sourceUnit.area
+        : matchedResult?.area !== undefined && Number.isFinite(matchedResult.area)
+        ? matchedResult.area
         : 0;
 
-    const unitCost = f.unitPrice || results.grossCostPerSqM || 0;
+    const unitCost = matchedResult?.unitPrice || results?.grossCostPerSqM || 0;
+    const grossPay = matchedResult?.grossPay ?? 0;
     const totalDeductions =
-      (f.downPayment || 0) +
-      (f.usedGrant || 0) +
-      (f.usedCredit || 0) +
-      (f.contractorShareDeduction || 0);
+      (matchedResult?.downPayment ?? sourceUnit.downPayment ?? 0) +
+      (matchedResult?.usedGrant ?? 0) +
+      (matchedResult?.usedCredit ?? 0) +
+      (matchedResult?.contractorShareDeduction ?? 0);
+    const netRemainingDebt = matchedResult?.netRemainingDebt ?? 0;
 
     const hasValidTc = resolvedOwner.isContractor
       ? true
@@ -584,7 +615,7 @@ export function buildEk1AnnexRows(
       : isValidContractPhone(resolvedOwner.ownerPhone);
 
     return {
-      flatId: f.id,
+      flatId: sourceUnit.id,
       unitTitle,
       floorText,
       ownerId: resolvedOwner.ownerId,
@@ -600,13 +631,14 @@ export function buildEk1AnnexRows(
       landShareStr,
       area,
       unitCost,
-      grossPay: f.grossPay,
+      grossPay,
       totalDeductions,
-      grantBlockedByOwnerLimit: f.grantBlockedByOwnerLimit,
-      grantUsedOnFlatId: f.grantUsedOnFlatId,
+      grantBlockedByOwnerLimit: matchedResult?.grantBlockedByOwnerLimit,
+      grantUsedOnFlatId: matchedResult?.grantUsedOnFlatId,
       isContractorShare: resolvedOwner.isContractor,
-      isFreeDelivery: isContractorShareModel && !resolvedOwner.isContractor && f.netRemainingDebt === 0,
-      netRemainingDebt: f.netRemainingDebt,
+      isFreeDelivery:
+        isContractorShareModel && !resolvedOwner.isContractor && netRemainingDebt === 0,
+      netRemainingDebt,
     };
   });
 

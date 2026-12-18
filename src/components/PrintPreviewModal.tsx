@@ -34,6 +34,8 @@ interface PrintPreviewModalProps {
   theme?: AppTheme;
   hiddenSectionIds?: string[];
   onChangeHiddenSectionIds?: (ids: string[]) => void;
+  exportDisabled?: boolean;
+  exportDisabledReason?: string;
 }
 
 export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
@@ -46,6 +48,8 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   theme = 'light',
   hiddenSectionIds: controlledHiddenIds,
   onChangeHiddenSectionIds,
+  exportDisabled = false,
+  exportDisabledReason,
 }) => {
   const pageWidth = A4_PX.width; // ~793.7px
   const pageHeight = A4_PX.height; // ~1122.5px
@@ -197,7 +201,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   };
 
   const handlePdfClick = async () => {
-    if (isExporting) return;
+    if (isExporting || exportDisabled) return;
     setExportError(false);
     setIsExporting(true);
     try {
@@ -211,6 +215,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   };
 
   const handlePrintClick = () => {
+    if (exportDisabled) return;
     const iframe = iframeRef.current;
     if (iframe?.contentWindow && iframe.contentDocument?.body?.innerHTML.trim()) {
       printIframeElement(iframe, filteredHtml, documentTitle);
@@ -487,7 +492,11 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
           className={`flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-5 shrink-0 ${chromeBg}`}
         >
           <div className="min-w-0">
-            {exportError ? (
+            {exportDisabled && exportDisabledReason ? (
+              <p role="alert" className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                {exportDisabledReason}
+              </p>
+            ) : exportError ? (
               <p role="alert" className="text-xs font-semibold text-rose-600">
                 PDF oluşturulamadı. Lütfen tekrar deneyin.
               </p>
@@ -502,7 +511,9 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
             <button
               type="button"
               onClick={handlePrintClick}
-              className={`flex min-h-10 items-center gap-2 rounded-xl border px-4 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+              disabled={exportDisabled}
+              title={exportDisabled ? exportDisabledReason : undefined}
+              className={`flex min-h-10 items-center gap-2 rounded-xl border px-4 text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
                 isDark
                   ? 'border-slate-700 bg-slate-800 text-slate-100 hover:bg-slate-700'
                   : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
@@ -514,8 +525,9 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
             <button
               type="button"
               onClick={handlePdfClick}
-              disabled={isExporting}
-              className="flex min-h-10 items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50"
+              disabled={isExporting || exportDisabled}
+              title={exportDisabled ? exportDisabledReason : undefined}
+              className="flex min-h-10 items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isExporting ? (
                 <Loader2 className="size-4 animate-spin shrink-0" />

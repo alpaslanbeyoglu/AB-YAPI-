@@ -1329,7 +1329,9 @@ export function calculateProject(params: ProjectParams): CalculationResult {
         params.basementConfig,
         params.shopLocation,
         params.shopArea,
-        params.shopBasementAnnexArea
+        params.shopBasementAnnexArea,
+        params.totalLandShareDenominator,
+        params.shopLandShareCoefficient
       );
 
   // --- OTOPARK HARCI HESAPLAMA MODÜLÜ (Otopark Yönetmeliği 2021 ve Güncel Mevzuat) ---

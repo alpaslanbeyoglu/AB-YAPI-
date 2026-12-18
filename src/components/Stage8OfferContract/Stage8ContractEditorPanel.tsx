@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -86,6 +86,20 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
     () => buildContractDocumentModel(params, results, profile),
     [params, results, profile]
   );
+
+  const [shopCoeffDraft, setShopCoeffDraft] = useState<string>(
+    String(model.ek1Meta.shopLandShareCoefficient)
+  );
+
+  useEffect(() => {
+    setShopCoeffDraft(String(model.ek1Meta.shopLandShareCoefficient));
+  }, [model.ek1Meta.shopLandShareCoefficient]);
+
+  const commitShopCoeffDraft = (raw: string) => {
+    const normalized = normalizeShopLandShareCoefficient(parseFloat(raw.replace(',', '.')));
+    setShopCoeffDraft(String(normalized));
+    onUpdateParam('shopLandShareCoefficient', normalized);
+  };
 
   const cfg = model.config;
   const deedSum = cfg.deedTransferStages.reduce((a, b) => a + b, 0);
@@ -809,14 +823,24 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                     min={MIN_SHOP_LAND_SHARE_COEFFICIENT}
                     max={MAX_SHOP_LAND_SHARE_COEFFICIENT}
                     step={0.05}
-                    value={model.ek1Meta.shopLandShareCoefficient}
+                    value={shopCoeffDraft}
                     onChange={(e) => {
-                      const parsed = parseFloat(e.target.value);
-                      onUpdateParam(
-                        'shopLandShareCoefficient',
-                        normalizeShopLandShareCoefficient(parsed)
-                      );
+                      const raw = e.target.value;
+                      setShopCoeffDraft(raw);
+                      const parsed = parseFloat(raw.replace(',', '.'));
+                      if (
+                        raw.trim() !== '' &&
+                        Number.isFinite(parsed) &&
+                        parsed >= MIN_SHOP_LAND_SHARE_COEFFICIENT &&
+                        parsed <= MAX_SHOP_LAND_SHARE_COEFFICIENT
+                      ) {
+                        onUpdateParam(
+                          'shopLandShareCoefficient',
+                          normalizeShopLandShareCoefficient(parsed)
+                        );
+                      }
                     }}
+                    onBlur={(e) => commitShopCoeffDraft(e.target.value)}
                     className={`w-20 min-h-8 rounded-lg border px-2 text-xs font-mono tabular-nums text-right focus:outline-none ${inputCls}`}
                   />
                   {model.ek1Meta.shopLandShareCoefficient !== 1 && (

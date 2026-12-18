@@ -3,6 +3,7 @@ import { FlatItem, LandownerItem, ProjectParams } from '../types';
 import { calculateProject, DEFAULT_PARAMS } from './calculatorEngine';
 import { buildContractDocumentModel, renderContractDocumentHtml } from './contractDocumentEngine';
 import { buildCustomerOfferPayload } from './customerOfferBoundary';
+import { applyCalculatorParamsUpdate } from './workflowConsistencyUtils';
 import {
   buildEk1AnnexRows,
   calculateWeightedLandShares,
@@ -368,6 +369,7 @@ describe('ek1LandShareEngine — Arsa Payı ve Malik-Bölüm ID Eşleşmesi', ()
     it('T.C. ve telefon doğrulama yardımcıları geçerli/yer tutucu formatları ayırt eder', () => {
       expect(isValidContractTcOrTaxNo('23456789012')).toBe(true);
       expect(isValidContractTcOrTaxNo('1234567890')).toBe(true); // 10 haneli VKN
+      expect(isValidContractTcOrTaxNo('01234567890')).toBe(false); // 11 haneli T.C. 0 ile başlayamaz
       expect(isValidContractTcOrTaxNo('10000000001')).toBe(false);
       expect(isValidContractTcOrTaxNo('11111111111')).toBe(false);
       expect(isValidContractTcOrTaxNo('-')).toBe(false);
@@ -390,6 +392,44 @@ describe('ek1LandShareEngine — Arsa Payı ve Malik-Bölüm ID Eşleşmesi', ()
         },
       ]);
       expect(validation.isValid).toBe(true);
+    });
+
+    it('params.flats sırası değiştiğinde (results eski sırada kalsa bile) Ek-1 tüm malik ve finansal satırları benzersiz id ile eşler', () => {
+      const baseParams = createSixUnitProject();
+      const baseResults = calculateProject(baseParams);
+
+      // params.flats sırasını ters çevir (Daire 6 başa, Dükkan 1 sona)
+      const reorderedParams: ProjectParams = {
+        ...baseParams,
+        flats: [...baseParams.flats].reverse(),
+      };
+
+      const ek1 = buildEk1AnnexRows(reorderedParams, baseResults);
+      expect(ek1.rows).toHaveLength(6);
+      expect(ek1.totalLandShareNumerator).toBe(1000);
+
+      // İlk satır Daire 6 (Zeynep Şahin), son satır Dükkan 1 (Kemal Ticaret) olmalı
+      expect(ek1.rows[0].flatId).toBe(6);
+      expect(ek1.rows[0].ownerName).toBe('Zeynep Şahin');
+      expect(ek1.rows[5].flatId).toBe(1);
+      expect(ek1.rows[5].ownerName).toBe('Kemal Ticaret');
+      // Yuvarlama artığı (165) her zaman son satıra yazılır
+      expect(ek1.rows[5].landShareNumerator).toBe(165);
+    });
+
+    it('shopLandShareCoefficient değiştiğinde applyCalculatorParamsUpdate params.flats ve Ek-1 arsa paylarını tek kaynaktan senkronize eder', () => {
+      const baseParams = createSixUnitProject();
+      const updated = applyCalculatorParamsUpdate(baseParams, {
+        shopLandShareCoefficient: 1.5,
+      });
+      const flatsSum = updated.flats.reduce((s, f) => s + (f.landShareNumerator || 0), 0);
+      expect(flatsSum).toBe(1000);
+      expect(updated.flats.find((f) => f.id === 1)?.landShareNumerator).toBe(231);
+
+      const results = calculateProject(updated);
+      const ek1 = buildEk1AnnexRows(updated, results);
+      expect(ek1.totalLandShareNumerator).toBe(1000);
+      expect(ek1.rows.find((r) => r.flatId === 1)?.landShareNumerator).toBe(231);
     });
   });
 });

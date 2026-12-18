@@ -626,6 +626,12 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
         theme={theme}
         hiddenSectionIds={currentHiddenIds}
         onChangeHiddenSectionIds={setHiddenForCurrent}
+        exportDisabled={isContractBlocked}
+        exportDisabledReason={
+          isContractBlocked && contractContactValidation
+            ? `Resmi sözleşme çıktısı için tüm hak sahiplerinin T.C. Kimlik No ve telefon bilgisi zorunludur (${contractContactValidation.issues.length} eksik kayıt).`
+            : undefined
+        }
       />
     </div>
   );
