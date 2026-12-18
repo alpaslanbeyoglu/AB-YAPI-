@@ -1347,7 +1347,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                           type="checkbox"
                           checked={(params.basementCount ?? 1) > 0}
                           disabled={shopRequiresBasement && (params.basementCount ?? 1) > 0}
-                          onChange={(e) => onChangeParams({ ...params, basementCount: e.target.checked ? 1 : 0 })}
+                          onChange={(e) => onChangeParams({ basementCount: e.target.checked ? 1 : 0 })}
                           className="w-4 h-4 text-indigo-600 rounded cursor-pointer"
                         />
                         <span>Bodrum kat</span>
@@ -1377,7 +1377,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                             value={params.basementCount || 1}
                             onChange={(e) => {
                               const clamped = parseClampedInteger(e.target.value, 1, 5);
-                              onChangeParams({ ...params, basementCount: clamped ?? 1 });
+                              onChangeParams({ basementCount: clamped ?? 1 });
                             }}
                             className={`w-10 text-sm font-bold font-mono tabular-nums bg-transparent outline-none ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}
                           />
@@ -1403,7 +1403,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                             onClick={() => {
                               const newUnits = [...(params.basementConfig || [])];
                               newUnits.push({ id: Date.now().toString(), type: 'commercial_shop', count: 1 });
-                              onChangeParams({ ...params, basementConfig: newUnits });
+                              onChangeParams({ basementConfig: newUnits });
                             }}
                             className={`min-h-9 inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700 transition-colors cursor-pointer ${focusRingClass}`}
                           >
@@ -1427,7 +1427,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                               <select
                                 id="stage3BasementPurposeSelect"
                                 value={params.basementPurpose || 'shelter_depot'}
-                                onChange={(e) => onChangeParams({ ...params, basementPurpose: e.target.value })}
+                                onChange={(e) => onChangeParams({ basementPurpose: e.target.value })}
                                 className={`w-full min-h-9 text-xs font-semibold px-2.5 py-1.5 rounded-lg border ${inputBg} ${focusRingClass}`}
                               >
                                 <option value="shelter_depot">Sığınak & Depo</option>
@@ -1453,7 +1453,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                                     onChange={(e) => {
                                       const newUnits = [...(params.basementConfig || [])];
                                       newUnits[idx] = { ...unit, type: e.target.value as any };
-                                      onChangeParams({ ...params, basementConfig: newUnits });
+                                      onChangeParams({ basementConfig: newUnits });
                                     }}
                                     className={`flex-1 min-w-0 min-h-9 text-xs font-semibold px-2 rounded-md border ${inputBg} ${focusRingClass}`}
                                   >
@@ -1475,7 +1475,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                                         const newUnits = [...(params.basementConfig || [])];
                                         const clamped = parseClampedInteger(e.target.value, 1, 50);
                                         newUnits[idx] = { ...unit, count: clamped ?? 1 };
-                                        onChangeParams({ ...params, basementConfig: newUnits });
+                                        onChangeParams({ basementConfig: newUnits });
                                       }}
                                       className={`w-12 min-h-9 text-xs font-bold font-mono tabular-nums text-center rounded-md border ${inputBg} ${focusRingClass}`}
                                     />
@@ -1486,7 +1486,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                                     aria-label={`${idx + 1}. bodrum ünitesini kaldır`}
                                     onClick={() => {
                                       const newUnits = params.basementConfig?.filter((u) => u.id !== unit.id);
-                                      onChangeParams({ ...params, basementConfig: newUnits });
+                                      onChangeParams({ basementConfig: newUnits });
                                     }}
                                     className={`min-h-9 min-w-9 shrink-0 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${focusRingClass} ${
                                       isDark
@@ -1505,7 +1505,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                                   onChange={(e) => {
                                     const newUnits = [...(params.basementConfig || [])];
                                     newUnits[idx] = { ...unit, description: e.target.value };
-                                    onChangeParams({ ...params, basementConfig: newUnits });
+                                    onChangeParams({ basementConfig: newUnits });
                                   }}
                                   className={`w-full min-h-9 text-xs px-2.5 py-1.5 rounded-md border ${inputBg} ${focusRingClass}`}
                                 />
@@ -1540,14 +1540,14 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                             const isChecked = e.target.checked;
                             const footprintResult = calculateFootprint(params.footprintInputMode, params);
                             const baseArea = params.baseBuildArea || footprintResult.area || 100;
+                            const nextShopCount = isChecked ? params.shopCount || 1 : 0;
                             onChangeParams({
-                              ...params,
                               hasGroundFloorShop: isChecked,
-                              shopCount: isChecked ? params.shopCount || 1 : 0,
+                              shopCount: nextShopCount,
                               shopArea: isChecked
                                 ? params.shopArea && params.shopArea > 0
                                   ? params.shopArea
-                                  : baseArea
+                                  : parseFloat((baseArea / Math.max(1, nextShopCount)).toFixed(2))
                                 : params.shopArea,
                             });
                           }}
@@ -1580,7 +1580,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                             value={params.shopCount || 1}
                             onChange={(e) => {
                               const clamped = parseClampedInteger(e.target.value, 1, 10);
-                              onChangeParams({ ...params, shopCount: clamped ?? 1 });
+                              onChangeParams({ shopCount: clamped ?? 1 });
                             }}
                             className={`w-10 text-sm font-bold font-mono tabular-nums bg-transparent outline-none ${isDark ? 'text-amber-300' : 'text-amber-800'}`}
                           />
@@ -2281,7 +2281,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       <input
                         type="checkbox"
                         checked={!!params.hasUnderfloorHeating}
-                        onChange={(e) => onChangeParams({ ...params, hasUnderfloorHeating: e.target.checked })}
+                        onChange={(e) => onChangeParams({ hasUnderfloorHeating: e.target.checked })}
                         className="sr-only peer"
                       />
                       <div className="w-9 h-5 bg-slate-200 peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
@@ -2323,7 +2323,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       <input
                         type="checkbox"
                         checked={!!params.hasWaterFiltration}
-                        onChange={(e) => onChangeParams({ ...params, hasWaterFiltration: e.target.checked })}
+                        onChange={(e) => onChangeParams({ hasWaterFiltration: e.target.checked })}
                         className="sr-only peer"
                       />
                       <div className="w-9 h-5 bg-slate-200 peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
@@ -2368,7 +2368,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       <input
                         type="checkbox"
                         checked={!!params.hasAcOption}
-                        onChange={(e) => onChangeParams({ ...params, hasAcOption: e.target.checked })}
+                        onChange={(e) => onChangeParams({ hasAcOption: e.target.checked })}
                         className="sr-only peer"
                       />
                       <div className="w-9 h-5 bg-slate-200 peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
@@ -2387,7 +2387,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                         </label>
                         <select
                           value={params.acType || '18k_btu'}
-                          onChange={(e) => onChangeParams({ ...params, acType: e.target.value as any })}
+                          onChange={(e) => onChangeParams({ acType: e.target.value as any })}
                           className={`w-full text-xs font-black px-2.5 py-2 rounded-xl border focus:outline-hidden focus:ring-2 focus:ring-purple-500/20 shadow-2xs ${
                             isDark
                               ? 'border-purple-700/70 bg-slate-900 text-purple-100'
@@ -2428,7 +2428,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                           <label className={`text-[9px] font-bold uppercase block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Klima Kapsamı</label>
                           <select
                             value={params.acScope || 'all_units'}
-                            onChange={(e) => onChangeParams({ ...params, acScope: e.target.value as any })}
+                            onChange={(e) => onChangeParams({ acScope: e.target.value as any })}
                             className={`w-full text-[11px] font-semibold px-2 py-1.5 rounded-lg border ${inputBg}`}
                           >
                             <option value="all_units">Tüm Birimler ({results.flatCount} Adet)</option>
@@ -2443,7 +2443,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                             value={params.acCustomPricePerFlat ?? ''}
                             onChange={(e) => {
                               const val = e.target.value ? Math.max(0, parseFloat(e.target.value)) : undefined;
-                              onChangeParams({ ...params, acCustomPricePerFlat: val });
+                              onChangeParams({ acCustomPricePerFlat: val });
                             }}
                             placeholder={getAcOptionById(params.acType || '18k_btu').avgPricePerFlat.toString()}
                             className={`w-full min-h-9 text-xs font-mono tabular-nums font-bold px-2.5 py-1.5 rounded-lg border ${inputBg} ${focusRingClass}`}
@@ -2494,7 +2494,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       <input
                         type="checkbox"
                         checked={!!params.hasThermostaticShowerMixer}
-                        onChange={(e) => onChangeParams({ ...params, hasThermostaticShowerMixer: e.target.checked })}
+                        onChange={(e) => onChangeParams({ hasThermostaticShowerMixer: e.target.checked })}
                         className="sr-only peer"
                       />
                       <div className="w-9 h-5 bg-slate-200 peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
@@ -2535,7 +2535,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                           value={params.thermostaticMixerPricePerFlat ?? ''}
                           onChange={(e) => {
                             const val = e.target.value ? Math.max(0, parseFloat(e.target.value)) : undefined;
-                            onChangeParams({ ...params, thermostaticMixerPricePerFlat: val });
+                            onChangeParams({ thermostaticMixerPricePerFlat: val });
                           }}
                           placeholder="6500"
                           className={`w-full min-h-9 text-xs font-mono tabular-nums font-bold px-2.5 py-1.5 rounded-lg border ${inputBg} ${focusRingClass}`}
@@ -2586,7 +2586,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       <input
                         type="checkbox"
                         checked={!!params.hasLinearShowerDrain}
-                        onChange={(e) => onChangeParams({ ...params, hasLinearShowerDrain: e.target.checked })}
+                        onChange={(e) => onChangeParams({ hasLinearShowerDrain: e.target.checked })}
                         className="sr-only peer"
                       />
                       <div className="w-9 h-5 bg-slate-200 peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
@@ -2627,7 +2627,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                           value={params.linearDrainPricePerFlat ?? ''}
                           onChange={(e) => {
                             const val = e.target.value ? Math.max(0, parseFloat(e.target.value)) : undefined;
-                            onChangeParams({ ...params, linearDrainPricePerFlat: val });
+                            onChangeParams({ linearDrainPricePerFlat: val });
                           }}
                           placeholder="2800"
                           className={`w-full min-h-9 text-xs font-mono tabular-nums font-bold px-2.5 py-1.5 rounded-lg border ${inputBg} ${focusRingClass}`}
@@ -2678,7 +2678,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       <input
                         type="checkbox"
                         checked={!!params.hasBathroomHumidityFan}
-                        onChange={(e) => onChangeParams({ ...params, hasBathroomHumidityFan: e.target.checked })}
+                        onChange={(e) => onChangeParams({ hasBathroomHumidityFan: e.target.checked })}
                         className="sr-only peer"
                       />
                       <div className="w-9 h-5 bg-slate-200 peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
@@ -2719,7 +2719,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                           value={params.bathroomHumidityFanPricePerFlat ?? ''}
                           onChange={(e) => {
                             const val = e.target.value ? Math.max(0, parseFloat(e.target.value)) : undefined;
-                            onChangeParams({ ...params, bathroomHumidityFanPricePerFlat: val });
+                            onChangeParams({ bathroomHumidityFanPricePerFlat: val });
                           }}
                           placeholder="3200"
                           className={`w-full min-h-9 text-xs font-mono tabular-nums font-bold px-2.5 py-1.5 rounded-lg border ${inputBg} ${focusRingClass}`}
@@ -2770,7 +2770,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       <input
                         type="checkbox"
                         checked={!!params.hasTouchlessKitchenFaucet}
-                        onChange={(e) => onChangeParams({ ...params, hasTouchlessKitchenFaucet: e.target.checked })}
+                        onChange={(e) => onChangeParams({ hasTouchlessKitchenFaucet: e.target.checked })}
                         className="sr-only peer"
                       />
                       <div className="w-9 h-5 bg-slate-200 peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
@@ -2811,7 +2811,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                           value={params.touchlessKitchenFaucetPricePerFlat ?? ''}
                           onChange={(e) => {
                             const val = e.target.value ? Math.max(0, parseFloat(e.target.value)) : undefined;
-                            onChangeParams({ ...params, touchlessKitchenFaucetPricePerFlat: val });
+                            onChangeParams({ touchlessKitchenFaucetPricePerFlat: val });
                           }}
                           placeholder="8500"
                           className={`w-full min-h-9 text-xs font-mono tabular-nums font-bold px-2.5 py-1.5 rounded-lg border ${inputBg} ${focusRingClass}`}
@@ -2862,7 +2862,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       <input
                         type="checkbox"
                         checked={!!params.hasSmartDoorLock}
-                        onChange={(e) => onChangeParams({ ...params, hasSmartDoorLock: e.target.checked })}
+                        onChange={(e) => onChangeParams({ hasSmartDoorLock: e.target.checked })}
                         className="sr-only peer"
                       />
                       <div className="w-9 h-5 bg-slate-200 peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
@@ -2903,7 +2903,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                           value={params.smartDoorLockPricePerFlat ?? ''}
                           onChange={(e) => {
                             const val = e.target.value ? Math.max(0, parseFloat(e.target.value)) : undefined;
-                            onChangeParams({ ...params, smartDoorLockPricePerFlat: val });
+                            onChangeParams({ smartDoorLockPricePerFlat: val });
                           }}
                           placeholder="8500"
                           className={`w-full min-h-9 text-xs font-mono tabular-nums font-bold px-2.5 py-1.5 rounded-lg border ${inputBg} ${focusRingClass}`}
@@ -2954,7 +2954,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       <input
                         type="checkbox"
                         checked={!!params.hasGenerator}
-                        onChange={(e) => onChangeParams({ ...params, hasGenerator: e.target.checked })}
+                        onChange={(e) => onChangeParams({ hasGenerator: e.target.checked })}
                         className="sr-only peer"
                       />
                       <div className="w-9 h-5 bg-slate-200 peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
@@ -2991,7 +2991,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                               type="radio"
                               name="generatorScope"
                               checked={params.generatorScope !== 'full_building'}
-                              onChange={() => onChangeParams({ ...params, generatorScope: 'common_areas' })}
+                              onChange={() => onChangeParams({ generatorScope: 'common_areas' })}
                               className="sr-only"
                             />
                             <span>Ortak Alan & Asansör + Hidrofor</span>
@@ -3009,7 +3009,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                               type="radio"
                               name="generatorScope"
                               checked={params.generatorScope === 'full_building'}
-                              onChange={() => onChangeParams({ ...params, generatorScope: 'full_building' })}
+                              onChange={() => onChangeParams({ generatorScope: 'full_building' })}
                               className="sr-only"
                             />
                             <span>Tam Bina & Tüm Daireler</span>
@@ -3024,7 +3024,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                           value={params.generatorPrice ?? ''}
                           onChange={(e) => {
                             const val = e.target.value ? Math.max(0, parseFloat(e.target.value)) : undefined;
-                            onChangeParams({ ...params, generatorPrice: val });
+                            onChangeParams({ generatorPrice: val });
                           }}
                           placeholder={params.generatorScope === 'full_building' ? String(Math.round(250000 + (results.flatCount || 10) * 22000)) : String(Math.round(180000 + (results.flatCount || 10) * 6000))}
                           className={`w-full min-h-9 text-xs font-mono tabular-nums font-bold px-2.5 py-1.5 rounded-lg border ${inputBg} ${focusRingClass}`}
@@ -3074,7 +3074,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                       <input
                         type="checkbox"
                         checked={!!params.hasPorcelainCountertop}
-                        onChange={(e) => onChangeParams({ ...params, hasPorcelainCountertop: e.target.checked })}
+                        onChange={(e) => onChangeParams({ hasPorcelainCountertop: e.target.checked })}
                         className="sr-only peer"
                       />
                       <div className="w-9 h-5 bg-slate-200 peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
@@ -3115,7 +3115,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                           value={params.porcelainCountertopPricePerFlat ?? ''}
                           onChange={(e) => {
                             const val = e.target.value ? Math.max(0, parseFloat(e.target.value)) : undefined;
-                            onChangeParams({ ...params, porcelainCountertopPricePerFlat: val });
+                            onChangeParams({ porcelainCountertopPricePerFlat: val });
                           }}
                           placeholder="25000"
                           className={`w-full min-h-9 text-xs font-mono tabular-nums font-bold px-2.5 py-1.5 rounded-lg border ${inputBg} ${focusRingClass}`}
@@ -3271,7 +3271,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                           <select
                             id="stage6DurationSelect"
                             value={params.durationOption || 'auto'}
-                            onChange={(e) => onChangeParams({ ...params, durationOption: e.target.value as any })}
+                            onChange={(e) => onChangeParams({ durationOption: e.target.value as any })}
                             className={`flex-1 min-h-10 text-xs font-bold px-2.5 py-2 rounded-lg border ${inputBg} ${focusRingClass}`}
                           >
                             <option value="auto">Otomatik ({results.finalMonths} Ay)</option>
@@ -3285,7 +3285,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                                 min="1"
                                 max="60"
                                 value={params.manualMonths || 18}
-                                onChange={(e) => onChangeParams({ ...params, manualMonths: Math.max(1, parseFloat(e.target.value) || 1) })}
+                                onChange={(e) => onChangeParams({ manualMonths: Math.max(1, parseFloat(e.target.value) || 1) })}
                                 className={`w-16 min-h-10 text-xs font-mono tabular-nums font-bold px-2 py-2 rounded-lg border ${inputBg} ${focusRingClass}`}
                               />
                               <span className={`text-xs font-semibold ${textMuted}`}>Ay</span>
@@ -3309,7 +3309,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                             value={params.profitRate ?? 0}
                             onChange={(e) => {
                               const nextProfit = Math.max(0, Math.min(100, parseFloat(e.target.value) || 0));
-                              onChangeParams({ ...params, profitRate: nextProfit });
+                              onChangeParams({ profitRate: nextProfit });
                             }}
                             className={`w-full min-h-10 text-xs font-mono tabular-nums font-bold px-2.5 py-2 rounded-lg border ${inputBg} ${focusRingClass}`}
                           />

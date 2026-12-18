@@ -21,6 +21,7 @@ import {
   buildKitchenAndDoorTakeoffItems,
   buildOfferAcceptanceTransitionPatch,
   buildProposalStatusChangePatch,
+  buildSpecificationParticipationRows,
   calculateProjectZoningRatios,
   computeTakeoffCategoryTotals,
   equalizeFloorAreasPreservingManualValues,
@@ -1174,8 +1175,8 @@ describe('FAZ 3 / UYGULAMA 2B: Bağımsız Denetim Tutarsızlık Düzeltmeleri R
       });
     });
 
-    describe('Y-7: Sözleşme Teklif Numarası ve Ek-1 Malik Bilgileri (landowners Fallback)', () => {
-      it('Sözleşme belgesinde teklif numarası yer alır ve Ek-1 tablosunda ownerId bulunamadığında landowners verisi kullanılır', () => {
+    describe('Y-7: Sözleşme Teklif Numarası ve Ek-1 Malik Bilgileri (Benzersiz ID Eşleşmesi)', () => {
+      it('Sözleşme belgesinde teklif numarası yer alır, Ek-1 malikleri benzersiz ID ile eşleşir ve eksik ownerId sıra numarasıyla başka maliki çalmaz', () => {
         const state = createSampleProject({
           offerMeta: {
             proposalNumber: 'ABY-2026-8842',
@@ -1205,39 +1206,58 @@ describe('FAZ 3 / UYGULAMA 2B: Bağımsız Denetim Tutarsızlık Düzeltmeleri R
           ],
         });
 
-        // Dairelerin ownerId değeri silinmiş veya geçersiz ('stale-id') bırakılmış olsun
+        // 1. ve 2. daire benzersiz ownerId ile bağlı, 3. dairede ise geçersiz/eksik ownerId var
         state.flats[0] = {
           ...state.flats[0],
-          ownerId: 'non-existent-owner-id',
+          ownerId: 'real-owner-1',
           name: 'Kat Maliki 1',
           tc: '10000000001',
         };
         state.flats[1] = {
           ...state.flats[1],
-          ownerId: undefined,
+          ownerId: 'real-owner-2',
           name: 'Kat Maliki 2',
           tc: '10000000002',
         };
+        if (state.flats[2]) {
+          state.flats[2] = {
+            ...state.flats[2],
+            ownerId: 'non-existent-owner-id',
+            name: 'Kat Maliki 3',
+            tc: '10000000003',
+          };
+        }
 
         const results = calculateProject(state);
 
         expect(resolveContractProposalNumber(state, 'AB YAPI')).toBe('ABY-2026-8842');
 
-        const owner1Info = resolveContractAnnexOwnerInfo(results.flatResults[0], state, 0);
+        // Farklı sıra numarası (99) verilse bile benzersiz flat.id üzerinden doğru malik bulunur
+        const owner1Info = resolveContractAnnexOwnerInfo(results.flatResults[0], state, 99);
         expect(owner1Info.ownerName).toBe('Mustafa Demir');
         expect(owner1Info.ownerTc).toBe('44556677880');
-        expect(owner1Info.landShareText).toBe('320/1000');
+        expect(owner1Info.ownerPhone).toBe('0532 111 22 33');
 
-        const owner2Info = resolveContractAnnexOwnerInfo(results.flatResults[1], state, 1);
+        const owner2Info = resolveContractAnnexOwnerInfo(results.flatResults[1], state, 0);
         expect(owner2Info.ownerName).toBe('Zeynep Çelik');
         expect(owner2Info.ownerTc).toBe('99887766554');
-        expect(owner2Info.landShareText).toBe('280/1000');
+        expect(owner2Info.ownerPhone).toBe('0533 444 55 66');
 
-        const html = renderContractDocumentHtml(buildContractDocumentModel(state, results));
+        // Geçersiz ownerId'li bölüm sıra numarasıyla başka bir maliki çalmaz
+        if (results.flatResults[2]) {
+          const orphanInfo = resolveContractAnnexOwnerInfo(results.flatResults[2], state, 0);
+          expect(orphanInfo.matchedLandowner).toBeUndefined();
+          expect(orphanInfo.ownerName).toBe('Kat Maliki 3');
+        }
+
+        const contractModel = buildContractDocumentModel(state, results);
+        expect(contractModel.ek1Meta.totalLandShareNumerator).toBe(1000);
+        const html = renderContractDocumentHtml(contractModel);
         expect(html).toContain('ABY-2026-8842');
         expect(html).toContain('Mustafa Demir');
         expect(html).toContain('44556677880');
-        expect(html).toContain('320/1000');
+        expect(html).toContain('0532 111 22 33');
+        expect(html).toContain('1000/1000');
       });
     });
 
@@ -2292,6 +2312,236 @@ describe('Hesaplama Tutarlılığı & Sınır Koşulu Denetim Testleri', () => {
 
     const offerPayload = buildCustomerOfferPayload(state, calculateProject(state));
     expect(findForbiddenCustomerKeys(offerPayload)).toEqual([]);
+  });
+
+  it('buildSpecificationParticipationRows her bağımsız bölümün maliki, T.C./VKN, niteliği ve alanını kendi kaydından çözer', () => {
+    const state = createSampleProject({
+      floorCount: 4,
+      flatsPerFloor: 1,
+      roofType: 'duplex',
+      hasGroundFloorShop: true,
+      shopCount: 1,
+      shopArea: 85,
+      basementCount: 1,
+      shopLocation: 'both',
+      shopBasementAnnexArea: 42.5,
+      landowners: [
+        { id: 'lo_1', name: 'Ayşe Kaya', tcOrTaxNo: '12345678901', sharePercent: 30 },
+        { id: 'lo_2', name: 'Mehmet Demir', companyName: 'Demir A.Ş.', tcOrTaxNo: '1234567890', sharePercent: 35 },
+        { id: 'lo_3', name: 'Zeynep Yıldız', tcOrTaxNo: '', sharePercent: 35 },
+      ],
+      contractorFlatIds: [3],
+      flats: [
+        {
+          id: 1,
+          name: 'Eski İsim',
+          tc: '10000000001',
+          area: 127.5,
+          downPayment: 0,
+          useTransformationCredit: false,
+          flatType: 'shop',
+          floorNumber: 0,
+          hasBasementAnnex: true,
+          groundFloorArea: 85,
+          basementAnnexArea: 42.5,
+          ownerId: 'lo_2',
+        },
+        {
+          id: 2,
+          name: 'Malik 2',
+          tc: '',
+          area: 140.1,
+          downPayment: 0,
+          useTransformationCredit: false,
+          flatType: 'standard',
+          floorNumber: 1,
+          ownerId: 'lo_1',
+        },
+        {
+          id: 3,
+          name: 'Malik 3',
+          tc: '99999999999',
+          area: 148,
+          downPayment: 0,
+          useTransformationCredit: false,
+          flatType: 'standard',
+          floorNumber: 2,
+          isContractorShare: true,
+        },
+        {
+          id: 4,
+          name: 'Malik 4',
+          tc: '',
+          area: 162.5,
+          downPayment: 0,
+          useTransformationCredit: false,
+          flatType: 'duplex',
+          floorNumber: 3,
+          ownerId: 'lo_3',
+        },
+      ],
+    });
+
+    const calc = calculateProject(state);
+    const rows = buildSpecificationParticipationRows(state, calc);
+
+    expect(rows).toHaveLength(4);
+
+    expect(rows[0]).toMatchObject({
+      flatId: 1,
+      ownerId: 'lo_2',
+      ownerName: 'Mehmet Demir (Demir A.Ş.)',
+      tcOrTaxNo: '1234567890',
+      floorText: 'Zemin + Bodrum Kat',
+      unitTypeBadge: 'Zemin + Bodrum Eklentili Dükkan',
+      area: 127.5,
+      isContractorShare: false,
+    });
+    expect(rows[0].consentStatus.kind).toBe('ready');
+
+    expect(rows[1]).toMatchObject({
+      flatId: 2,
+      ownerId: 'lo_1',
+      ownerName: 'Ayşe Kaya',
+      tcOrTaxNo: '12345678901',
+      floorText: '1. Kat',
+      unitTypeBadge: 'Konut',
+      area: 140.1,
+    });
+    expect(rows[1].consentStatus.kind).toBe('ready');
+
+    expect(rows[2]).toMatchObject({
+      flatId: 3,
+      ownerName: 'Müteahhit',
+      tcOrTaxNo: '—',
+      floorText: '2. Kat',
+      unitTypeBadge: 'Konut',
+      area: 148,
+      isContractorShare: true,
+    });
+    expect(rows[2].consentStatus.kind).toBe('contractor');
+
+    expect(rows[3]).toMatchObject({
+      flatId: 4,
+      ownerId: 'lo_3',
+      ownerName: 'Zeynep Yıldız',
+      tcOrTaxNo: '—',
+      floorText: '3. Kat',
+      unitTypeBadge: 'Çatı Dubleksi',
+      area: 162.5,
+    });
+    expect(rows[3].consentStatus.kind).toBe('pending');
+  });
+
+  it('synchronizeFlats, applyCalculatorParamsUpdate ve equalizeFloorAreasPreservingManualValues daire ile dükkan arasında alan/malik kopyalamaz', () => {
+    // 1) Dükkan kapalıyken 3 daire farklı alanlara sahip olsun -> dükkan açıldığında Daire 1 alanı Dükkan 1'e kopyalanmaz
+    const existingResFlats = [
+      {
+        id: 1,
+        name: 'Ali Veli',
+        tc: '23456789012',
+        area: 140.1,
+        downPayment: 0,
+        useTransformationCredit: false,
+        flatType: 'standard' as const,
+        floorNumber: 0,
+      },
+      {
+        id: 2,
+        name: 'Fatma Can',
+        tc: '34567890123',
+        area: 155.5,
+        downPayment: 0,
+        useTransformationCredit: false,
+        flatType: 'standard' as const,
+        floorNumber: 1,
+      },
+      {
+        id: 3,
+        name: 'Hasan Ak',
+        tc: '45678901234',
+        area: 170.2,
+        downPayment: 0,
+        useTransformationCredit: false,
+        flatType: 'standard' as const,
+        floorNumber: 2,
+      },
+    ];
+
+    const withShopDirect = synchronizeFlats(
+      existingResFlats,
+      4,
+      140.1,
+      4,
+      'none',
+      'gable',
+      1,
+      0,
+      0,
+      true,
+      1,
+      140.1,
+      'common',
+      0,
+      1,
+      undefined,
+      'ground',
+      88
+    );
+
+    expect(withShopDirect[0].flatType).toBe('shop');
+    expect(withShopDirect[0].area).toBe(88);
+    expect(withShopDirect[0].name).toBe('Malik 1');
+    expect(withShopDirect[1].flatType).toBe('standard');
+    expect(withShopDirect[1].area).toBe(140.1);
+    expect(withShopDirect[1].name).toBe('Ali Veli');
+    expect(withShopDirect[2].area).toBe(155.5);
+    expect(withShopDirect[3].area).toBe(170.2);
+
+    // 2) Dükkan kapatıldığında Daire 1 alanı Dükkan 1'in (88 m²) alanını almaz, kendi konut kaydını korur
+    const shopTurnedOffDirect = synchronizeFlats(
+      withShopDirect,
+      3,
+      140.1,
+      3,
+      'none',
+      'gable',
+      1,
+      0,
+      0,
+      false,
+      0,
+      140.1
+    );
+    expect(shopTurnedOffDirect[0].flatType).toBe('standard');
+    expect(shopTurnedOffDirect[0].area).toBe(140.1);
+    expect(shopTurnedOffDirect[0].name).toBe('Ali Veli');
+    expect(shopTurnedOffDirect[1].area).toBe(155.5);
+    expect(shopTurnedOffDirect[2].area).toBe(170.2);
+
+    // 3) applyCalculatorParamsUpdate üzerinden shopArea değiştirildiğinde sadece dükkan güncellenir, dairelerin alanı değişmez
+    const initialWithShop = createSampleProject({
+      floorCount: 4,
+      flatsPerFloor: 1,
+      baseBuildArea: 140.1,
+      hasGroundFloorShop: true,
+      shopCount: 1,
+      shopArea: 88,
+      flats: withShopDirect,
+    });
+    const updatedShopAreaParams = applyCalculatorParamsUpdate(initialWithShop, { shopArea: 95 });
+    expect(updatedShopAreaParams.flats[0].area).toBe(95);
+    expect(updatedShopAreaParams.flats[1].area).toBe(140.1);
+    expect(updatedShopAreaParams.flats[2].area).toBe(155.5);
+    expect(updatedShopAreaParams.flats[3].area).toBe(170.2);
+
+    // 4) equalizeFloorAreasPreservingManualValues açık shopArea'yı ezmez
+    const equalized = equalizeFloorAreasPreservingManualValues(updatedShopAreaParams, {
+      preserveManualAreas: false,
+    });
+    expect(equalized[0].flatType).toBe('shop');
+    expect(equalized[0].area).toBe(95);
+    expect(equalized[1].area).toBeCloseTo(140.1, 1);
   });
 });
 

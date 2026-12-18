@@ -7,10 +7,12 @@ import {
   ProjectParams,
 } from '../types';
 import { escapeCssString, escapeHtml, sanitizeUrl } from './customerOfferBoundary';
+import { resolveContractProposalNumber } from './workflowConsistencyUtils';
 import {
-  resolveContractAnnexOwnerInfo,
-  resolveContractProposalNumber,
-} from './workflowConsistencyUtils';
+  buildEk1AnnexRows,
+  ContractContactValidationResult,
+  Ek1AnnexRow,
+} from './ek1LandShareEngine';
 
 export interface ResolvedContractConfig {
   evacuationDays: number;
@@ -43,25 +45,7 @@ export interface ContractArticleDefinition {
   customClauseId?: string;
 }
 
-export interface ContractAnnexRow {
-  flatId: number;
-  unitTitle: string;
-  floorText: string;
-  ownerName: string;
-  ownerTc: string;
-  unitTypeLabel: string;
-  multiFloorLabel?: string;
-  landShareStr: string;
-  area: number;
-  unitCost: number;
-  grossPay: number;
-  totalDeductions: number;
-  grantBlockedByOwnerLimit?: boolean;
-  grantUsedOnFlatId?: number;
-  isContractorShare: boolean;
-  isFreeDelivery: boolean;
-  netRemainingDebt: number;
-}
+export type ContractAnnexRow = Ek1AnnexRow;
 
 export interface ContractConsolidatedOwnerRow {
   ownerName: string;
@@ -109,6 +93,13 @@ export interface ContractDocumentModel {
     articles: ContractArticleDefinition[];
   }>;
   annexRows: ContractAnnexRow[];
+  ek1Meta: {
+    totalLandShareNumerator: number;
+    landShareDenominator: number;
+    shopLandShareCoefficient: number;
+    hasCommercialUnit: boolean;
+  };
+  contactValidation: ContractContactValidationResult;
   consolidatedOwners: ContractConsolidatedOwnerRow[];
   isContractorShare: boolean;
   paymentPlanSummaryLabel: string;
@@ -677,94 +668,10 @@ export function buildContractDocumentModel(
     }))
     .filter((sec) => sec.articles.length > 0);
 
-  // Build Ek-1 Annex Rows (100% synced with flatResults + landowners + 6306 single grant)
-  const annexRows: ContractAnnexRow[] = results.flatResults.map((f, idx) => {
-    const resolvedOwner = resolveContractAnnexOwnerInfo(f, params, idx);
-    const landShareStr =
-      resolvedOwner.landShareText && resolvedOwner.landShareText !== '-'
-        ? resolvedOwner.landShareText
-        : f.landShareNumerator && params.totalLandShareDenominator
-        ? `${f.landShareNumerator}/${params.totalLandShareDenominator}`
-        : `1/${Math.max(1, results.flatResults.length)}`;
-
-    const origFlat = params.flats?.find((fl) => fl.id === f.id);
-    const hasBasementAnnex = Boolean(f.hasBasementAnnex || origFlat?.hasBasementAnnex);
-    const multiFloorLabel = f.multiFloorLabel || origFlat?.multiFloorLabel;
-
-    const floorText =
-      f.flatType === 'shop' && hasBasementAnnex
-        ? 'Zemin + Bodrum Kat'
-        : f.floorNumber !== undefined
-        ? f.floorNumber === 0
-          ? 'Zemin Kat'
-          : f.floorNumber < 0
-          ? `${Math.abs(f.floorNumber)}. Bodrum Kat`
-          : f.flatType === 'duplex'
-          ? `${f.floorNumber}. Kat + Çatı Piyesi`
-          : `${f.floorNumber}. Kat`
-        : f.flatType === 'shop'
-        ? 'Zemin Kat'
-        : f.flatType === 'basement_shop' || f.flatType === 'basement_flat'
-        ? 'Bodrum Kat'
-        : `${Math.ceil(f.id / (params.flatsPerFloor || 2))}. Kat`;
-
-    const unitTitle =
-      f.flatType === 'basement_shop'
-        ? `Bodrum İşyeri ${f.id}`
-        : f.flatType === 'basement_flat'
-        ? `Bodrum Daire ${f.id}`
-        : f.flatType === 'shop'
-        ? hasBasementAnnex
-          ? `Dükkan ${f.id} (Zemin+Bodrum)`
-          : `Dükkan ${f.id}`
-        : f.flatType === 'mansard'
-        ? `Daire ${f.id} (Mansart)`
-        : f.flatType === 'duplex'
-        ? `Daire ${f.id} (Çatı Dubleks)`
-        : `Daire ${f.id}`;
-
-    const unitTypeLabel =
-      f.flatType === 'basement_shop'
-        ? 'Bodrum İşyeri'
-        : f.flatType === 'basement_flat'
-        ? 'Bodrum Dairesi'
-        : f.flatType === 'shop'
-        ? hasBasementAnnex
-          ? 'Zemin + Bodrum Eklentili Dükkan'
-          : 'Ticari Dükkan'
-        : f.flatType === 'mansard'
-        ? 'Mansart Katı'
-        : f.flatType === 'duplex'
-        ? 'Çatı Dubleksi'
-        : 'Konut';
-
-    const unitCost = f.unitPrice || results.grossCostPerSqM;
-    const totalDeductions =
-      (f.downPayment || 0) +
-      (f.usedGrant || 0) +
-      (f.usedCredit || 0) +
-      (f.contractorShareDeduction || 0);
-
-    return {
-      flatId: f.id,
-      unitTitle,
-      floorText,
-      ownerName: resolvedOwner.ownerName,
-      ownerTc: resolvedOwner.ownerTc,
-      unitTypeLabel,
-      multiFloorLabel,
-      landShareStr,
-      area: f.area,
-      unitCost,
-      grossPay: f.grossPay,
-      totalDeductions,
-      grantBlockedByOwnerLimit: f.grantBlockedByOwnerLimit,
-      grantUsedOnFlatId: f.grantUsedOnFlatId,
-      isContractorShare: !!f.isContractorShare,
-      isFreeDelivery: isContractorShare && !f.isContractorShare && f.netRemainingDebt === 0,
-      netRemainingDebt: f.netRemainingDebt,
-    };
-  });
+  // Ek-1 satırları hiçbir zaman kayıtlı kopyadan okunmaz; her seferinde kaynak veriden
+  // (benzersiz bölüm id'si + m² ağırlıklı 1000 payda hesabı + sözleşme TC/telefon doğrulaması) üretilir.
+  const ek1Built = buildEk1AnnexRows(params, results);
+  const annexRows: ContractAnnexRow[] = ek1Built.rows;
 
   const consolidatedOwners: ContractConsolidatedOwnerRow[] = (results.ownerConsolidatedSummaries || [])
     .filter((cs) => cs.assignedFlatIds.length > 1)
@@ -807,6 +714,13 @@ export function buildContractDocumentModel(
     allArticles,
     sections,
     annexRows,
+    ek1Meta: {
+      totalLandShareNumerator: ek1Built.totalLandShareNumerator,
+      landShareDenominator: ek1Built.landShareDenominator,
+      shopLandShareCoefficient: ek1Built.shopLandShareCoefficient,
+      hasCommercialUnit: ek1Built.hasCommercialUnit,
+    },
+    contactValidation: ek1Built.contactValidation,
     consolidatedOwners,
     isContractorShare,
     paymentPlanSummaryLabel,
@@ -881,7 +795,10 @@ export function renderContractDocumentHtml(model: ContractDocumentModel): string
             <div style="font-size:7.5px;color:#64748b;font-weight:400;">${escapeHtml(row.floorText)}</div>
           </td>
           <td style="padding:4px 5px;border:1px solid #cbd5e1;">${escapeHtml(row.ownerName)}</td>
-          <td style="padding:4px 5px;border:1px solid #cbd5e1;font-family:monospace;font-size:8px;">${escapeHtml(row.ownerTc)}</td>
+          <td style="padding:4px 5px;border:1px solid #cbd5e1;font-family:monospace;font-size:8px;">
+            <div>${escapeHtml(row.ownerTc)}</div>
+            <div style="font-size:7.5px;color:#64748b;">${escapeHtml(row.ownerPhone)}</div>
+          </td>
           <td style="padding:4px 5px;border:1px solid #cbd5e1;font-size:8px;color:#334155;">
             ${escapeHtml(row.unitTypeLabel)}
             ${row.multiFloorLabel ? `<div style="font-size:7.5px;color:#4338ca;font-weight:600;">${escapeHtml(row.multiFloorLabel)}</div>` : ''}
@@ -895,6 +812,29 @@ export function renderContractDocumentHtml(model: ContractDocumentModel): string
         </tr>`;
     })
     .join('');
+
+  const totalAnnexArea = Math.round(annexRows.reduce((s, r) => s + (r.area || 0), 0) * 100) / 100;
+  const annexFooterHtml =
+    annexRows.length > 0
+      ? `<tfoot>
+          <tr style="background:#f8fafc;font-weight:700;">
+            <td colspan="4" style="padding:5px;border:1px solid #cbd5e1;color:#0f172a;">
+              TOPLAM (${annexRows.length} Bağımsız Bölüm)${
+                model.ek1Meta.hasCommercialUnit && model.ek1Meta.shopLandShareCoefficient !== 1
+                  ? ` · Dükkân Katsayısı: ${model.ek1Meta.shopLandShareCoefficient.toFixed(2)}x`
+                  : ''
+              }
+            </td>
+            <td style="padding:5px 4px;border:1px solid #cbd5e1;font-family:monospace;text-align:center;color:#0f172a;">
+              ${model.ek1Meta.totalLandShareNumerator}/${model.ek1Meta.landShareDenominator}
+            </td>
+            <td style="padding:5px;border:1px solid #cbd5e1;font-family:monospace;text-align:right;white-space:nowrap;color:#0f172a;">
+              ${totalAnnexArea} m²
+            </td>
+            <td colspan="4" style="padding:5px;border:1px solid #cbd5e1;"></td>
+          </tr>
+        </tfoot>`
+      : '';
 
   const consolidatedHtml =
     consolidatedOwners.length > 0
@@ -1042,7 +982,7 @@ export function renderContractDocumentHtml(model: ContractDocumentModel): string
         <tr>
           <th>Bağımsız Bölüm &amp; Kat</th>
           <th>Hak Sahibi</th>
-          <th>T.C. Kimlik No</th>
+          <th>T.C. Kimlik / Tel</th>
           <th>Nitelik</th>
           <th style="text-align:center;">Arsa Payı</th>
           <th style="text-align:right;">Brüt Alan</th>
@@ -1053,6 +993,7 @@ export function renderContractDocumentHtml(model: ContractDocumentModel): string
         </tr>
       </thead>
       <tbody>${annexRowsHtml}</tbody>
+      ${annexFooterHtml}
     </table>
   </div>
 
@@ -1128,9 +1069,14 @@ export function buildContractPlainText(model: ContractDocumentModel): string {
       ? '0 TL (Bedelsiz Teslim)'
       : fmtTL(row.netRemainingDebt);
     lines.push(
-      `  • ${row.unitTitle} (${row.floorText}) | ${row.ownerName} (${row.ownerTc}) | Arsa Payı: ${row.landShareStr} | ${row.area} m² | Bedel: ${fmtTL(row.grossPay)} | Kalan: ${status}`
+      `  • ${row.unitTitle} (${row.floorText}) | ${row.ownerName} (TC: ${row.ownerTc} / Tel: ${row.ownerPhone}) | Arsa Payı: ${row.landShareStr} | ${row.area} m² | Bedel: ${fmtTL(row.grossPay)} | Kalan: ${status}`
     );
   });
+  if (model.annexRows.length > 0) {
+    lines.push(
+      `  TOPLAM ARSA PAYI: ${model.ek1Meta.totalLandShareNumerator}/${model.ek1Meta.landShareDenominator}`
+    );
+  }
 
   return lines.join('\n');
 }

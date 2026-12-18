@@ -1,0 +1,623 @@
+import {
+  CalculationResult,
+  FlatCalcResult,
+  FlatItem,
+  LandownerItem,
+  ProjectParams,
+} from '../types';
+
+export const DEFAULT_LAND_SHARE_DENOMINATOR = 1000;
+export const DEFAULT_SHOP_LAND_SHARE_COEFFICIENT = 1.0;
+export const MIN_SHOP_LAND_SHARE_COEFFICIENT = 0.5;
+export const MAX_SHOP_LAND_SHARE_COEFFICIENT = 3.0;
+
+export interface WeightedLandShareUnitInput {
+  id: number;
+  area?: number;
+  flatType?: FlatItem['flatType'];
+}
+
+export interface WeightedLandShareEntry {
+  unitId: number;
+  area: number;
+  isCommercial: boolean;
+  coefficient: number;
+  effectiveWeight: number;
+  numerator: number;
+  denominator: number;
+  shareText: string;
+}
+
+export interface WeightedLandShareResult {
+  entries: WeightedLandShareEntry[];
+  byUnitId: Map<number, WeightedLandShareEntry>;
+  totalNumerator: number;
+  denominator: number;
+  shopCoefficient: number;
+}
+
+export interface UnitOwnerIdResolution {
+  unitId: number;
+  isContractor: boolean;
+  ownerId?: string;
+  ownerName: string;
+  ownerTc: string;
+  ownerPhone: string;
+  matchedLandowner?: LandownerItem;
+  isUnassigned: boolean;
+}
+
+export interface Ek1AnnexRow {
+  flatId: number;
+  unitTitle: string;
+  floorText: string;
+  ownerId?: string;
+  ownerName: string;
+  ownerTc: string;
+  ownerPhone: string;
+  hasValidTc: boolean;
+  hasValidPhone: boolean;
+  unitTypeLabel: string;
+  multiFloorLabel?: string;
+  landShareNumerator: number;
+  landShareDenominator: number;
+  landShareStr: string;
+  area: number;
+  unitCost: number;
+  grossPay: number;
+  totalDeductions: number;
+  grantBlockedByOwnerLimit?: boolean;
+  grantUsedOnFlatId?: number;
+  isContractorShare: boolean;
+  isFreeDelivery: boolean;
+  netRemainingDebt: number;
+}
+
+export interface ContractContactValidationIssue {
+  flatId: number;
+  unitTitle: string;
+  ownerName: string;
+  missingTc: boolean;
+  missingPhone: boolean;
+  message: string;
+}
+
+export interface ContractContactValidationResult {
+  isValid: boolean;
+  missingTcCount: number;
+  missingPhoneCount: number;
+  issues: ContractContactValidationIssue[];
+}
+
+export interface Ek1AnnexBuildResult {
+  rows: Ek1AnnexRow[];
+  totalLandShareNumerator: number;
+  landShareDenominator: number;
+  shopLandShareCoefficient: number;
+  hasCommercialUnit: boolean;
+  contactValidation: ContractContactValidationResult;
+}
+
+/**
+ * Ticari bağımsız bölüm (zemin dükkân veya bodrum işyeri) kontrolü.
+ */
+export function isCommercialUnitType(flatType?: FlatItem['flatType']): boolean {
+  return flatType === 'shop' || flatType === 'basement_shop';
+}
+
+/**
+ * Dükkân arsa payı katsayısını güvenli sayısal aralığa normalize eder.
+ * Boş, NaN, negatif veya 0 değerler için varsayılan 1.0 (saf brüt m² ağırlığı) döner.
+ */
+export function normalizeShopLandShareCoefficient(raw?: number): number {
+  if (raw === undefined || raw === null || !Number.isFinite(raw) || raw <= 0) {
+    return DEFAULT_SHOP_LAND_SHARE_COEFFICIENT;
+  }
+  const clamped = Math.min(
+    MAX_SHOP_LAND_SHARE_COEFFICIENT,
+    Math.max(MIN_SHOP_LAND_SHARE_COEFFICIENT, raw)
+  );
+  return Math.round(clamped * 100) / 100;
+}
+
+/**
+ * Arsa payı paydasını güvenli pozitif tam sayıya normalize eder (varsayılan 1000).
+ */
+export function normalizeLandShareDenominator(raw?: number): number {
+  if (raw === undefined || raw === null || !Number.isFinite(raw) || raw < 1) {
+    return DEFAULT_LAND_SHARE_DENOMINATOR;
+  }
+  return Math.max(1, Math.round(raw));
+}
+
+function isPlaceholderOwnerTcValue(tc?: string): boolean {
+  const cleaned = (tc || '').trim();
+  if (!cleaned || cleaned === '-' || cleaned === '—') return true;
+  if (/^10{8,9}\d{1,2}$/.test(cleaned)) return true;
+  if (/^0+$/.test(cleaned) || /^1+$/.test(cleaned) || cleaned === '12345678901') return true;
+  return false;
+}
+
+function isPlaceholderOwnerNameValue(name?: string): boolean {
+  const cleaned = (name || '').trim().toLocaleLowerCase('tr-TR');
+  if (!cleaned) return true;
+  return (
+    /^kat\s*maliki\s*\d*$/i.test(cleaned) ||
+    /^malik\s*\d*$/i.test(cleaned) ||
+    /^daire\s*sahibi\s*\d*$/i.test(cleaned) ||
+    /^hak\s*sahibi\s*\d*$/i.test(cleaned) ||
+    cleaned === 'atanmamış' ||
+    cleaned === 'atanmamis' ||
+    cleaned === 'müteahhit' ||
+    cleaned === 'muteahhit'
+  );
+}
+
+/**
+ * Sözleşme için geçerli T.C. Kimlik No (11 hane) veya Vergi Kimlik No (10 hane) denetimi.
+ * Yer tutucu (10000000001, 11111111111, '-', boş vb.) değerler geçersiz sayılır.
+ */
+export function isValidContractTcOrTaxNo(tc?: string): boolean {
+  const raw = (tc || '').trim();
+  if (!raw || isPlaceholderOwnerTcValue(raw)) return false;
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length !== 10 && digits.length !== 11) return false;
+  if (isPlaceholderOwnerTcValue(digits)) return false;
+  if (/^(\d)\1+$/.test(digits)) return false;
+  return true;
+}
+
+/**
+ * Sözleşme için geçerli telefon numarası denetimi (en az 10 rakam, tekrarlayan sahte rakam değil).
+ */
+export function isValidContractPhone(phone?: string): boolean {
+  const raw = (phone || '').trim();
+  if (!raw || raw === '-' || raw === '—') return false;
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length < 10 || digits.length > 13) return false;
+  if (/^(\d)\1+$/.test(digits)) return false;
+  return true;
+}
+
+/**
+ * Bağımsız bölümlerin arsa paylarını brüt alana (m²) göre ağırlıklı hesaplar.
+ * - Dükkân / ticari bölümler için ayrı ve ayarlanabilir `shopCoefficient` uygulanır (varsayılan 1.0).
+ * - Toplam her zaman TAM olarak `denominator` (varsayılan 1000) olur.
+ * - Yuvarlama artığı son bağımsız bölüme yazılır.
+ * - Sıfır, negatif veya NaN alan değerlerinde güvenli eşit ağırlık yedeği devreye girer.
+ */
+export function calculateWeightedLandShares<T extends WeightedLandShareUnitInput>(
+  units: readonly T[],
+  options?: {
+    denominator?: number;
+    shopCoefficient?: number;
+  }
+): WeightedLandShareResult {
+  const denominator = normalizeLandShareDenominator(options?.denominator);
+  const shopCoefficient = normalizeShopLandShareCoefficient(options?.shopCoefficient);
+
+  if (!units || units.length === 0) {
+    return {
+      entries: [],
+      byUnitId: new Map(),
+      totalNumerator: 0,
+      denominator,
+      shopCoefficient,
+    };
+  }
+
+  const rawWeights = units.map((unit) => {
+    const safeArea =
+      typeof unit.area === 'number' && Number.isFinite(unit.area) && unit.area > 0
+        ? unit.area
+        : 0;
+    const isCommercial = isCommercialUnitType(unit.flatType);
+    const coefficient = isCommercial ? shopCoefficient : 1.0;
+    return {
+      unitId: unit.id,
+      area: safeArea,
+      isCommercial,
+      coefficient,
+      effectiveWeight: safeArea * coefficient,
+    };
+  });
+
+  const totalEffectiveWeight = rawWeights.reduce((sum, w) => sum + w.effectiveWeight, 0);
+  const useEqualFallback = !Number.isFinite(totalEffectiveWeight) || totalEffectiveWeight <= 0;
+  const safeDenominatorWeight = useEqualFallback ? units.length : totalEffectiveWeight;
+
+  const numerators: number[] = new Array(units.length).fill(0);
+  let runningSum = 0;
+
+  for (let i = 0; i < units.length; i++) {
+    const isLast = i === units.length - 1;
+    if (isLast) {
+      numerators[i] = denominator - runningSum;
+    } else {
+      const weight = useEqualFallback ? 1 : rawWeights[i].effectiveWeight;
+      const rounded = Math.max(0, Math.round((weight / safeDenominatorWeight) * denominator));
+      numerators[i] = rounded;
+      runningSum += rounded;
+    }
+  }
+
+  // Aşırı çok sayıda küçük bölümde yuvarlama toplamı denominator'ı aşarsa son bölümün negatif olmasını önle;
+  // fazlalığı önceki pozitif paylardan geriye doğru 1'er düşerek tam denominator toplamını koru.
+  if (numerators[units.length - 1] < 0) {
+    let deficit = -numerators[units.length - 1];
+    numerators[units.length - 1] = 0;
+    for (let i = units.length - 2; i >= 0 && deficit > 0; i--) {
+      const reducible = Math.min(deficit, Math.max(0, numerators[i]));
+      numerators[i] -= reducible;
+      deficit -= reducible;
+    }
+  }
+
+  const entries: WeightedLandShareEntry[] = rawWeights.map((w, idx) => {
+    const numerator = numerators[idx];
+    return {
+      unitId: w.unitId,
+      area: w.area,
+      isCommercial: w.isCommercial,
+      coefficient: w.coefficient,
+      effectiveWeight: w.effectiveWeight,
+      numerator,
+      denominator,
+      shareText: `${numerator}/${denominator}`,
+    };
+  });
+
+  const byUnitId = new Map<number, WeightedLandShareEntry>();
+  entries.forEach((entry) => {
+    byUnitId.set(entry.unitId, entry);
+  });
+
+  const totalNumerator = entries.reduce((sum, e) => sum + e.numerator, 0);
+
+  return {
+    entries,
+    byUnitId,
+    totalNumerator,
+    denominator,
+    shopCoefficient,
+  };
+}
+
+function formatOwnerDisplayName(owner: LandownerItem): string {
+  const baseName = (owner.name || '').trim();
+  const company = (owner.companyName || '').trim();
+  if (!baseName) return '';
+  return company ? `${baseName} (${company})` : baseName;
+}
+
+/**
+ * Bağımsız bölüm ile malik eşleşmesini SADECE bağımsız bölümün benzersiz kimliğine (`unit.id`)
+ * ve açık `ownerId` bağlantısına (gerekirse bölümün kendi yer tutucu olmayan TC/ad kaydına) göre kurar.
+ *
+ * KRİTİK: Asla dizi sıra numarasına (`flatIndex`, `nonContractorIdx`, `landowners[i]`) düşmez!
+ * Bölüm sırası veya malik listesi sırası değişse bile bağ asla bozulmaz.
+ */
+export function resolveOwnerForUnitById(
+  unit: Pick<FlatCalcResult | FlatItem, 'id' | 'name' | 'tc' | 'isContractorShare'> & {
+    ownerId?: string;
+    phone?: string;
+  },
+  rawFlats: readonly FlatItem[],
+  landowners: readonly LandownerItem[],
+  contractorFlatIds?: readonly number[]
+): UnitOwnerIdResolution {
+  const contractorSet = new Set<number>(contractorFlatIds || []);
+  // SADECE benzersiz id ile kaynak bölümü bul (asla index ile değil)
+  const rawFlat = rawFlats.find((f) => f && f.id === unit.id);
+  const isContractor = Boolean(
+    unit.isContractorShare || rawFlat?.isContractorShare || contractorSet.has(unit.id)
+  );
+
+  if (isContractor) {
+    const contractorName =
+      (rawFlat?.name || unit.name || '').trim() && !isPlaceholderOwnerNameValue(rawFlat?.name || unit.name)
+        ? (rawFlat?.name || unit.name || '').trim()
+        : 'Müteahhit Payı';
+    return {
+      unitId: unit.id,
+      isContractor: true,
+      ownerId: undefined,
+      ownerName: contractorName,
+      ownerTc: '-',
+      ownerPhone: '-',
+      matchedLandowner: undefined,
+      isUnassigned: false,
+    };
+  }
+
+  // 1. Birincil eşleşme: bölümün kendi unique id'sine bağlı rawFlat.ownerId -> landowners.find(o => o.id === ownerId)
+  const candidateOwnerId = (rawFlat?.ownerId || unit.ownerId || '').trim() || undefined;
+  let matchedOwner: LandownerItem | undefined = candidateOwnerId
+    ? landowners.find((o) => o && o.id === candidateOwnerId)
+    : undefined;
+
+  // 2. İkincil (sıra bağımsız) eşleşme: yalnızca bölümün kendi kaydında yer tutucu olmayan açık TC varsa
+  if (!matchedOwner && landowners.length > 0) {
+    const unitTc = (rawFlat?.tc || unit.tc || '').trim();
+    if (unitTc && !isPlaceholderOwnerTcValue(unitTc)) {
+      matchedOwner = landowners.find(
+        (o) => o && o.tcOrTaxNo && o.tcOrTaxNo.trim() === unitTc
+      );
+    }
+  }
+
+  // 3. Üçüncül (sıra bağımsız) eşleşme: yalnızca bölümün kendi kaydında yer tutucu olmayan açık ad varsa
+  if (!matchedOwner && landowners.length > 0) {
+    const unitNameLower = (rawFlat?.name || unit.name || '').trim().toLocaleLowerCase('tr-TR');
+    if (unitNameLower && !isPlaceholderOwnerNameValue(unitNameLower)) {
+      matchedOwner = landowners.find((o) => {
+        if (!o?.name) return false;
+        const base = o.name.trim().toLocaleLowerCase('tr-TR');
+        const withCompany = formatOwnerDisplayName(o).toLocaleLowerCase('tr-TR');
+        return base === unitNameLower || withCompany === unitNameLower;
+      });
+    }
+  }
+
+  // DİKKAT: Sıra numarasına (flatIndex / nonContractorIdx) göre fallback KESİNLİKLE YOKTUR.
+  const matchedDisplayName = matchedOwner ? formatOwnerDisplayName(matchedOwner) : '';
+  const rawUnitName = (rawFlat?.name || unit.name || '').trim();
+  const ownerName = matchedDisplayName || rawUnitName || 'Atanmamış';
+
+  const matchedTc = (matchedOwner?.tcOrTaxNo || '').trim();
+  const rawUnitTc = (rawFlat?.tc || unit.tc || '').trim();
+  const ownerTc =
+    matchedTc && !isPlaceholderOwnerTcValue(matchedTc)
+      ? matchedTc
+      : rawUnitTc && !isPlaceholderOwnerTcValue(rawUnitTc)
+      ? rawUnitTc
+      : '-';
+
+  const ownerPhone = (matchedOwner?.phone || unit.phone || '').trim() || '-';
+
+  const isUnassigned = !matchedOwner && (!rawUnitName || isPlaceholderOwnerNameValue(rawUnitName));
+
+  return {
+    unitId: unit.id,
+    isContractor: false,
+    ownerId: matchedOwner?.id || candidateOwnerId,
+    ownerName,
+    ownerTc,
+    ownerPhone,
+    matchedLandowner: matchedOwner,
+    isUnassigned,
+  };
+}
+
+/**
+ * Sözleşme için Ek-1 hak sahiplerinin zorunlu T.C. Kimlik No ve Telefon bilgilerini denetler.
+ * Teklif çıktısında bu denetim zorunlu değildir (yer tutucu adlar kullanılabilir).
+ */
+export function validateContractOwnerContactRequirements(
+  rows: readonly Pick<
+    Ek1AnnexRow,
+    'flatId' | 'unitTitle' | 'ownerName' | 'ownerTc' | 'ownerPhone' | 'isContractorShare'
+  >[]
+): ContractContactValidationResult {
+  const issues: ContractContactValidationIssue[] = [];
+  let missingTcCount = 0;
+  let missingPhoneCount = 0;
+
+  rows.forEach((row) => {
+    if (row.isContractorShare) return;
+    const missingTc = !isValidContractTcOrTaxNo(row.ownerTc);
+    const missingPhone = !isValidContractPhone(row.ownerPhone);
+    if (missingTc) missingTcCount += 1;
+    if (missingPhone) missingPhoneCount += 1;
+    if (missingTc || missingPhone) {
+      const missingParts: string[] = [];
+      if (missingTc) missingParts.push('T.C. Kimlik / Vergi No');
+      if (missingPhone) missingParts.push('Telefon');
+      issues.push({
+        flatId: row.flatId,
+        unitTitle: row.unitTitle,
+        ownerName: row.ownerName,
+        missingTc,
+        missingPhone,
+        message: `${row.unitTitle} (${row.ownerName}): ${missingParts.join(' ve ')} eksik veya geçersiz.`,
+      });
+    }
+  });
+
+  return {
+    isValid: issues.length === 0,
+    missingTcCount,
+    missingPhoneCount,
+    issues,
+  };
+}
+
+function formatEk1UnitLabels(
+  unit: {
+    id: number;
+    flatType?: FlatItem['flatType'];
+    floorNumber?: number;
+    hasBasementAnnex?: boolean;
+  },
+  flatsPerFloor: number
+): { unitTitle: string; floorText: string; unitTypeLabel: string } {
+  const hasBasementAnnex = Boolean(unit.hasBasementAnnex);
+  const safeFlatsPerFloor = Math.max(1, flatsPerFloor || 2);
+
+  const floorText =
+    unit.flatType === 'shop' && hasBasementAnnex
+      ? 'Zemin + Bodrum Kat'
+      : unit.floorNumber !== undefined
+      ? unit.floorNumber === 0
+        ? 'Zemin Kat'
+        : unit.floorNumber < 0
+        ? `${Math.abs(unit.floorNumber)}. Bodrum Kat`
+        : unit.flatType === 'duplex'
+        ? `${unit.floorNumber}. Kat + Çatı Piyesi`
+        : `${unit.floorNumber}. Kat`
+      : unit.flatType === 'shop'
+      ? 'Zemin Kat'
+      : unit.flatType === 'basement_shop' || unit.flatType === 'basement_flat'
+      ? 'Bodrum Kat'
+      : `${Math.ceil(unit.id / safeFlatsPerFloor)}. Kat`;
+
+  const unitTitle =
+    unit.flatType === 'basement_shop'
+      ? `Bodrum İşyeri ${unit.id}`
+      : unit.flatType === 'basement_flat'
+      ? `Bodrum Daire ${unit.id}`
+      : unit.flatType === 'shop'
+      ? hasBasementAnnex
+        ? `Dükkan ${unit.id} (Zemin+Bodrum)`
+        : `Dükkan ${unit.id}`
+      : unit.flatType === 'mansard'
+      ? `Daire ${unit.id} (Mansart)`
+      : unit.flatType === 'duplex'
+      ? `Daire ${unit.id} (Çatı Dubleks)`
+      : `Daire ${unit.id}`;
+
+  const unitTypeLabel =
+    unit.flatType === 'basement_shop'
+      ? 'Bodrum İşyeri'
+      : unit.flatType === 'basement_flat'
+      ? 'Bodrum Dairesi'
+      : unit.flatType === 'shop'
+      ? hasBasementAnnex
+        ? 'Zemin + Bodrum Eklentili Dükkan'
+        : 'Ticari Dükkan'
+      : unit.flatType === 'mansard'
+      ? 'Mansart Katı'
+      : unit.flatType === 'duplex'
+      ? 'Çatı Dubleksi'
+      : 'Konut';
+
+  return { unitTitle, floorText, unitTypeLabel };
+}
+
+/**
+ * Ek-1 Hak Sahipleri ve Bağımsız Bölüm Dağılım Listesi'ni her seferinde doğrudan kaynak veriden
+ * (params.flats, params.landowners, results.flatResults) anlık olarak üretir.
+ * Kayıtlı/önceden saklanmış bir Ek-1 kopyası kullanmaz.
+ */
+export function buildEk1AnnexRows(
+  params: ProjectParams,
+  results: CalculationResult,
+  options?: {
+    denominator?: number;
+    shopCoefficient?: number;
+  }
+): Ek1AnnexBuildResult {
+  const rawFlats = Array.isArray(params.flats) ? params.flats : [];
+  const landowners = Array.isArray(params.landowners) ? params.landowners : [];
+  const resultFlats = Array.isArray(results?.flatResults) ? results.flatResults : [];
+  const contractorFlatIds = Array.isArray(params.contractorFlatIds) ? params.contractorFlatIds : [];
+  const isContractorShareModel = params.projectModel === 'contractorShare';
+
+  const denominator = normalizeLandShareDenominator(
+    options?.denominator ?? params.totalLandShareDenominator ?? DEFAULT_LAND_SHARE_DENOMINATOR
+  );
+  const shopCoefficient = normalizeShopLandShareCoefficient(
+    options?.shopCoefficient ?? params.shopLandShareCoefficient ?? DEFAULT_SHOP_LAND_SHARE_COEFFICIENT
+  );
+
+  // Her bölümün brüt alanı kaynak rawFlat kaydından (yoksa hesaplanan flatResult'tan) benzersiz id ile alınır
+  const shareInputs: WeightedLandShareUnitInput[] = resultFlats.map((f) => {
+    const origFlat = rawFlats.find((fl) => fl.id === f.id);
+    return {
+      id: f.id,
+      area: origFlat?.area !== undefined ? origFlat.area : f.area,
+      flatType: f.flatType || origFlat?.flatType,
+    };
+  });
+
+  const weightedShares = calculateWeightedLandShares(shareInputs, {
+    denominator,
+    shopCoefficient,
+  });
+
+  const hasCommercialUnit = shareInputs.some((u) => isCommercialUnitType(u.flatType));
+
+  const rows: Ek1AnnexRow[] = resultFlats.map((f) => {
+    const origFlat = rawFlats.find((fl) => fl.id === f.id);
+    const resolvedOwner = resolveOwnerForUnitById(
+      f,
+      rawFlats,
+      landowners,
+      contractorFlatIds
+    );
+    const shareEntry = weightedShares.byUnitId.get(f.id);
+    const landShareNumerator = shareEntry ? shareEntry.numerator : 0;
+    const landShareStr = shareEntry ? shareEntry.shareText : `0/${denominator}`;
+
+    const hasBasementAnnex = Boolean(f.hasBasementAnnex || origFlat?.hasBasementAnnex);
+    const multiFloorLabel = f.multiFloorLabel || origFlat?.multiFloorLabel;
+
+    const { unitTitle, floorText, unitTypeLabel } = formatEk1UnitLabels(
+      {
+        id: f.id,
+        flatType: f.flatType || origFlat?.flatType,
+        floorNumber: f.floorNumber !== undefined ? f.floorNumber : origFlat?.floorNumber,
+        hasBasementAnnex,
+      },
+      params.flatsPerFloor || 2
+    );
+
+    const area =
+      origFlat?.area !== undefined && Number.isFinite(origFlat.area)
+        ? origFlat.area
+        : Number.isFinite(f.area)
+        ? f.area
+        : 0;
+
+    const unitCost = f.unitPrice || results.grossCostPerSqM || 0;
+    const totalDeductions =
+      (f.downPayment || 0) +
+      (f.usedGrant || 0) +
+      (f.usedCredit || 0) +
+      (f.contractorShareDeduction || 0);
+
+    const hasValidTc = resolvedOwner.isContractor
+      ? true
+      : isValidContractTcOrTaxNo(resolvedOwner.ownerTc);
+    const hasValidPhone = resolvedOwner.isContractor
+      ? true
+      : isValidContractPhone(resolvedOwner.ownerPhone);
+
+    return {
+      flatId: f.id,
+      unitTitle,
+      floorText,
+      ownerId: resolvedOwner.ownerId,
+      ownerName: resolvedOwner.ownerName,
+      ownerTc: resolvedOwner.ownerTc,
+      ownerPhone: resolvedOwner.ownerPhone,
+      hasValidTc,
+      hasValidPhone,
+      unitTypeLabel,
+      multiFloorLabel,
+      landShareNumerator,
+      landShareDenominator: denominator,
+      landShareStr,
+      area,
+      unitCost,
+      grossPay: f.grossPay,
+      totalDeductions,
+      grantBlockedByOwnerLimit: f.grantBlockedByOwnerLimit,
+      grantUsedOnFlatId: f.grantUsedOnFlatId,
+      isContractorShare: resolvedOwner.isContractor,
+      isFreeDelivery: isContractorShareModel && !resolvedOwner.isContractor && f.netRemainingDebt === 0,
+      netRemainingDebt: f.netRemainingDebt,
+    };
+  });
+
+  const contactValidation = validateContractOwnerContactRequirements(rows);
+
+  return {
+    rows,
+    totalLandShareNumerator: weightedShares.totalNumerator,
+    landShareDenominator: denominator,
+    shopLandShareCoefficient: shopCoefficient,
+    hasCommercialUnit,
+    contactValidation,
+  };
+}

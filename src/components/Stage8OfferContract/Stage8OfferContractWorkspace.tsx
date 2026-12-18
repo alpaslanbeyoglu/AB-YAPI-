@@ -367,6 +367,9 @@ export const Stage8OfferContractWorkspace: React.FC<Stage8OfferContractWorkspace
   );
 
   const handlePrintDocument = (kind: OutputDocumentKind, filteredHtml: string) => {
+    if (kind === 'contract' && !contractModel.contactValidation.isValid) {
+      return;
+    }
     const title =
       kind === 'offer'
         ? `${safeCompSlug}_Teklif_${effectiveOfferMeta.proposalNumber}_v${effectiveOfferMeta.currentVersion || 1}`
@@ -375,6 +378,9 @@ export const Stage8OfferContractWorkspace: React.FC<Stage8OfferContractWorkspace
   };
 
   const handleExportPdfDocument = async (kind: OutputDocumentKind, filteredHtml: string) => {
+    if (kind === 'contract' && !contractModel.contactValidation.isValid) {
+      return;
+    }
     const dateSlug = new Date().toISOString().slice(0, 10);
     const fileName =
       kind === 'offer'
@@ -543,6 +549,9 @@ export const Stage8OfferContractWorkspace: React.FC<Stage8OfferContractWorkspace
             setOutputDocKind('contract');
             setActiveTab('output');
           }}
+          onNavigateToOwnersStage={
+            onSelectWorkbenchStage ? () => onSelectWorkbenchStage(4) : undefined
+          }
         />
       )}
 
@@ -556,6 +565,10 @@ export const Stage8OfferContractWorkspace: React.FC<Stage8OfferContractWorkspace
           contractTitle={`${profile.companyName || 'AB YAPI'} — Resmi Yapım Sözleşmesi`}
           whatsAppSummaryText={whatsAppSummaryText}
           theme={theme}
+          contractContactValidation={contractModel.contactValidation}
+          onNavigateToOwnersStage={
+            onSelectWorkbenchStage ? () => onSelectWorkbenchStage(4) : undefined
+          }
           onPrintDocument={handlePrintDocument}
           onExportPdfDocument={handleExportPdfDocument}
         />

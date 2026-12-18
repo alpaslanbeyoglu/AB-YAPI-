@@ -641,7 +641,7 @@ export function buildCustomerOfferPayload(
         : 'Belirlenecek';
 
     const consolidated = (results.ownerConsolidatedSummaries || []).find(
-      (cs) => cs.ownerId === owner.id || cs.ownerKey === `id:${owner.id}`
+      (cs) => cs.ownerId === owner.id || cs.ownerKey === `ownerId:${owner.id}`
     );
 
     const row: CustomerOfferLandownerRow = {

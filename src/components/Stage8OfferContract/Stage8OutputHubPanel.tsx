@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   CheckCircle2,
   CheckSquare,
   Copy,
@@ -14,6 +15,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { AppTheme } from '../../types';
+import { ContractContactValidationResult } from '../../utils/ek1LandShareEngine';
 import {
   applyPrintSectionFilter,
   extractPrintSections,
@@ -39,6 +41,8 @@ interface Stage8OutputHubPanelProps {
   contractTitle: string;
   whatsAppSummaryText: string;
   theme: AppTheme;
+  contractContactValidation?: ContractContactValidationResult;
+  onNavigateToOwnersStage?: () => void;
   onPrintDocument: (kind: OutputDocumentKind, filteredHtml: string) => void;
   onExportPdfDocument: (kind: OutputDocumentKind, filteredHtml: string) => Promise<void>;
 }
@@ -52,6 +56,8 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
   contractTitle,
   whatsAppSummaryText,
   theme,
+  contractContactValidation,
+  onNavigateToOwnersStage,
   onPrintDocument,
   onExportPdfDocument,
 }) => {
@@ -201,8 +207,13 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
     setHiddenForCurrent(defaults);
   };
 
+  const isContractBlocked =
+    activeDocument === 'contract' &&
+    contractContactValidation !== undefined &&
+    !contractContactValidation.isValid;
+
   const handlePdfClick = async () => {
-    if (isExporting) return;
+    if (isExporting || isContractBlocked) return;
     setExportError(false);
     setIsExporting(true);
     try {
@@ -344,14 +355,21 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
 
             <button
               type="button"
+              disabled={isContractBlocked}
+              title={
+                isContractBlocked
+                  ? 'Resmi sözleşme yazdırma için tüm hak sahiplerinin T.C. Kimlik No ve telefon bilgisi zorunludur.'
+                  : undefined
+              }
               onClick={() => {
+                if (isContractBlocked) return;
                 if (iframeRef.current?.contentWindow) {
                   printIframeElement(iframeRef.current, filteredHtml, currentTitle);
                 } else {
                   onPrintDocument(activeDocument, filteredHtml);
                 }
               }}
-              className={`min-h-9 inline-flex items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+              className={`min-h-9 inline-flex items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
                 isDark
                   ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
                   : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
@@ -364,8 +382,13 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
             <button
               type="button"
               onClick={handlePdfClick}
-              disabled={isExporting}
-              className="min-h-9 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-3.5 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
+              disabled={isExporting || isContractBlocked}
+              title={
+                isContractBlocked
+                  ? 'Resmi sözleşme PDF çıktısı için tüm hak sahiplerinin T.C. Kimlik No ve telefon bilgisi zorunludur.'
+                  : undefined
+              }
+              className="min-h-9 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed px-3.5 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
             >
               {isExporting ? (
                 <Loader2 className="size-3.5 animate-spin" />
@@ -376,6 +399,41 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
             </button>
           </div>
         </div>
+
+        {isContractBlocked && contractContactValidation && (
+          <div
+            role="alert"
+            className={`px-5 py-3 border-b space-y-1.5 ${
+              isDark
+                ? 'bg-rose-950/40 border-rose-900/70 text-rose-200'
+                : 'bg-rose-50 border-rose-200 text-rose-900'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+              <span className="inline-flex items-center gap-1.5">
+                <AlertCircle className="size-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                <span>
+                  Resmi Sözleşme çıktısı için tüm hak sahiplerinin T.C. Kimlik No ve telefon bilgisi zorunludur ({contractContactValidation.issues.length} eksik kayıt).
+                </span>
+              </span>
+              {onNavigateToOwnersStage && (
+                <button
+                  type="button"
+                  onClick={onNavigateToOwnersStage}
+                  className="min-h-8 rounded-lg bg-rose-600 hover:bg-rose-700 px-3 text-[11px] font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  4. Aşamaya Git
+                </button>
+              )}
+            </div>
+            <p className={`text-[11px] font-mono ${isDark ? 'text-rose-300/90' : 'text-rose-800'}`}>
+              {contractContactValidation.issues.slice(0, 4).map((i) => i.message).join(' · ')}
+              {contractContactValidation.issues.length > 4
+                ? ` (+${contractContactValidation.issues.length - 4} bölüm daha)`
+                : ''}
+            </p>
+          </div>
+        )}
 
         {exportError && (
           <p role="alert" className="px-5 py-2 text-xs font-semibold text-rose-600 bg-rose-50 dark:bg-rose-950/40">

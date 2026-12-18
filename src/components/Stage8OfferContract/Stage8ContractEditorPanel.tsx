@@ -25,12 +25,19 @@ import {
   DEFAULT_DEED_TRANSFER_STAGES,
 } from '../../utils/contractDocumentEngine';
 
+import {
+  MAX_SHOP_LAND_SHARE_COEFFICIENT,
+  MIN_SHOP_LAND_SHARE_COEFFICIENT,
+  normalizeShopLandShareCoefficient,
+} from '../../utils/ek1LandShareEngine';
+
 interface Stage8ContractEditorPanelProps {
   params: ProjectParams;
   results: CalculationResult;
   theme: AppTheme;
   onUpdateParam: (key: keyof ProjectParams, val: any) => void;
   onOpenOutputForContract?: () => void;
+  onNavigateToOwnersStage?: () => void;
 }
 
 function fmtTL(val: number): string {
@@ -43,6 +50,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
   theme,
   onUpdateParam,
   onOpenOutputForContract,
+  onNavigateToOwnersStage,
 }) => {
   const { profile } = useCompanyProfile();
   const [searchQuery, setSearchQuery] = useState('');
@@ -216,7 +224,13 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
               <button
                 type="button"
                 onClick={onOpenOutputForContract}
-                className="min-h-9 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3.5 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
+                disabled={!model.contactValidation.isValid}
+                title={
+                  !model.contactValidation.isValid
+                    ? 'Resmi sözleşme çıktısı için tüm hak sahiplerinin T.C. Kimlik No ve telefon bilgisi zorunludur.'
+                    : undefined
+                }
+                className="min-h-9 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed px-3.5 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
               >
                 <FileDown className="size-3.5" />
                 <span>Sözleşme A4 / PDF</span>
@@ -224,6 +238,46 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
             )}
           </div>
         </div>
+
+        {/* Sözleşme Zorunlu T.C. ve Telefon Denetim Uyarısı */}
+        {!model.contactValidation.isValid && (
+          <div
+            role="alert"
+            className={`rounded-xl border p-4 space-y-2 ${
+              isDark
+                ? 'bg-rose-950/40 border-rose-900/70 text-rose-200'
+                : 'bg-rose-50 border-rose-200 text-rose-900'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <AlertCircle className="size-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                <span>
+                  Resmi Sözleşme için Hak Sahiplerinin T.C. Kimlik No ve Telefon Bilgisi Zorunludur
+                </span>
+              </div>
+              {onNavigateToOwnersStage && (
+                <button
+                  type="button"
+                  onClick={onNavigateToOwnersStage}
+                  className="min-h-8 rounded-lg bg-rose-600 hover:bg-rose-700 px-3 text-[11px] font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  4. Aşamada Tamamla
+                </button>
+              )}
+            </div>
+            <p className={`text-[11px] ${isDark ? 'text-rose-300/90' : 'text-rose-800'}`}>
+              Teklif belgesi yer tutucu adlarla hazırlanabilir; ancak resmi sözleşme çıktısı ve Ek-1
+              imza listesi için aşağıdaki {model.contactValidation.issues.length} bölümün eksik kimlik/iletişim
+              bilgileri tamamlanmalıdır:
+            </p>
+            <ul className="list-disc pl-5 text-[11px] space-y-0.5 font-mono">
+              {model.contactValidation.issues.map((issue) => (
+                <li key={issue.flatId}>{issue.message}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {/* Çekirdek Hukuki Parametreler */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -654,7 +708,13 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
           <button
             type="button"
             onClick={handleCopyText}
-            className={`min-h-10 inline-flex items-center gap-2 rounded-lg border px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+            disabled={!model.contactValidation.isValid}
+            title={
+              !model.contactValidation.isValid
+                ? 'Sözleşme metnini kopyalamak için tüm hak sahiplerinin T.C. Kimlik No ve telefon bilgisi tamamlanmalıdır.'
+                : undefined
+            }
+            className={`min-h-10 inline-flex items-center gap-2 rounded-lg border px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
               copyFeedback === 'copied'
                 ? 'bg-emerald-600 text-white border-emerald-600'
                 : copyFeedback === 'error'
@@ -729,11 +789,48 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
 
           {/* Ek-1 Hak Sahipleri ve Bağımsız Bölüm Dağılım Tablosu */}
           <div className="space-y-3 pt-2">
-            <h3 className={`text-xs font-bold uppercase tracking-wide pb-1.5 border-b ${dividerCls} ${
-              isDark ? 'text-indigo-300' : 'text-indigo-800'
-            }`}>
-              EK-1: HAK SAHİPLERİ VE BAĞIMSIZ BÖLÜM DAĞILIM LİSTESİ
-            </h3>
+            <div className={`flex flex-wrap items-center justify-between gap-3 pb-1.5 border-b ${dividerCls}`}>
+              <h3 className={`text-xs font-bold uppercase tracking-wide ${
+                isDark ? 'text-indigo-300' : 'text-indigo-800'
+              }`}>
+                EK-1: HAK SAHİPLERİ VE BAĞIMSIZ BÖLÜM DAĞILIM LİSTESİ
+              </h3>
+              {model.ek1Meta.hasCommercialUnit && (
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="shopLandShareCoeffInput"
+                    className={`text-[11px] font-medium ${labelCls}`}
+                  >
+                    Dükkân Arsa Payı Katsayısı:
+                  </label>
+                  <input
+                    id="shopLandShareCoeffInput"
+                    type="number"
+                    min={MIN_SHOP_LAND_SHARE_COEFFICIENT}
+                    max={MAX_SHOP_LAND_SHARE_COEFFICIENT}
+                    step={0.05}
+                    value={model.ek1Meta.shopLandShareCoefficient}
+                    onChange={(e) => {
+                      const parsed = parseFloat(e.target.value);
+                      onUpdateParam(
+                        'shopLandShareCoefficient',
+                        normalizeShopLandShareCoefficient(parsed)
+                      );
+                    }}
+                    className={`w-20 min-h-8 rounded-lg border px-2 text-xs font-mono tabular-nums text-right focus:outline-none ${inputCls}`}
+                  />
+                  {model.ek1Meta.shopLandShareCoefficient !== 1 && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateParam('shopLandShareCoefficient', 1)}
+                      className={`text-[11px] underline cursor-pointer ${mutedCls}`}
+                    >
+                      1.00
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
 
             {model.annexRows.length === 0 ? (
               <p className={`text-xs py-4 ${mutedCls}`}>
@@ -746,7 +843,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                     <tr>
                       <th className={`px-3 py-2.5 font-semibold border-b ${dividerCls}`}>Bölüm &amp; Kat</th>
                       <th className={`px-3 py-2.5 font-semibold border-b ${dividerCls}`}>Hak Sahibi</th>
-                      <th className={`px-3 py-2.5 font-semibold border-b ${dividerCls}`}>T.C. Kimlik</th>
+                      <th className={`px-3 py-2.5 font-semibold border-b ${dividerCls}`}>T.C. Kimlik &amp; Tel</th>
                       <th className={`px-3 py-2.5 font-semibold border-b ${dividerCls}`}>Nitelik</th>
                       <th className={`px-3 py-2.5 font-semibold border-b text-center ${dividerCls}`}>Arsa Payı</th>
                       <th className={`px-3 py-2.5 font-semibold border-b text-right ${dividerCls}`}>Brüt Alan</th>
@@ -766,8 +863,15 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                           <div className={`text-[11px] ${mutedCls}`}>{row.floorText}</div>
                         </td>
                         <td className={`px-3 py-2.5 ${headingCls}`}>{highlightText(row.ownerName)}</td>
-                        <td className={`px-3 py-2.5 font-mono tabular-nums ${mutedCls}`}>
-                          {highlightText(row.ownerTc)}
+                        <td className="px-3 py-2.5 font-mono tabular-nums">
+                          <div className={!row.hasValidTc ? 'text-rose-600 dark:text-rose-400 font-semibold' : mutedCls}>
+                            {highlightText(row.ownerTc)}
+                            {!row.hasValidTc && !row.isContractorShare && ' (Eksik)'}
+                          </div>
+                          <div className={`text-[11px] ${!row.hasValidPhone ? 'text-rose-600 dark:text-rose-400 font-semibold' : mutedCls}`}>
+                            {highlightText(row.ownerPhone)}
+                            {!row.hasValidPhone && !row.isContractorShare && ' (Eksik)'}
+                          </div>
                         </td>
                         <td className="px-3 py-2.5">
                           <span>{row.unitTypeLabel}</span>
@@ -804,6 +908,20 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                       </tr>
                     ))}
                   </tbody>
+                  <tfoot className={isDark ? 'bg-slate-950/80 text-slate-200' : 'bg-slate-50 text-slate-800'}>
+                    <tr className={`border-t font-semibold ${dividerCls}`}>
+                      <td colSpan={4} className="px-3 py-2">
+                        Toplam ({model.annexRows.length} Bağımsız Bölüm)
+                      </td>
+                      <td className="px-3 py-2 font-mono tabular-nums text-center">
+                        {model.ek1Meta.totalLandShareNumerator}/{model.ek1Meta.landShareDenominator}
+                      </td>
+                      <td className="px-3 py-2 font-mono tabular-nums text-right">
+                        {Math.round(model.annexRows.reduce((s, r) => s + (r.area || 0), 0) * 100) / 100} m²
+                      </td>
+                      <td colSpan={3} className="px-3 py-2" />
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             )}

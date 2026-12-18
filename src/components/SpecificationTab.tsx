@@ -9,13 +9,12 @@ import { getRoofInfo, getRoomTypeDescription } from '../utils/roofUtils';
 import {
   getSelectedSpecificationComfortFeatures,
   formatSpecificationBasementSummary,
-  formatSpecificationUnitLabels,
+  buildSpecificationParticipationRows,
   SPECIFICATION_EMPTY_COMFORT_MESSAGE,
 } from '../utils/workflowConsistencyUtils';
 import {
   getCantileverDirectionLabel,
   getFloorAreaDistributionSummary,
-  getSpecificationFlatConsentStatus,
   resolveCompanyStampSrc,
 } from '../utils/cfoAndReportHelpers';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
@@ -76,8 +75,10 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
   const selectedComfortFeatures = getSelectedSpecificationComfortFeatures(params, results);
   const basementSummary = formatSpecificationBasementSummary(params);
   const floorDistributionSummary = getFloorAreaDistributionSummary(params, results);
+  const fallbackShopQty = params.hasGroundFloorShop ? Math.max(1, safeShopCount) : 0;
+  const fallbackResQty = Math.max(0, safeFlatCount - fallbackShopQty);
   const totalUnitsDisplay = results.unitBreakdown?.detailedLabel || (params.hasGroundFloorShop
-    ? `${safeFlatCount + (safeShopCount || 1)} Adet, ${safeFlatCount} Daire, ${safeShopCount || 1} Dükkan`
+    ? `${safeFlatCount} Adet, ${fallbackResQty} Daire, ${fallbackShopQty} Dükkan`
     : `${safeFlatCount} Adet, ${safeFlatCount} Daire, 0 Dükkan`);
 
   const handleExportPdf = async (filteredHtml?: string) => {
@@ -793,37 +794,31 @@ export const SpecificationTab: React.FC<SpecificationTabProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-slate-700">
-                    {results.flatResults.map((flat) => {
-                      const { floorText, unitTitle, unitTypeBadge } =
-                        formatSpecificationUnitLabels(flat, params.flatsPerFloor || 2);
-                      const consentStatus = getSpecificationFlatConsentStatus(flat);
-
-                      return (
-                        <tr key={flat.id} className="hover:bg-slate-50/50">
-                          <td className="p-3 font-semibold text-slate-900">
-                            <div>{unitTitle}</div>
-                            <div className="text-[11px] text-slate-500 font-normal">{floorText}</div>
-                          </td>
-                          <td className="p-3 font-medium text-slate-900">{highlightText(flat.name || 'Atanmamış')}</td>
-                          <td className="p-3 font-mono tabular-nums text-slate-600">{highlightText(flat.tc || '—')}</td>
-                          <td className="p-3 text-slate-700 font-medium">{unitTypeBadge}</td>
-                          <td className="p-3 text-right font-semibold font-mono tabular-nums">{Math.max(0, flat.area || 0)} m²</td>
-                          <td className="p-3 text-center">
-                            <span
-                              className={`text-[11px] font-semibold ${
-                                consentStatus.kind === 'ready'
-                                  ? 'text-emerald-700'
-                                  : consentStatus.kind === 'contractor'
-                                  ? 'text-indigo-700'
-                                  : 'text-amber-700'
-                              }`}
-                            >
-                              {consentStatus.label}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {buildSpecificationParticipationRows(params, results).map((row) => (
+                      <tr key={row.flatId} className="hover:bg-slate-50/50">
+                        <td className="p-3 font-semibold text-slate-900">
+                          <div>{row.unitTitle}</div>
+                          <div className="text-[11px] text-slate-500 font-normal">{row.floorText}</div>
+                        </td>
+                        <td className="p-3 font-medium text-slate-900">{highlightText(row.ownerName)}</td>
+                        <td className="p-3 font-mono tabular-nums text-slate-600">{highlightText(row.tcOrTaxNo)}</td>
+                        <td className="p-3 text-slate-700 font-medium">{row.unitTypeBadge}</td>
+                        <td className="p-3 text-right font-semibold font-mono tabular-nums">{row.area} m²</td>
+                        <td className="p-3 text-center">
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              row.consentStatus.kind === 'ready'
+                                ? 'text-emerald-700'
+                                : row.consentStatus.kind === 'contractor'
+                                ? 'text-indigo-700'
+                                : 'text-amber-700'
+                            }`}
+                          >
+                            {row.consentStatus.label}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>

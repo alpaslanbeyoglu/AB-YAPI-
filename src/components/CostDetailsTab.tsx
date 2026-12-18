@@ -62,7 +62,7 @@ interface CostDetailsTabProps {
   params: ProjectParams;
   results: CalculationResult;
   theme?: AppTheme;
-  onChangeParams?: (newParams: ProjectParams) => void;
+  onChangeParams?: (newParams: ProjectParams | Partial<ProjectParams>) => void;
   onCalculate?: () => void;
   viewMode?: 'full' | 'takeoff' | 'cost';
 }
@@ -99,7 +99,6 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
   const updateParam = <K extends keyof ProjectParams>(key: K, value: ProjectParams[K]) => {
     if (onChangeParams) {
       onChangeParams({
-        ...params,
         [key]: value,
       });
     }
@@ -108,7 +107,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
   const changeConcreteGrade = (grade: NonNullable<ProjectParams['concreteGrade']>) => {
     const basePrice = getConcreteBasePrice(companyProfile, grade, null);
     if (onChangeParams) {
-      onChangeParams({ ...params, concreteGrade: grade, ...(basePrice !== undefined ? { priceConcrete: basePrice } : {}) });
+      onChangeParams({ concreteGrade: grade, ...(basePrice !== undefined ? { priceConcrete: basePrice } : {}) });
     } else {
       updateParam('concreteGrade', grade);
     }
@@ -117,7 +116,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
   const changeReinforcementType = (type: NonNullable<ProjectParams['steelType']>) => {
     const basePrice = getReinforcementBasePrice(companyProfile, type, null);
     if (onChangeParams) {
-      onChangeParams({ ...params, steelType: type, ...(basePrice !== undefined ? { priceSteel: basePrice } : {}) });
+      onChangeParams({ steelType: type, ...(basePrice !== undefined ? { priceSteel: basePrice } : {}) });
     } else {
       updateParam('steelType', type);
     }

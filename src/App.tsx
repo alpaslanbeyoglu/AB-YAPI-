@@ -30,6 +30,7 @@ import {
   isStage6CostFocusField,
   resolveGuardedStageTarget,
   resolveGuardedTabTarget,
+  resolveArchiveLandingTarget,
   buildStageReviewStampPatch,
 } from './components/ProjectWorkbench/WorkbenchLiveSummary';
 
@@ -1555,48 +1556,21 @@ const handleQuickSave = () => {
     successMessage: string
   ) => {
     const loadedResults = calculateProject(loadedParams);
-    const evalRes = evaluateWorkbenchProject(loadedParams, loadedResults, isSaved);
-    const tabGuard = resolveGuardedTabTarget(evalRes, targetTab);
+    const landing = resolveArchiveLandingTarget(loadedParams, loadedResults, targetTab, isSaved);
 
-    const hasMissingCriticalOrUnready = !evalRes.isOfferReady;
-    const mustRedirectToFirstIncomplete =
-      !tabGuard.allowed || (targetTab === 'kurulum' && hasMissingCriticalOrUnready);
-
-    if (mustRedirectToFirstIncomplete) {
-      const targetStage = !tabGuard.allowed
-        ? tabGuard.fallbackStage || evalRes.firstIncompleteRequiredStage
-        : evalRes.firstIncompleteRequiredStage;
-      const targetFocusId = !tabGuard.allowed
-        ? tabGuard.focusFieldId || evalRes.firstIncompleteFocusFieldId
-        : evalRes.firstIncompleteFocusFieldId;
-
-      const criticalMessages = evalRes.issues
-        .filter((i) => i.severity === 'critical')
-        .slice(0, 3)
-        .map((i) => i.message);
-      const warningMessages = evalRes.issues
-        .filter((i) => i.stage === targetStage)
-        .slice(0, 2)
-        .map((i) => i.message);
-      const summaryItems =
-        criticalMessages.length > 0
-          ? criticalMessages
-          : warningMessages.length > 0
-          ? warningMessages
-          : [tabGuard.blockedReason || evalRes.stages[targetStage]?.needsReviewReason || 'Kontrol gereken alanlar mevcut'];
-
-      dispatchWorkbenchNavigation(targetStage, targetFocusId);
+    if (landing.shouldRedirectToIncomplete) {
+      dispatchWorkbenchNavigation(landing.targetStage, landing.focusFieldId);
       showNotification(
         'error',
-        `"${projectLabel}" açıldı. Eksik/kontrol gerekenler (${summaryItems.join(' · ')}) — ${targetStage}. Aşamaya yönlendirildi.`
+        `"${projectLabel}" açıldı. Eksik/kontrol gerekenler (${landing.summaryItems.join(' · ')}) — ${landing.targetStage}. Aşamaya yönlendirildi.`
       );
       return;
     }
 
-    if (targetTab === 'kurulum') {
-      dispatchWorkbenchNavigation(1);
+    if (landing.targetTab === 'kurulum') {
+      dispatchWorkbenchNavigation(landing.targetStage);
     } else {
-      setActiveTab(targetTab);
+      setActiveTab(landing.targetTab);
     }
     showNotification('success', successMessage);
   };

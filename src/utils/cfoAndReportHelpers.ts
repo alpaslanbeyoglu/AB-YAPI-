@@ -355,7 +355,7 @@ export function getSpecificationFlatConsentStatus(
   const trimmedName = (flat.name || '').trim();
   const trimmedTc = (flat.tc || '').trim();
   const hasRealName = trimmedName.length >= 2 && !DEFAULT_FLAT_NAME_REGEX.test(trimmedName);
-  const hasRealTc = /^\d{11}$/.test(trimmedTc) && !DEFAULT_TC_REGEX.test(trimmedTc);
+  const hasRealTc = /^\d{10,11}$/.test(trimmedTc) && !DEFAULT_TC_REGEX.test(trimmedTc);
 
   if (hasRealName && hasRealTc) {
     return { kind: 'ready', label: 'Muvafakat Hazır' };

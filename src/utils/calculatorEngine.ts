@@ -3,6 +3,11 @@ import { calculateNetDebt } from './debtUtils';
 import { DEFAULT_CUSTOM_FACADES_4, calculateFootprint, FootprintCalculationResult } from './footprintUtils';
 import { getAcOptionById } from './acOptions';
 import { getCompletedProjectsText } from './completedProjectsData';
+import {
+  calculateWeightedLandShares,
+  normalizeLandShareDenominator,
+  normalizeShopLandShareCoefficient,
+} from './ek1LandShareEngine';
 
 export function isPlaceholderOwnerName(name?: string | null): boolean {
   if (!name) return true;
@@ -533,7 +538,9 @@ export function synchronizeFlats(
   basementConfig?: ProjectParams['basementConfig'],
   shopLocation?: ProjectParams['shopLocation'],
   shopArea?: number,
-  shopBasementAnnexArea?: number
+  shopBasementAnnexArea?: number,
+  totalLandShareDenominator?: number,
+  shopLandShareCoefficient?: number
 ): FlatItem[] {
   const hasLinkedBasementShopAnnex = Boolean(
     hasGroundFloorShop &&
@@ -655,12 +662,62 @@ export function synchronizeFlats(
   const duplexAddArea =
     isDuplex && roofAtticArea > 0 ? parseFloat((roofAtticArea / duplexCount).toFixed(2)) : 0;
 
+  type SyncUnitCategory = 'basement' | 'shop' | 'residential';
+  const getSyncUnitCategory = (f: FlatItem | undefined): SyncUnitCategory => {
+    if (!f) return 'residential';
+    const ft = f.flatType;
+    if (
+      ft === 'basement_shop' ||
+      ft === 'basement_flat' ||
+      ft === 'shelter' ||
+      ft === 'parking' ||
+      ft === 'storage'
+    ) {
+      return 'basement';
+    }
+    if (ft === 'shop') {
+      return 'shop';
+    }
+    return 'residential';
+  };
+
+  const existingByCategory: Record<SyncUnitCategory, FlatItem[]> = {
+    basement: [],
+    shop: [],
+    residential: [],
+  };
+  for (const existingItem of flats) {
+    if (!existingItem) continue;
+    existingByCategory[getSyncUnitCategory(existingItem)].push(existingItem);
+  }
+
+  const prefixCountsShifted =
+    existingByCategory.basement.length !== activeBasementShopCount ||
+    existingByCategory.shop.length !== activeShopCount;
+  const catCursor: Record<SyncUnitCategory, number> = {
+    basement: 0,
+    shop: 0,
+    residential: 0,
+  };
+
   const rawSynchronized: FlatItem[] = Array.from({ length: newCount }, (_, i) => {
-    const existing = flats.find((f) => f.id === i + 1) || flats[i];
     const isBasementShopFlat = activeBasementShopCount > 0 && i < activeBasementShopCount;
     const groundShopIndex = i - activeBasementShopCount;
     const isShopFlat =
       activeShopCount > 0 && groundShopIndex >= 0 && groundShopIndex < activeShopCount;
+    const targetCategory: SyncUnitCategory = isBasementShopFlat
+      ? 'basement'
+      : isShopFlat
+      ? 'shop'
+      : 'residential';
+    const idxInCategory = catCursor[targetCategory]++;
+
+    // Aynı bağımsız bölüm kategorisi (bodrum / dükkan / konut) içinde eşleştir;
+    // farklı bir birimin alanını veya malik kaydını asla başka kategoriye kopyalama.
+    const existing = !prefixCountsShifted
+      ? flats.find((f) => f.id === i + 1 && getSyncUnitCategory(f) === targetCategory) ||
+        existingByCategory[targetCategory][idxInCategory]
+      : existingByCategory[targetCategory][idxInCategory];
     const isMansardFlat = isMansard && i >= newCount - extraMansardFlats;
     const residentialIdx = i - activeBasementShopCount - activeShopCount;
     const isDuplexFlat =
@@ -764,14 +821,11 @@ export function synchronizeFlats(
         !annexStructureChanged &&
         existing.area !== undefined &&
         existing.area > 0 &&
-        !(
-          (isBasementShopFlat || isShopFlat) &&
-          existing.flatType !== 'shop' &&
-          existing.flatType !== 'basement_shop'
-        )
+        getSyncUnitCategory(existing) === targetCategory
           ? existing.area
           : defaultArea;
 
+      const idShifted = existing.id !== i + 1;
       const isExistingContractor = Boolean(existing.isContractorShare);
       let mergedName = existing.name;
       if (
@@ -783,7 +837,8 @@ export function synchronizeFlats(
         mergedName.startsWith('Zemin Dükkan') ||
         mergedName.startsWith('Zemin + Bodrum') ||
         mergedName.startsWith('Bodrum') ||
-        mergedName.startsWith('1. Bodrum')
+        mergedName.startsWith('1. Bodrum') ||
+        (idShifted && isPlaceholderOwnerName(mergedName))
       ) {
         mergedName = isExistingContractor ? 'Müteahhit' : defaultName;
       } else if (isExistingContractor && /^Malik\s+\d+$/i.test(mergedName.trim())) {
@@ -792,9 +847,14 @@ export function synchronizeFlats(
         mergedName = defaultName;
       }
 
+      const trimmedExistingTc = (existing.tc || '').trim();
+      const mergedTc =
+        idShifted && /^1000000000\d+$/.test(trimmedExistingTc) ? '' : existing.tc;
+
       return {
         ...existing,
         id: i + 1,
+        tc: mergedTc,
         area: mergedArea,
         flatType: mergedFlatType,
         description: mergedDescription,
@@ -843,25 +903,24 @@ export function synchronizeFlats(
     };
   });
 
-  // Varsayılan arsa paylarını (landShareNumerator) payda (1000) üzerine taşmadan alan ağırlıklı ata;
-  // kullanıcının önceden manuel girdiği arsa paylarını asla ezme.
-  const denom = 1000;
-  const totalSyncArea = rawSynchronized.reduce((sum, f) => sum + Math.max(1, f.area || 0), 0) || 1;
+  // Varsayılan arsa paylarını (landShareNumerator) payda (1000) üzerine taşmadan m² ağırlıklı (ve opsiyonel dükkân katsayılı) ata;
+  // kullanıcının önceden manuel girdiği arsa paylarını koru.
+  const denom = normalizeLandShareDenominator(totalLandShareDenominator);
+  const shopCoefficient = normalizeShopLandShareCoefficient(shopLandShareCoefficient);
+  const weightedShares = calculateWeightedLandShares(rawSynchronized, {
+    denominator: denom,
+    shopCoefficient,
+  });
   const hasAnyExplicitShare = rawSynchronized.some(
     (f) => f.landShareNumerator !== undefined && Number.isFinite(f.landShareNumerator)
   );
 
   if (!hasAnyExplicitShare) {
-    let acc = 0;
-    return rawSynchronized.map((f, idx) => {
-      const isLast = idx === rawSynchronized.length - 1;
-      const share = isLast
-        ? Math.max(0, denom - acc)
-        : Math.round((Math.max(1, f.area || 0) / totalSyncArea) * denom);
-      acc += share;
+    return rawSynchronized.map((f) => {
+      const entry = weightedShares.byUnitId.get(f.id);
       return {
         ...f,
-        landShareNumerator: share,
+        landShareNumerator: entry ? entry.numerator : 0,
         landShareDenominator: f.landShareDenominator || denom,
       };
     });
@@ -871,9 +930,10 @@ export function synchronizeFlats(
     if (f.landShareNumerator !== undefined && Number.isFinite(f.landShareNumerator)) {
       return f;
     }
+    const entry = weightedShares.byUnitId.get(f.id);
     return {
       ...f,
-      landShareNumerator: Math.max(1, Math.round((Math.max(1, f.area || 0) / totalSyncArea) * denom)),
+      landShareNumerator: entry ? entry.numerator : 0,
       landShareDenominator: f.landShareDenominator || denom,
     };
   });
@@ -1669,36 +1729,52 @@ export function calculateProject(params: ProjectParams): CalculationResult {
   const calculatedGrossCostPerSqM = totalArea > 0 ? Math.round((calculatedGrandTotal / totalArea) * 100) / 100 : 0;
 
   const hasBasementCommercial = ((params.basementPurpose === 'commercial_shop' || params.basementPurpose === 'residential' || params.basementPurpose === 'shop') || (params.basementConfig && params.basementConfig.some(u => u.type === 'commercial_shop' || u.type === 'residential'))) && (basementFloorsCount > 0);
-  
+
   let activeBasementShopCount = 0;
+  let activeBasementCommercialShopCount = 0;
   if (params.basementConfig && params.basementConfig.length > 0 && basementFloorsCount > 0) {
     params.basementConfig.forEach(unit => {
-      activeBasementShopCount += (unit.count || 0);
+      if (unit.type === 'commercial_shop' || unit.type === 'residential') {
+        activeBasementShopCount += (unit.count || 0);
+      }
+      if (unit.type === 'commercial_shop') {
+        activeBasementCommercialShopCount += (unit.count || 0);
+      }
     });
   } else {
     activeBasementShopCount = hasBasementCommercial ? Math.max(1, params.basementShopCount || 1) : 0;
+    activeBasementCommercialShopCount =
+      hasBasementCommercial && params.basementPurpose !== 'residential' ? activeBasementShopCount : 0;
   }
 
-  const basementShopTotalArea = activeBasementShopCount > 0 ? activeBaseArea : 0;
+  const basementShopTotalArea = activeBasementCommercialShopCount > 0 ? activeBaseArea : 0;
   const groundShopTotalArea = params.hasGroundFloorShop ? activeBaseArea : 0;
   const structuralShopArea = groundShopTotalArea + basementShopTotalArea;
   const structuralCommercialCount =
     (params.hasGroundFloorShop ? Math.max(1, params.shopCount || 1) : 0) +
-    (hasBasementCommercial ? activeBasementShopCount : 0);
+    activeBasementCommercialShopCount;
   const explicitCommercialFlats = synchronizedFlats.filter(
     (f) => f.flatType === 'shop' || f.flatType === 'basement_shop'
   );
   const explicitCommercialDiverged =
     synchronizedFlats.length > 0 &&
     explicitCommercialFlats.length !== structuralCommercialCount;
-  const shopArea = explicitCommercialDiverged
-    ? Math.min(
-        totalArea,
-        Math.round(
-          explicitCommercialFlats.reduce((sum, f) => sum + Math.max(0, f.area || 0), 0) * 100
-        ) / 100
-      )
-    : structuralShopArea;
+  const hasExplicitShopSizing =
+    explicitCommercialFlats.length > 0 &&
+    Boolean(
+      (params.shopArea && params.shopArea > 0) ||
+        (params.shopBasementAnnexArea && params.shopBasementAnnexArea > 0) ||
+        params.shopLocation === 'both'
+    );
+  const shopArea =
+    explicitCommercialDiverged || hasExplicitShopSizing
+      ? Math.min(
+          totalArea,
+          Math.round(
+            explicitCommercialFlats.reduce((sum, f) => sum + Math.max(0, f.area || 0), 0) * 100
+          ) / 100
+        )
+      : structuralShopArea;
   const flatArea = Math.max(0, totalArea - shopArea);
 
   const hasManualFlatPrice = !!(params.manualFlatUnitPrice && params.manualFlatUnitPrice > 0);
@@ -2059,12 +2135,20 @@ export function calculateProject(params: ProjectParams): CalculationResult {
       commonAreaShare,
     } = unitBreakdown;
 
+    const resolvedResultName = isContractor
+      ? !flat.name ||
+        isPlaceholderOwnerName(flat.name) ||
+        flat.name.startsWith('Daire Sahibi') ||
+        flat.name.trim() === 'Müteahhit'
+        ? `Müteahhit Payı (Daire ${flat.id})`
+        : flat.name
+      : ownerMeta.displayName || flat.name || `Malik ${flat.id}`;
+    const resolvedResultTc = isContractor ? '-' : ownerMeta.tcOrTaxNo || '';
+
     flatResults.push({
       id: flat.id,
-      name: isContractor && (!flat.name || flat.name.startsWith('Daire Sahibi'))
-        ? `Müteahhit Payı (Daire ${flat.id})`
-        : flat.name,
-      tc: isContractor ? '-' : flat.tc,
+      name: resolvedResultName,
+      tc: resolvedResultTc,
       area: flat.area,
       unitPrice: Math.round(unitBaseCost * 100) / 100,
       effectiveUnitPrice: Math.round(effectiveUnitPrice * 100) / 100,

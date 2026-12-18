@@ -137,24 +137,38 @@ export function computeStageUpstreamFingerprints(
     params.floorCount || 0,
     params.flatsPerFloor || 0,
     params.basementCount ?? 0,
+    params.basementPurpose || '',
+    params.basementShopCount || 0,
+    (params.basementConfig || []).map((u) => `${u.type}:${u.count}`).join(','),
     Boolean(params.hasGroundFloorShop) ? 1 : 0,
     params.shopCount || 0,
+    params.shopLocation || 'ground',
+    Math.round((params.shopArea || 0) * 100) / 100,
+    Math.round((params.shopBasementAnnexArea || 0) * 100) / 100,
     params.roofType || 'gable',
+    params.mansardFlatCount || 0,
     Boolean(params.hasCantilever) ? 1 : 0,
     params.cantileverDepth || 0,
+    params.cantileverDirection || 'all',
+    params.balconyDepth ?? 0,
     results.flatCount || 0,
     Math.round(results.totalArea || 0),
   ].join('|');
 
   const fp4 = [
-    (params.landowners || []).length,
+    (params.landowners || [])
+      .map(
+        (o) =>
+          `${o.id}:${(o.name || '').trim()}:${(o.companyName || '').trim()}:${(o.tcOrTaxNo || '').trim()}:${Math.round((o.sharePercent || 0) * 100)}:${o.primaryGrantFlatId ?? ''}`
+      )
+      .join(';'),
     (params.contractorFlatIds || []).join(','),
     (params.flats || [])
       .map(
         (f) =>
-          `${f.id}:${f.ownerId || ''}:${Math.round((f.area || 0) * 10)}:${
+          `${f.id}:${f.flatType || 'standard'}:${f.ownerId || ''}:${(f.name || '').trim()}:${(f.tc || '').trim()}:${Math.round((f.area || 0) * 10)}:${
             f.isContractorShare ? 1 : 0
-          }:${f.useGrant ? 1 : 0}`
+          }:${f.useGrant ? 1 : 0}:${f.useCredit ? 1 : 0}:${Math.round(f.downPayment || 0)}:${f.landShareNumerator ?? ''}`
       )
       .join(';'),
   ].join('|');
@@ -165,6 +179,11 @@ export function computeStageUpstreamFingerprints(
     params.manualFlatUnitPrice || 0,
     params.manualShopUnitPrice || 0,
     params.profitRate || 0,
+    params.durationOption || 'auto',
+    params.manualMonths || 0,
+    params.manualEqualExtraCost || 0,
+    params.paymentPlanType || 'stages',
+    params.installmentCount || 0,
   ].join('|');
 
   return {
@@ -173,7 +192,7 @@ export function computeStageUpstreamFingerprints(
     3: `${fp1}::${fp2}`,
     4: `${fp1}::${fp2}::${fp3}`,
     5: `${fp2}::${fp3}`,
-    6: `${fp1}::${fp2}::${fp3}`,
+    6: `${fp1}::${fp2}::${fp3}::${fp4}`,
     7: `${fp1}::${fp2}::${fp3}::${fp4}`,
     8: `${fp1}::${fp2}::${fp3}::${fp4}::${fp7}`,
     9: `${fp1}::${fp2}::${fp3}::${fp4}::${fp7}`,
@@ -1007,5 +1026,77 @@ export function buildStageReviewStampPatch(
       ...(params.stageReviewStamps || {}),
       [stage]: fp,
     },
+  };
+}
+
+export interface ArchiveLandingResolution {
+  shouldRedirectToIncomplete: boolean;
+  targetStage: number;
+  targetTab: TabId;
+  focusFieldId?: string;
+  summaryItems: string[];
+  evaluation: WorkbenchEvaluation;
+}
+
+/**
+ * Arşivden veya JSON'dan açılan mevcut / yarım kalmış projelerde eksik zorunlu adım denetimi yapar.
+ * Eksik veya üst-aşama değişimi varsa kullanıcıyı ilk eksik zorunlu adıma ve ilgili alana yönlendirir.
+ */
+export function resolveArchiveLandingTarget(
+  loadedParams: ProjectParams,
+  loadedResults: CalculationResult,
+  targetTab: TabId,
+  isSaved: boolean
+): ArchiveLandingResolution {
+  const evaluation = evaluateWorkbenchProject(loadedParams, loadedResults, isSaved);
+  const tabGuard = resolveGuardedTabTarget(evaluation, targetTab);
+
+  const hasMissingCriticalOrUnready = !evaluation.isOfferReady;
+  const shouldRedirectToIncomplete =
+    !tabGuard.allowed || (targetTab === 'kurulum' && hasMissingCriticalOrUnready);
+
+  if (shouldRedirectToIncomplete) {
+    const targetStage = !tabGuard.allowed
+      ? tabGuard.fallbackStage || evaluation.firstIncompleteRequiredStage
+      : evaluation.firstIncompleteRequiredStage;
+    const focusFieldId = !tabGuard.allowed
+      ? tabGuard.focusFieldId || evaluation.firstIncompleteFocusFieldId
+      : evaluation.firstIncompleteFocusFieldId;
+
+    const criticalMessages = evaluation.issues
+      .filter((i) => i.severity === 'critical')
+      .slice(0, 3)
+      .map((i) => i.message);
+    const warningMessages = evaluation.issues
+      .filter((i) => i.stage === targetStage)
+      .slice(0, 2)
+      .map((i) => i.message);
+    const summaryItems =
+      criticalMessages.length > 0
+        ? criticalMessages
+        : warningMessages.length > 0
+        ? warningMessages
+        : [
+            tabGuard.blockedReason ||
+              evaluation.stages[targetStage]?.needsReviewReason ||
+              'Kontrol gereken alanlar mevcut',
+          ];
+
+    return {
+      shouldRedirectToIncomplete: true,
+      targetStage,
+      targetTab: 'kurulum',
+      focusFieldId,
+      summaryItems,
+      evaluation,
+    };
+  }
+
+  return {
+    shouldRedirectToIncomplete: false,
+    targetStage: 1,
+    targetTab,
+    summaryItems: [],
+    evaluation,
   };
 }

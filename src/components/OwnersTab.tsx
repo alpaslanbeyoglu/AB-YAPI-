@@ -101,7 +101,7 @@ interface OwnersTabProps {
   params: ProjectParams;
   results: CalculationResult;
   theme?: AppTheme;
-  onChangeParams: (newParams: ProjectParams) => void;
+  onChangeParams: (newParams: ProjectParams | Partial<ProjectParams>) => void;
   onCalculate?: () => void;
   onNavigateToUnits?: () => void;
   onNavigateToCost?: () => void;
@@ -185,7 +185,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       params.shopGrantAmountPerFlat === supportPatch.shopGrantAmountPerFlat &&
       params.shopCreditAmountPerFlat === supportPatch.shopCreditAmountPerFlat
     ) return;
-    onChangeParams({ ...params, ...supportPatch });
+    onChangeParams(supportPatch);
   }, [
     companySupport.homeGrant,
     companySupport.homeCredit,
@@ -437,7 +437,12 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       ? parseFloat((roofAtticArea / mansardCount).toFixed(2))
       : parseFloat(((upperFloorArea * 0.70) / Math.max(1, flatsPerFloor)).toFixed(2));
 
-    const shopAvg = shopCount > 0 ? parseFloat((baseArea / shopCount).toFixed(2)) : 0;
+    const shopGroundAvg =
+      shopCount > 0
+        ? params.shopArea && params.shopArea > 0
+          ? parseFloat(params.shopArea.toFixed(2))
+          : parseFloat((baseArea / shopCount).toFixed(2))
+        : 0;
     const upperFlatAvg = parseFloat((upperFloorArea / flatsPerFloor).toFixed(2));
     const groundResFlatAvg = parseFloat((baseArea / flatsPerFloor).toFixed(2));
 
@@ -455,8 +460,20 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       }
 
       let equalArea = upperFlatAvg;
-      if (flat.flatType === 'shop' || flat.flatType === 'basement_shop') {
-        equalArea = shopAvg;
+      if (flat.flatType === 'shop') {
+        if (flat.hasBasementAnnex) {
+          const annexVal =
+            flat.basementAnnexArea && flat.basementAnnexArea > 0
+              ? flat.basementAnnexArea
+              : params.shopBasementAnnexArea && params.shopBasementAnnexArea > 0
+              ? params.shopBasementAnnexArea
+              : Math.round(shopGroundAvg * 0.5);
+          equalArea = parseFloat((shopGroundAvg + annexVal).toFixed(2));
+        } else {
+          equalArea = shopGroundAvg;
+        }
+      } else if (flat.flatType === 'basement_shop') {
+        equalArea = parseFloat((baseArea / Math.max(1, params.basementShopCount || 1)).toFixed(2));
       } else if (flat.flatType === 'mansard') {
         equalArea = mansardAreaShare;
       } else if (targetFloor === 1 && !hasShop) {
@@ -691,7 +708,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       return flat;
     });
 
-    onChangeParams({ ...params, flats: updatedFlats });
+    onChangeParams({ flats: updatedFlats });
     if (onCalculate) onCalculate();
   };
 
@@ -714,7 +731,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       return flat;
     });
 
-    onChangeParams({ ...params, flats: updatedFlats });
+    onChangeParams({ flats: updatedFlats });
     if (onCalculate) onCalculate();
   };
 
@@ -740,7 +757,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       params.contractorFlatIds
     );
 
-    onChangeParams({ ...params, flats: updatedFlats });
+    onChangeParams({ flats: updatedFlats });
     if (onCalculate) onCalculate();
   };
 
@@ -762,7 +779,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       return flat;
     });
 
-    onChangeParams({ ...params, flats: updatedFlats });
+    onChangeParams({ flats: updatedFlats });
     if (onCalculate) onCalculate();
   };
 
@@ -860,7 +877,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       params.landowners,
       params.contractorFlatIds
     );
-    onChangeParams({ ...params, flats: updatedFlats });
+    onChangeParams({ flats: updatedFlats });
     if (onCalculate) onCalculate();
   };
 
@@ -875,7 +892,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         useTransformationCredit: currentGrant || enable,
       };
     });
-    onChangeParams({ ...params, flats: updatedFlats });
+    onChangeParams({ flats: updatedFlats });
     if (onCalculate) onCalculate();
   };
 
@@ -895,7 +912,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       params.landowners,
       params.contractorFlatIds
     );
-    onChangeParams({ ...params, flats: updatedFlats });
+    onChangeParams({ flats: updatedFlats });
     if (onCalculate) onCalculate();
   };
 
@@ -910,7 +927,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         useTransformationCredit: currentGrant || enable,
       };
     });
-    onChangeParams({ ...params, flats: updatedFlats });
+    onChangeParams({ flats: updatedFlats });
     if (onCalculate) onCalculate();
   };
 
@@ -6149,7 +6166,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                   let equalVal = parseFloat((upperFloorArea / flatsPerFloor).toFixed(2));
                                   if (currentFlat.flatType === 'shop') {
                                     const shopCount = Math.max(1, params.shopCount || 1);
-                                    const groundShopVal = parseFloat((baseArea / shopCount).toFixed(2));
+                                    const groundShopVal =
+                                      params.shopArea && params.shopArea > 0
+                                        ? parseFloat(params.shopArea.toFixed(2))
+                                        : parseFloat((baseArea / shopCount).toFixed(2));
                                     if (currentFlat.hasBasementAnnex) {
                                       const annexVal =
                                         currentFlat.basementAnnexArea && currentFlat.basementAnnexArea > 0

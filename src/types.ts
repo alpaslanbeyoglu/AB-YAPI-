@@ -392,6 +392,7 @@ export interface ProjectParams {
   enableSerefiye?: boolean; // Şerefiye (Kat/Konum/Cephe) çarpanını maliyet ve pay dağılımına yansıt
   enableLandShareBalancing?: boolean; // Arsa Payı Mahsuplaşma ve Dengelemesini uygula
   totalLandShareDenominator?: number; // Toplam arsa payı paydası (örn: 240, 1000)
+  shopLandShareCoefficient?: number; // Dükkân/ticari bağımsız bölümler için ayarlanabilir arsa payı ağırlık katsayısı (varsayılan 1.0)
 
   // Manuel Daire ve Dükkan Hibe & Kredi Desteği Parametreleri (Tek bir yerden belirlenir)
   grantAmountPerFlat?: number; // Konut (Daire) başı manuel belirlenen hibe tutarı (TL) - Örn: 700.000 TL
