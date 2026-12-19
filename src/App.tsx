@@ -1923,9 +1923,9 @@ export default function App() {
             </div>
           )}
 
-          <main className={`flex-1 w-full ${activeTab === 'kurulum' ? (isProjectFlowOpen ? 'max-w-none' : 'max-w-[1600px]') : 'max-w-7xl'} mx-auto p-3 sm:p-6 pb-12 print:p-0 print:m-0 print:max-w-none print:w-full print:pb-0 flex flex-col gap-6 overflow-x-hidden min-w-0`}>
+          <main className={`flex-1 w-full ${activeTab === 'kurulum' ? (isProjectFlowOpen ? 'max-w-none' : 'max-w-[1600px]') : 'max-w-7xl'} mx-auto p-3 sm:p-6 pb-12 print:p-0 print:m-0 print:max-w-none print:w-full print:pb-0 flex flex-col gap-6 overflow-x-clip min-w-0`}>
             {/* Tab Views */}
-            <div className="flex-1 w-full min-w-0 max-w-full overflow-x-hidden">
+            <div className="flex-1 w-full min-w-0 max-w-full overflow-x-clip">
           {feedback && (
             <div
               className={`mb-5 p-4 rounded-2xl text-xs flex items-center justify-between border shadow-sm transition-all animate-fade-in print:hidden ${

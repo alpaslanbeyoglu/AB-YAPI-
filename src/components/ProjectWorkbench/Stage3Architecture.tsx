@@ -191,27 +191,28 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
 
   return (
     <div className="space-y-4 animate-fade-in">
-      {/* Üst Ana Kart: Kat & Daire Kurgusu + Stüdyo Canlı Mimari Kesit & Kat Planı */}
-      <div className={`${bgCard} rounded-2xl p-5 sm:p-6 border space-y-5`}>
-        <div className={`flex items-center justify-between gap-3 pb-3.5 border-b ${dividerClass}`}>
-          <h2 className={`text-base sm:text-lg font-bold tracking-tight ${textTitle}`}>
-            3. Mimari Tasarım ve Yapılandırma
-          </h2>
-          <span
-            className={`text-xs font-semibold px-2.5 py-1 rounded-lg border shrink-0 inline-flex items-center gap-1.5 ${statusBadge.classes}`}
-          >
-            {statusBadge.isOk ? (
-              <CheckCircle2 className="w-3.5 h-3.5" />
-            ) : (
-              <AlertTriangle className="w-3.5 h-3.5" />
-            )}
-            <span>{statusBadge.label}</span>
-          </span>
-        </div>
+      {/* Ana Düzen: Sol Tek Veri Giriş Balonu + Sağ Sabit (Sticky) Canlı Bina Kesiti */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Sol: Tüm Mimari Veri Girişleri Tek Balonda */}
+        <div className={`lg:col-span-5 ${bgCard} rounded-2xl p-5 sm:p-6 border space-y-5`}>
+          <div className={`flex items-center justify-between gap-3 pb-3.5 border-b ${dividerClass}`}>
+            <h2 className={`text-base sm:text-lg font-bold tracking-tight ${textTitle}`}>
+              3. Mimari Tasarım ve Yapılandırma
+            </h2>
+            <span
+              className={`text-xs font-semibold px-2.5 py-1 rounded-lg border shrink-0 inline-flex items-center gap-1.5 ${statusBadge.classes}`}
+            >
+              {statusBadge.isOk ? (
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              ) : (
+                <AlertTriangle className="w-3.5 h-3.5" />
+              )}
+              <span>{statusBadge.label}</span>
+            </span>
+          </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Sol: Temel Yapı & Daire Girdileri */}
-          <div className="lg:col-span-5 space-y-4">
+          {/* 1. Temel Yapı & Daire Girdileri */}
+          <div className="space-y-3.5">
             <div className="grid grid-cols-2 gap-3">
               {/* Kat Sayısı (- / + Stepper) */}
               <div className="space-y-1.5">
@@ -355,8 +356,8 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
             </div>
 
             {/* Balkon & Asansör Satırı */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className={`px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 ${subSurface}`}>
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-2.5">
+              <div className={`px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2.5 ${subSurface}`}>
                 <div className="flex items-center gap-2.5">
                   <ToggleSwitch
                     isDark={isDark}
@@ -381,7 +382,7 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
                           balconyDepth: Number.isFinite(val) ? Math.min(3, Math.max(0, val)) : 1.4,
                         });
                       }}
-                      className={`w-16 min-h-8 rounded-lg border px-2 py-1 text-xs font-mono font-bold tabular-nums text-right ${inputBg}`}
+                      className={`w-15 min-h-8 rounded-lg border px-2 py-1 text-xs font-mono font-bold tabular-nums text-right ${inputBg}`}
                     />
                     <span className={`text-[11px] font-semibold ${textMuted}`}>m</span>
                   </div>
@@ -391,7 +392,7 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
               <div
                 id="stage3ElevatorGroup"
                 tabIndex={-1}
-                className={`px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 ${subSurface}`}
+                className={`px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2.5 outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 ${subSurface}`}
               >
                 <div className="flex items-center gap-2.5">
                   <ToggleSwitch
@@ -450,636 +451,633 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
             </div>
           </div>
 
-          {/* Sağ: Stüdyo Kalitesinde Canlı Mimari Kesit & 2D Kat Planı */}
-          <div className="lg:col-span-7">
-            <LiveBuildingSectionSvg
-              params={params}
-              results={results}
-              groupedFlats={groupedFlats}
-              hasBasement={hasBasement}
-              basementCount={basementCount}
-              hasShop={hasShop}
-              hasBasementAnnex={hasBasementAnnex}
-              totalUnitsDisplay={totalUnitsDisplay}
-              theme={theme}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Yapı Seçenekleri: Bodrum, Dükkân, Çatı, Çıkma (2×2 Temiz Grid) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* 1. Bodrum Kat */}
-        <div
-          id="stage3BasementCard"
-          tabIndex={-1}
-          className={`${bgCard} rounded-2xl border p-4 sm:p-5 space-y-3.5 outline-none focus-visible:ring-2 focus-visible:ring-zinc-900`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <ToggleSwitch
-                isDark={isDark}
-                checked={hasBasement}
-                disabled={shopRequiresBasement && hasBasement}
-                onChange={(checked) => onChangeParams({ basementCount: checked ? 1 : 0 })}
-                ariaLabel="Bodrum kat"
-              />
-              <span className={`text-sm font-bold ${textTitle}`}>Bodrum Kat</span>
-            </div>
-            {hasBasement && (
-              <div className="flex items-center gap-1.5">
-                <div
-                  className={`flex items-center h-8 rounded-lg border overflow-hidden ${
-                    isDark ? 'bg-slate-950 border-slate-700' : 'bg-white border-stone-300'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    aria-label="Bodrum kat sayısını azalt"
-                    disabled={(params.basementCount || 1) <= 1}
-                    onClick={() =>
-                      onChangeParams({ basementCount: Math.max(1, (params.basementCount || 1) - 1) })
-                    }
-                    className={`w-6 h-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer ${
-                      isDark ? 'text-slate-300 hover:bg-slate-800' : 'text-zinc-600 hover:bg-stone-100'
-                    }`}
-                  >
-                    <Minus className="w-3 h-3" />
-                  </button>
-                  <input
-                    id="stage3BasementCountInput"
-                    aria-label="Bodrum kat sayısı"
-                    type="number"
-                    min={1}
-                    max={5}
-                    value={params.basementCount || 1}
-                    onChange={(e) => {
-                      const clamped = parseClampedInteger(e.target.value, 1, 5);
-                      onChangeParams({ basementCount: clamped ?? 1 });
-                    }}
-                    className={`w-9 h-full text-xs font-bold font-mono tabular-nums text-center bg-transparent focus:outline-none ${textTitle}`}
-                  />
-                  <button
-                    type="button"
-                    aria-label="Bodrum kat sayısını artır"
-                    disabled={(params.basementCount || 1) >= 5}
-                    onClick={() =>
-                      onChangeParams({ basementCount: Math.min(5, (params.basementCount || 1) + 1) })
-                    }
-                    className={`w-6 h-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer ${
-                      isDark ? 'text-slate-300 hover:bg-slate-800' : 'text-zinc-600 hover:bg-stone-100'
-                    }`}
-                  >
-                    <Plus className="w-3 h-3" />
-                  </button>
-                </div>
-                <span className={`text-xs font-medium ${textMuted}`}>Kat</span>
+          {/* 2. Bodrum Kat */}
+          <div
+            id="stage3BasementCard"
+            tabIndex={-1}
+            className={`pt-4 border-t ${dividerClass} space-y-3 outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 rounded-lg`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <ToggleSwitch
+                  isDark={isDark}
+                  checked={hasBasement}
+                  disabled={shopRequiresBasement && hasBasement}
+                  onChange={(checked) => onChangeParams({ basementCount: checked ? 1 : 0 })}
+                  ariaLabel="Bodrum kat"
+                />
+                <span className={`text-sm font-bold ${textTitle}`}>Bodrum Kat</span>
               </div>
-            )}
-          </div>
-
-          {shopRequiresBasement && (
-            <p className={`text-[11px] ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
-              Dükkân bodrum kullandığı için bodrum katı kapatılamaz.
-            </p>
-          )}
-
-          {hasBasement ? (
-            <div className="space-y-3">
-              {!params.basementConfig || params.basementConfig.length === 0 ? (
-                <div className="flex items-end gap-2">
-                  <div className="flex-1 space-y-1">
-                    <label htmlFor="stage3BasementPurposeSelect" className={`block text-[11px] font-semibold ${textMuted}`}>
-                      Kullanım Amacı
-                    </label>
-                    <select
-                      id="stage3BasementPurposeSelect"
-                      value={params.basementPurpose || 'shelter_depot'}
-                      onChange={(e) => onChangeParams({ basementPurpose: e.target.value })}
-                      className={`w-full min-h-9 text-xs font-semibold px-2.5 py-1.5 rounded-lg border ${inputBg}`}
-                    >
-                      <option value="shelter_depot">Sığınak &amp; Depo</option>
-                      <option value="parking">Otopark</option>
-                      <option value="commercial_shop">Ticari İşyeri</option>
-                      <option value="residential">Konut (Daire)</option>
-                    </select>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeParams({
-                        basementConfig: [{ id: Date.now().toString(), type: 'commercial_shop', count: 1 }],
-                      })
-                    }
-                    className={`min-h-9 px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 ${focusRingClass} ${
-                      isDark
-                        ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                        : 'border-stone-200 bg-stone-50 text-zinc-700 hover:bg-stone-100'
+              {hasBasement && (
+                <div className="flex items-center gap-1.5">
+                  <div
+                    className={`flex items-center h-8 rounded-lg border overflow-hidden ${
+                      isDark ? 'bg-slate-950 border-slate-700' : 'bg-white border-stone-300'
                     }`}
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Özel Ünite</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className={`text-[11px] font-semibold ${textMuted}`}>Bodrum Üniteleri</span>
                     <button
                       type="button"
-                      onClick={() => {
-                        const newUnits = [...(params.basementConfig || [])];
-                        newUnits.push({ id: Date.now().toString(), type: 'commercial_shop', count: 1 });
-                        onChangeParams({ basementConfig: newUnits });
+                      aria-label="Bodrum kat sayısını azalt"
+                      disabled={(params.basementCount || 1) <= 1}
+                      onClick={() =>
+                        onChangeParams({ basementCount: Math.max(1, (params.basementCount || 1) - 1) })
+                      }
+                      className={`w-6 h-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer ${
+                        isDark ? 'text-slate-300 hover:bg-slate-800' : 'text-zinc-600 hover:bg-stone-100'
+                      }`}
+                    >
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <input
+                      id="stage3BasementCountInput"
+                      aria-label="Bodrum kat sayısı"
+                      type="number"
+                      min={1}
+                      max={5}
+                      value={params.basementCount || 1}
+                      onChange={(e) => {
+                        const clamped = parseClampedInteger(e.target.value, 1, 5);
+                        onChangeParams({ basementCount: clamped ?? 1 });
                       }}
-                      className={`min-h-7 px-2 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${focusRingClass} ${
-                        isDark
-                          ? 'bg-zinc-100 hover:bg-white text-zinc-950'
-                          : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+                      className={`w-9 h-full text-xs font-bold font-mono tabular-nums text-center bg-transparent focus:outline-none ${textTitle}`}
+                    />
+                    <button
+                      type="button"
+                      aria-label="Bodrum kat sayısını artır"
+                      disabled={(params.basementCount || 1) >= 5}
+                      onClick={() =>
+                        onChangeParams({ basementCount: Math.min(5, (params.basementCount || 1) + 1) })
+                      }
+                      className={`w-6 h-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer ${
+                        isDark ? 'text-slate-300 hover:bg-slate-800' : 'text-zinc-600 hover:bg-stone-100'
                       }`}
                     >
                       <Plus className="w-3 h-3" />
-                      <span>Ekle</span>
                     </button>
                   </div>
-
-                  <div className="space-y-2 max-h-44 overflow-y-auto pr-0.5">
-                    {params.basementConfig.map((unit, idx) => (
-                      <div key={unit.id} className={`rounded-lg border p-2 flex items-center gap-2 ${subSurface}`}>
-                        <select
-                          aria-label={`${idx + 1}. bodrum ünitesi türü`}
-                          value={unit.type}
-                          onChange={(e) => {
-                            const newUnits = [...(params.basementConfig || [])];
-                            newUnits[idx] = { ...unit, type: e.target.value as any };
-                            onChangeParams({ basementConfig: newUnits });
-                          }}
-                          className={`flex-1 min-w-0 min-h-8 text-xs font-semibold px-2 rounded-md border ${inputBg}`}
-                        >
-                          <option value="commercial_shop">İşyeri (B.B.)</option>
-                          <option value="shop_storage">Dükkân Deposu (Eklenti)</option>
-                          <option value="residential">Konut (B.B.)</option>
-                          <option value="shelter">Sığınak</option>
-                          <option value="parking">Otopark</option>
-                          <option value="storage">Depo / Ortak Alan</option>
-                        </select>
-                        <input
-                          aria-label={`${idx + 1}. bodrum ünitesi adedi`}
-                          type="number"
-                          min={1}
-                          max={50}
-                          value={unit.count}
-                          onChange={(e) => {
-                            const newUnits = [...(params.basementConfig || [])];
-                            const clamped = parseClampedInteger(e.target.value, 1, 50);
-                            newUnits[idx] = { ...unit, count: clamped ?? 1 };
-                            onChangeParams({ basementConfig: newUnits });
-                          }}
-                          className={`w-12 min-h-8 text-xs font-bold font-mono tabular-nums text-center rounded-md border ${inputBg}`}
-                        />
-                        <button
-                          type="button"
-                          aria-label={`${idx + 1}. bodrum ünitesini kaldır`}
-                          onClick={() => {
-                            const newUnits = params.basementConfig?.filter((u) => u.id !== unit.id);
-                            onChangeParams({ basementConfig: newUnits });
-                          }}
-                          className={`p-1.5 rounded-md cursor-pointer ${
-                            isDark
-                              ? 'text-rose-300 hover:bg-rose-500/15'
-                              : 'text-rose-600 hover:bg-rose-50'
-                          }`}
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
+                  <span className={`text-xs font-medium ${textMuted}`}>Kat</span>
                 </div>
               )}
             </div>
-          ) : (
-            <p className={`text-xs ${textMuted}`}>Bodrum kat planlanmadı.</p>
-          )}
-        </div>
 
-        {/* 2. Zemin Dükkân (Tek Net Bodrum-Dükkân Bağıntı Kontrolü) */}
-        <div className={`${bgCard} rounded-2xl border p-4 sm:p-5 space-y-3.5`}>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <ToggleSwitch
-                isDark={isDark}
-                checked={hasShop}
-                onChange={(isChecked) => {
-                  const baseArea = params.baseBuildArea || footprintCalc.area || 100;
-                  const nextShopCount = isChecked ? params.shopCount || 1 : 0;
-                  const defaultShopBase = parseFloat(
-                    (baseArea / Math.max(1, nextShopCount)).toFixed(2)
-                  );
-                  const shouldDefaultLinkBasement =
-                    isChecked && hasBasement && params.basementLinkedToShop !== false;
-                  onChangeParams({
-                    hasGroundFloorShop: isChecked,
-                    shopCount: nextShopCount,
-                    shopArea: isChecked
-                      ? params.shopArea && params.shopArea > 0
-                        ? params.shopArea
-                        : defaultShopBase
-                      : params.shopArea,
-                    ...(shouldDefaultLinkBasement
-                      ? {
-                          basementLinkedToShop: true,
-                          shopLocation: 'both' as ShopLocation,
-                          shopBasementAnnexArea:
-                            params.shopBasementAnnexArea && params.shopBasementAnnexArea > 0
-                              ? params.shopBasementAnnexArea
-                              : defaultShopBase,
-                        }
-                      : {}),
-                  });
-                }}
-                ariaLabel="Zemin dükkân"
-              />
-              <span className={`text-sm font-bold ${textTitle}`}>Zemin Dükkân</span>
-            </div>
+            {shopRequiresBasement && (
+              <p className={`text-[11px] ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                Dükkân bodrum kullandığı için bodrum katı kapatılamaz.
+              </p>
+            )}
 
-            {hasShop && (
-              <div className="flex items-center gap-1.5">
-                <div
-                  className={`flex items-center h-8 rounded-lg border overflow-hidden ${
-                    isDark ? 'bg-slate-950 border-slate-700' : 'bg-white border-stone-300'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    aria-label="Dükkân adedini azalt"
-                    disabled={(params.shopCount || 1) <= 1}
-                    onClick={() =>
-                      onChangeParams({ shopCount: Math.max(1, (params.shopCount || 1) - 1) })
-                    }
-                    className={`w-6 h-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer ${
-                      isDark ? 'text-slate-300 hover:bg-slate-800' : 'text-zinc-600 hover:bg-stone-100'
-                    }`}
-                  >
-                    <Minus className="w-3 h-3" />
-                  </button>
-                  <input
-                    id="stage3ShopCountInput"
-                    aria-label="Dükkân adedi"
-                    type="number"
-                    min={1}
-                    max={10}
-                    value={params.shopCount || 1}
-                    onChange={(e) => {
-                      const clamped = parseClampedInteger(e.target.value, 1, 10);
-                      onChangeParams({ shopCount: clamped ?? 1 });
-                    }}
-                    className={`w-9 h-full text-xs font-bold font-mono tabular-nums text-center bg-transparent focus:outline-none ${textTitle}`}
-                  />
-                  <button
-                    type="button"
-                    aria-label="Dükkân adedini artır"
-                    disabled={(params.shopCount || 1) >= 10}
-                    onClick={() =>
-                      onChangeParams({ shopCount: Math.min(10, (params.shopCount || 1) + 1) })
-                    }
-                    className={`w-6 h-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer ${
-                      isDark ? 'text-slate-300 hover:bg-slate-800' : 'text-zinc-600 hover:bg-stone-100'
-                    }`}
-                  >
-                    <Plus className="w-3 h-3" />
-                  </button>
-                </div>
-                <span className={`text-xs font-medium ${textMuted}`}>Adet</span>
+            {hasBasement ? (
+              <div className="space-y-3">
+                {!params.basementConfig || params.basementConfig.length === 0 ? (
+                  <div className="flex items-end gap-2">
+                    <div className="flex-1 space-y-1">
+                      <label htmlFor="stage3BasementPurposeSelect" className={`block text-[11px] font-semibold ${textMuted}`}>
+                        Kullanım Amacı
+                      </label>
+                      <select
+                        id="stage3BasementPurposeSelect"
+                        value={params.basementPurpose || 'shelter_depot'}
+                        onChange={(e) => onChangeParams({ basementPurpose: e.target.value })}
+                        className={`w-full min-h-9 text-xs font-semibold px-2.5 py-1.5 rounded-lg border ${inputBg}`}
+                      >
+                        <option value="shelter_depot">Sığınak &amp; Depo</option>
+                        <option value="parking">Otopark</option>
+                        <option value="commercial_shop">Ticari İşyeri</option>
+                        <option value="residential">Konut (Daire)</option>
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeParams({
+                          basementConfig: [{ id: Date.now().toString(), type: 'commercial_shop', count: 1 }],
+                        })
+                      }
+                      className={`min-h-9 px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 ${focusRingClass} ${
+                        isDark
+                          ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                          : 'border-stone-200 bg-stone-50 text-zinc-700 hover:bg-stone-100'
+                      }`}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Özel Ünite</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className={`text-[11px] font-semibold ${textMuted}`}>Bodrum Üniteleri</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const newUnits = [...(params.basementConfig || [])];
+                          newUnits.push({ id: Date.now().toString(), type: 'commercial_shop', count: 1 });
+                          onChangeParams({ basementConfig: newUnits });
+                        }}
+                        className={`min-h-7 px-2 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${focusRingClass} ${
+                          isDark
+                            ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+                            : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+                        }`}
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Ekle</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-2 max-h-44 overflow-y-auto pr-0.5">
+                      {params.basementConfig.map((unit, idx) => (
+                        <div key={unit.id} className={`rounded-lg border p-2 flex items-center gap-2 ${subSurface}`}>
+                          <select
+                            aria-label={`${idx + 1}. bodrum ünitesi türü`}
+                            value={unit.type}
+                            onChange={(e) => {
+                              const newUnits = [...(params.basementConfig || [])];
+                              newUnits[idx] = { ...unit, type: e.target.value as any };
+                              onChangeParams({ basementConfig: newUnits });
+                            }}
+                            className={`flex-1 min-w-0 min-h-8 text-xs font-semibold px-2 rounded-md border ${inputBg}`}
+                          >
+                            <option value="commercial_shop">İşyeri (B.B.)</option>
+                            <option value="shop_storage">Dükkân Deposu (Eklenti)</option>
+                            <option value="residential">Konut (B.B.)</option>
+                            <option value="shelter">Sığınak</option>
+                            <option value="parking">Otopark</option>
+                            <option value="storage">Depo / Ortak Alan</option>
+                          </select>
+                          <input
+                            aria-label={`${idx + 1}. bodrum ünitesi adedi`}
+                            type="number"
+                            min={1}
+                            max={50}
+                            value={unit.count}
+                            onChange={(e) => {
+                              const newUnits = [...(params.basementConfig || [])];
+                              const clamped = parseClampedInteger(e.target.value, 1, 50);
+                              newUnits[idx] = { ...unit, count: clamped ?? 1 };
+                              onChangeParams({ basementConfig: newUnits });
+                            }}
+                            className={`w-12 min-h-8 text-xs font-bold font-mono tabular-nums text-center rounded-md border ${inputBg}`}
+                          />
+                          <button
+                            type="button"
+                            aria-label={`${idx + 1}. bodrum ünitesini kaldır`}
+                            onClick={() => {
+                              const newUnits = params.basementConfig?.filter((u) => u.id !== unit.id);
+                              onChangeParams({ basementConfig: newUnits });
+                            }}
+                            className={`p-1.5 rounded-md cursor-pointer ${
+                              isDark
+                                ? 'text-rose-300 hover:bg-rose-500/15'
+                                : 'text-rose-600 hover:bg-rose-50'
+                            }`}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
+            ) : (
+              <p className={`text-xs ${textMuted}`}>Bodrum kat planlanmadı.</p>
             )}
           </div>
 
-          {hasShop ? (
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div className="sm:col-span-2 space-y-1">
-                  <label htmlFor="stage3ShopLocationSelect" className={`block text-[11px] font-semibold ${textMuted}`}>
-                    Bodrum Bağıntısı &amp; Konum
-                  </label>
-                  <select
-                    id="stage3ShopLocationSelect"
-                    value={
-                      hasBasementAnnex
-                        ? 'both'
-                        : params.shopLocation === 'basement'
-                        ? 'basement'
-                        : 'ground'
-                    }
-                    onChange={(e) => {
-                      const shopLocation = e.target.value as ShopLocation;
-                      const perShopBase = parseFloat(
-                        ((params.baseBuildArea || 100) / Math.max(1, params.shopCount || 1)).toFixed(2)
-                      );
-                      const currentShopArea = params.shopArea || perShopBase;
-                      if (shopLocation === 'both') {
-                        onChangeParams({
-                          shopLocation: 'both',
-                          basementLinkedToShop: true,
-                          basementCount: Math.max(1, params.basementCount ?? 1),
-                          shopArea: currentShopArea,
-                          shopBasementAnnexArea:
-                            params.shopBasementAnnexArea && params.shopBasementAnnexArea > 0
-                              ? params.shopBasementAnnexArea
-                              : perShopBase,
-                        });
-                      } else if (shopLocation === 'ground') {
-                        onChangeParams({
-                          shopLocation: 'ground',
-                          basementLinkedToShop: false,
-                          ...(hasBasement
-                            ? {
-                                basementPurpose:
-                                  params.basementPurpose === 'residential'
-                                    ? 'residential'
-                                    : params.basementPurpose || 'commercial_shop',
-                              }
-                            : {}),
-                        });
-                      } else {
-                        onChangeParams({
-                          shopLocation: 'basement',
-                          basementLinkedToShop: false,
-                          basementCount: Math.max(1, params.basementCount ?? 1),
-                        });
-                      }
-                    }}
-                    className={`w-full min-h-9 text-xs font-semibold px-2.5 py-1.5 rounded-lg border ${inputBg}`}
-                  >
-                    <option value="both">Bodrum Dükkâna Bağlı (Tek Bölüm)</option>
-                    <option value="ground">Zemin Kat (Bodrum Ayrı Bölüm)</option>
-                    <option value="basement">Bodrum Kat</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label htmlFor="stage3ShopHeightInput" className={`block text-[11px] font-semibold ${textMuted}`}>
-                    Yükseklik (m)
-                  </label>
-                  <input
-                    id="stage3ShopHeightInput"
-                    type="number"
-                    step={0.1}
-                    min={2.8}
-                    max={5.5}
-                    value={params.shopHeight || 3.8}
-                    onChange={(e) => {
-                      const parsed = parseFloat(e.target.value);
-                      onChangeParams({
-                        shopHeight: Number.isFinite(parsed)
-                          ? Math.min(5.5, Math.max(2.8, parsed))
-                          : 3.8,
-                      });
-                    }}
-                    className={`w-full min-h-9 text-xs font-bold font-mono tabular-nums px-2.5 py-1.5 rounded-lg border ${inputBg}`}
-                  />
-                </div>
+          {/* 3. Zemin Dükkân (Tek Net Bodrum-Dükkân Bağıntı Kontrolü) */}
+          <div className={`pt-4 border-t ${dividerClass} space-y-3`}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <ToggleSwitch
+                  isDark={isDark}
+                  checked={hasShop}
+                  onChange={(isChecked) => {
+                    const baseArea = params.baseBuildArea || footprintCalc.area || 100;
+                    const nextShopCount = isChecked ? params.shopCount || 1 : 0;
+                    const defaultShopBase = parseFloat(
+                      (baseArea / Math.max(1, nextShopCount)).toFixed(2)
+                    );
+                    const shouldDefaultLinkBasement =
+                      isChecked && hasBasement && params.basementLinkedToShop !== false;
+                    onChangeParams({
+                      hasGroundFloorShop: isChecked,
+                      shopCount: nextShopCount,
+                      shopArea: isChecked
+                        ? params.shopArea && params.shopArea > 0
+                          ? params.shopArea
+                          : defaultShopBase
+                        : params.shopArea,
+                      ...(shouldDefaultLinkBasement
+                        ? {
+                            basementLinkedToShop: true,
+                            shopLocation: 'both' as ShopLocation,
+                            shopBasementAnnexArea:
+                              params.shopBasementAnnexArea && params.shopBasementAnnexArea > 0
+                                ? params.shopBasementAnnexArea
+                                : defaultShopBase,
+                          }
+                        : {}),
+                    });
+                  }}
+                  ariaLabel="Zemin dükkân"
+                />
+                <span className={`text-sm font-bold ${textTitle}`}>Zemin Dükkân</span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="space-y-1">
-                  <label htmlFor="stage3ShopAreaInput" className={`block text-[11px] font-semibold ${textMuted}`}>
-                    {hasBasementAnnex ? 'Zemin Brüt (m²)' : 'Dükkân Brüt (m²)'}
-                  </label>
-                  <input
-                    id="stage3ShopAreaInput"
-                    type="number"
-                    step={0.1}
-                    min={10}
-                    max={2000}
-                    value={groundShopAreaVal}
-                    onChange={(e) => {
-                      const parsed = parseFloat(e.target.value);
-                      onChangeParams({
-                        shopArea: Number.isFinite(parsed)
-                          ? Math.min(2000, Math.max(10, parsed))
-                          : defaultGroundShopArea,
-                      });
-                    }}
-                    className={`w-full min-h-9 text-xs font-bold font-mono tabular-nums px-2.5 py-1.5 rounded-lg border ${inputBg}`}
-                  />
-                </div>
-
-                {hasBasementAnnex && (
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="stage3ShopBasementAnnexAreaInput"
-                      className={`block text-[11px] font-semibold ${textMuted}`}
+              {hasShop && (
+                <div className="flex items-center gap-1.5">
+                  <div
+                    className={`flex items-center h-8 rounded-lg border overflow-hidden ${
+                      isDark ? 'bg-slate-950 border-slate-700' : 'bg-white border-stone-300'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      aria-label="Dükkân adedini azalt"
+                      disabled={(params.shopCount || 1) <= 1}
+                      onClick={() =>
+                        onChangeParams({ shopCount: Math.max(1, (params.shopCount || 1) - 1) })
+                      }
+                      className={`w-6 h-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer ${
+                        isDark ? 'text-slate-300 hover:bg-slate-800' : 'text-zinc-600 hover:bg-stone-100'
+                      }`}
                     >
-                      Bodrum Eklenti (m²)
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <input
+                      id="stage3ShopCountInput"
+                      aria-label="Dükkân adedi"
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={params.shopCount || 1}
+                      onChange={(e) => {
+                        const clamped = parseClampedInteger(e.target.value, 1, 10);
+                        onChangeParams({ shopCount: clamped ?? 1 });
+                      }}
+                      className={`w-9 h-full text-xs font-bold font-mono tabular-nums text-center bg-transparent focus:outline-none ${textTitle}`}
+                    />
+                    <button
+                      type="button"
+                      aria-label="Dükkân adedini artır"
+                      disabled={(params.shopCount || 1) >= 10}
+                      onClick={() =>
+                        onChangeParams({ shopCount: Math.min(10, (params.shopCount || 1) + 1) })
+                      }
+                      className={`w-6 h-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer ${
+                        isDark ? 'text-slate-300 hover:bg-slate-800' : 'text-zinc-600 hover:bg-stone-100'
+                      }`}
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  </div>
+                  <span className={`text-xs font-medium ${textMuted}`}>Adet</span>
+                </div>
+              )}
+            </div>
+
+            {hasShop ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="sm:col-span-2 space-y-1">
+                    <label htmlFor="stage3ShopLocationSelect" className={`block text-[11px] font-semibold ${textMuted}`}>
+                      Bodrum Bağıntısı &amp; Konum
+                    </label>
+                    <select
+                      id="stage3ShopLocationSelect"
+                      value={
+                        hasBasementAnnex
+                          ? 'both'
+                          : params.shopLocation === 'basement'
+                          ? 'basement'
+                          : 'ground'
+                      }
+                      onChange={(e) => {
+                        const shopLocation = e.target.value as ShopLocation;
+                        const perShopBase = parseFloat(
+                          ((params.baseBuildArea || 100) / Math.max(1, params.shopCount || 1)).toFixed(2)
+                        );
+                        const currentShopArea = params.shopArea || perShopBase;
+                        if (shopLocation === 'both') {
+                          onChangeParams({
+                            shopLocation: 'both',
+                            basementLinkedToShop: true,
+                            basementCount: Math.max(1, params.basementCount ?? 1),
+                            shopArea: currentShopArea,
+                            shopBasementAnnexArea:
+                              params.shopBasementAnnexArea && params.shopBasementAnnexArea > 0
+                                ? params.shopBasementAnnexArea
+                                : perShopBase,
+                          });
+                        } else if (shopLocation === 'ground') {
+                          onChangeParams({
+                            shopLocation: 'ground',
+                            basementLinkedToShop: false,
+                            ...(hasBasement
+                              ? {
+                                  basementPurpose:
+                                    params.basementPurpose === 'residential'
+                                      ? 'residential'
+                                      : params.basementPurpose || 'commercial_shop',
+                                }
+                              : {}),
+                          });
+                        } else {
+                          onChangeParams({
+                            shopLocation: 'basement',
+                            basementLinkedToShop: false,
+                            basementCount: Math.max(1, params.basementCount ?? 1),
+                          });
+                        }
+                      }}
+                      className={`w-full min-h-9 text-xs font-semibold px-2.5 py-1.5 rounded-lg border ${inputBg}`}
+                    >
+                      <option value="both">Bodrum Dükkâna Bağlı (Tek Bölüm)</option>
+                      <option value="ground">Zemin Kat (Bodrum Ayrı Bölüm)</option>
+                      <option value="basement">Bodrum Kat</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="stage3ShopHeightInput" className={`block text-[11px] font-semibold ${textMuted}`}>
+                      Yükseklik (m)
                     </label>
                     <input
-                      id="stage3ShopBasementAnnexAreaInput"
+                      id="stage3ShopHeightInput"
                       type="number"
                       step={0.1}
-                      min={5}
-                      max={2000}
-                      value={annexShopAreaVal}
+                      min={2.8}
+                      max={5.5}
+                      value={params.shopHeight || 3.8}
                       onChange={(e) => {
                         const parsed = parseFloat(e.target.value);
                         onChangeParams({
-                          shopBasementAnnexArea: Number.isFinite(parsed)
-                            ? Math.min(2000, Math.max(5, parsed))
+                          shopHeight: Number.isFinite(parsed)
+                            ? Math.min(5.5, Math.max(2.8, parsed))
+                            : 3.8,
+                        });
+                      }}
+                      className={`w-full min-h-9 text-xs font-bold font-mono tabular-nums px-2.5 py-1.5 rounded-lg border ${inputBg}`}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label htmlFor="stage3ShopAreaInput" className={`block text-[11px] font-semibold ${textMuted}`}>
+                      {hasBasementAnnex ? 'Zemin Brüt (m²)' : 'Dükkân Brüt (m²)'}
+                    </label>
+                    <input
+                      id="stage3ShopAreaInput"
+                      type="number"
+                      step={0.1}
+                      min={10}
+                      max={2000}
+                      value={groundShopAreaVal}
+                      onChange={(e) => {
+                        const parsed = parseFloat(e.target.value);
+                        onChangeParams({
+                          shopArea: Number.isFinite(parsed)
+                            ? Math.min(2000, Math.max(10, parsed))
                             : defaultGroundShopArea,
                         });
                       }}
                       className={`w-full min-h-9 text-xs font-bold font-mono tabular-nums px-2.5 py-1.5 rounded-lg border ${inputBg}`}
                     />
                   </div>
-                )}
-              </div>
 
-              <div className={`text-[11px] font-mono tabular-nums ${textMuted}`}>
-                {hasBasementAnnex
-                  ? `Tek Bölüm: ${groundShopAreaVal} + ${annexShopAreaVal} = ${totalCombinedShopArea} m² Brüt · ~${Math.round(
-                      calculateUnitAreaBreakdown({ area: totalCombinedShopArea, flatType: 'shop' }).netArea
-                    )} m² Net`
-                  : `Tahmini Net: ~${Math.round(
-                      calculateUnitAreaBreakdown({ area: groundShopAreaVal, flatType: 'shop' }).netArea
-                    )} m²`}
-              </div>
-            </div>
-          ) : (
-            <p className={`text-xs ${textMuted}`}>Zemin katta konut planlandı.</p>
-          )}
-        </div>
-
-        {/* 3. Çatı */}
-        <div className={`${bgCard} rounded-2xl border p-4 sm:p-5 space-y-3.5`}>
-          <div className="flex items-center gap-2">
-            <Home className={`w-4 h-4 ${isDark ? 'text-amber-400' : 'text-amber-700'}`} />
-            <span className={`text-sm font-bold ${textTitle}`}>Çatı ve Çatı Arası</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div className="space-y-1">
-              <label htmlFor="stage3RoofTypeSelect" className={`block text-[11px] font-semibold ${textMuted}`}>
-                Çatı Formu
-              </label>
-              <select
-                id="stage3RoofTypeSelect"
-                value={params.roofType || 'gable'}
-                onChange={(e) => onChangeParams({ roofType: e.target.value as any })}
-                className={`w-full min-h-9 text-xs font-semibold px-2.5 py-1.5 rounded-lg border ${inputBg}`}
-              >
-                <option value="gable">Kırma Çatı</option>
-                <option value="flat">Teras (Düz)</option>
-                <option value="mansard">Mansart Çatı</option>
-                <option value="duplex">Çatı Dubleksi</option>
-              </select>
-            </div>
-
-            {(params.roofType === 'mansard' || params.roofType === 'duplex') && (
-              <div className="space-y-1">
-                <label htmlFor="stage3RoofAtticSelect" className={`block text-[11px] font-semibold ${textMuted}`}>
-                  Çatı Arası Kullanımı
-                </label>
-                <select
-                  id="stage3RoofAtticSelect"
-                  value={
-                    params.roofAtticType ||
-                    (params.roofType === 'mansard' ? 'independent' : 'duplex_unified')
-                  }
-                  onChange={(e) => onChangeParams({ roofAtticType: e.target.value as any })}
-                  className={`w-full min-h-9 text-xs font-semibold px-2.5 py-1.5 rounded-lg border ${inputBg}`}
-                >
-                  <option value="duplex_unified">Alt katla birleşik (dubleks)</option>
-                  <option value="independent">Bağımsız ayrı daire</option>
-                </select>
-              </div>
-            )}
-          </div>
-
-          {(params.roofType === 'mansard' || params.roofAtticType === 'independent') && (
-            <p
-              className={`rounded-lg border px-2.5 py-2 text-[11px] ${
-                isDark
-                  ? 'border-amber-800/60 bg-amber-950/30 text-amber-200'
-                  : 'border-amber-200 bg-amber-50 text-amber-900'
-              }`}
-            >
-              İstanbul: Bağımsız çatı dairesi yargı kararıyla iptal edilmiştir; alt katla birleşik dubleks önerilir.
-            </p>
-          )}
-        </div>
-
-        {/* 4. Konsol Çıkma */}
-        <div
-          id="stage3CantileverCard"
-          tabIndex={-1}
-          className={`${bgCard} rounded-2xl border p-4 sm:p-5 space-y-3.5 outline-none focus-visible:ring-2 focus-visible:ring-zinc-900`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <ToggleSwitch
-                isDark={isDark}
-                checked={!!params.hasCantilever}
-                onChange={(checked) =>
-                  onChangeParams({
-                    hasCantilever: checked,
-                    cantileverDepth: checked ? params.cantileverDepth || 1.2 : 0,
-                  })
-                }
-                ariaLabel="Konsol çıkma"
-              />
-              <span className={`text-sm font-bold ${textTitle}`}>Konsol Çıkma</span>
-            </div>
-
-            {params.hasCantilever && params.cantileverDirection !== 'custom' && (
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="number"
-                  step={0.1}
-                  min={0.2}
-                  max={3.0}
-                  aria-label="Genel çıkma derinliği (m)"
-                  value={params.cantileverDepth || 1.2}
-                  onChange={(e) => {
-                    const parsed = parseFloat(e.target.value);
-                    onChangeParams({
-                      cantileverDepth: Number.isFinite(parsed)
-                        ? Math.min(3, Math.max(0.2, parsed))
-                        : 1.2,
-                    });
-                  }}
-                  className={`w-16 min-h-8 text-xs font-bold font-mono tabular-nums text-right px-2 rounded-lg border ${inputBg}`}
-                />
-                <span className={`text-xs font-medium ${textMuted}`}>m</span>
-              </div>
-            )}
-          </div>
-
-          {params.hasCantilever ? (
-            <div className="space-y-2.5">
-              <div className="space-y-1">
-                <label className={`block text-[11px] font-semibold ${textMuted}`}>
-                  Çıkma Yapılacak Cepheler
-                </label>
-                <select
-                  value={
-                    params.cantileverDirection === 'open_facades'
-                      ? 'all'
-                      : params.cantileverDirection || 'front_back'
-                  }
-                  onChange={(e) =>
-                    onChangeParams({
-                      cantileverDirection: e.target.value as ProjectParams['cantileverDirection'],
-                      facadeCantilevers:
-                        e.target.value === 'custom'
-                          ? cantileverInfo.facades.map((facade) => facade.cantileverDepth)
-                          : [],
-                    })
-                  }
-                  className={`w-full min-h-9 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${inputBg}`}
-                >
-                  <option value="all">Uygun tüm cepheler</option>
-                  <option value="front">Ön cephe</option>
-                  <option value="front_back">Ön ve arka cephe</option>
-                  <option value="custom">Cepheye göre ayrı ölçü</option>
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                {cantileverInfo.facades.map((facade) => (
-                  <div key={facade.index} className={`rounded-lg border px-2.5 py-2 text-xs ${subSurface}`}>
-                    <span className={`block font-semibold truncate ${textTitle}`}>{facade.name}</span>
-                    {params.cantileverDirection === 'custom' && !facade.isBlind ? (
+                  {hasBasementAnnex && (
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="stage3ShopBasementAnnexAreaInput"
+                        className={`block text-[11px] font-semibold ${textMuted}`}
+                      >
+                        Bodrum Eklenti (m²)
+                      </label>
                       <input
-                        aria-label={`${facade.name} çıkma derinliği (m)`}
+                        id="stage3ShopBasementAnnexAreaInput"
                         type="number"
-                        min="0"
-                        max="3"
-                        step="0.1"
-                        value={facade.cantileverDepth}
+                        step={0.1}
+                        min={5}
+                        max={2000}
+                        value={annexShopAreaVal}
                         onChange={(e) => {
-                          const depth = Math.min(3, Math.max(0, Number(e.target.value)));
+                          const parsed = parseFloat(e.target.value);
                           onChangeParams({
-                            facadeCantilevers: cantileverInfo.facades.map((item) =>
-                              item.index === facade.index ? depth : item.cantileverDepth
-                            ),
+                            shopBasementAnnexArea: Number.isFinite(parsed)
+                              ? Math.min(2000, Math.max(5, parsed))
+                              : defaultGroundShopArea,
                           });
                         }}
-                        className={`mt-1 w-full min-h-8 rounded-md border px-2 py-1 font-mono tabular-nums ${inputBg}`}
+                        className={`w-full min-h-9 text-xs font-bold font-mono tabular-nums px-2.5 py-1.5 rounded-lg border ${inputBg}`}
                       />
-                    ) : (
-                      <span className={`mt-0.5 block text-[11px] tabular-nums ${textMuted}`}>
-                        {facade.isBlind
-                          ? 'Bitişik / Kör'
-                          : `${facade.cantileverDepth.toLocaleString('tr-TR')} m`}
-                      </span>
-                    )}
-                  </div>
-                ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className={`text-[11px] font-mono tabular-nums ${textMuted}`}>
+                  {hasBasementAnnex
+                    ? `Tek Bölüm: ${groundShopAreaVal} + ${annexShopAreaVal} = ${totalCombinedShopArea} m² Brüt · ~${Math.round(
+                        calculateUnitAreaBreakdown({ area: totalCombinedShopArea, flatType: 'shop' }).netArea
+                      )} m² Net`
+                    : `Tahmini Net: ~${Math.round(
+                        calculateUnitAreaBreakdown({ area: groundShopAreaVal, flatType: 'shop' }).netArea
+                      )} m²`}
+                </div>
               </div>
+            ) : (
+              <p className={`text-xs ${textMuted}`}>Zemin katta konut planlandı.</p>
+            )}
+          </div>
+
+          {/* 4. Çatı ve Çatı Arası */}
+          <div className={`pt-4 border-t ${dividerClass} space-y-3`}>
+            <div className="flex items-center gap-2">
+              <Home className={`w-4 h-4 ${isDark ? 'text-amber-400' : 'text-amber-700'}`} />
+              <span className={`text-sm font-bold ${textTitle}`}>Çatı ve Çatı Arası</span>
             </div>
-          ) : (
-            <p className={`text-xs ${textMuted}`}>Üst katlarda çıkma tanımlanmadı.</p>
-          )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label htmlFor="stage3RoofTypeSelect" className={`block text-[11px] font-semibold ${textMuted}`}>
+                  Çatı Formu
+                </label>
+                <select
+                  id="stage3RoofTypeSelect"
+                  value={params.roofType || 'gable'}
+                  onChange={(e) => onChangeParams({ roofType: e.target.value as any })}
+                  className={`w-full min-h-9 text-xs font-semibold px-2.5 py-1.5 rounded-lg border ${inputBg}`}
+                >
+                  <option value="gable">Kırma Çatı</option>
+                  <option value="flat">Teras (Düz)</option>
+                  <option value="mansard">Mansart Çatı</option>
+                  <option value="duplex">Çatı Dubleksi</option>
+                </select>
+              </div>
+
+              {(params.roofType === 'mansard' || params.roofType === 'duplex') && (
+                <div className="space-y-1">
+                  <label htmlFor="stage3RoofAtticSelect" className={`block text-[11px] font-semibold ${textMuted}`}>
+                    Çatı Arası Kullanımı
+                  </label>
+                  <select
+                    id="stage3RoofAtticSelect"
+                    value={
+                      params.roofAtticType ||
+                      (params.roofType === 'mansard' ? 'independent' : 'duplex_unified')
+                    }
+                    onChange={(e) => onChangeParams({ roofAtticType: e.target.value as any })}
+                    className={`w-full min-h-9 text-xs font-semibold px-2.5 py-1.5 rounded-lg border ${inputBg}`}
+                  >
+                    <option value="duplex_unified">Alt katla birleşik (dubleks)</option>
+                    <option value="independent">Bağımsız ayrı daire</option>
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {(params.roofType === 'mansard' || params.roofAtticType === 'independent') && (
+              <p
+                className={`rounded-lg border px-2.5 py-2 text-[11px] ${
+                  isDark
+                    ? 'border-amber-800/60 bg-amber-950/30 text-amber-200'
+                    : 'border-amber-200 bg-amber-50 text-amber-900'
+                }`}
+              >
+                İstanbul: Bağımsız çatı dairesi yargı kararıyla iptal edilmiştir; alt katla birleşik dubleks önerilir.
+              </p>
+            )}
+          </div>
+
+          {/* 5. Konsol Çıkma */}
+          <div
+            id="stage3CantileverCard"
+            tabIndex={-1}
+            className={`pt-4 border-t ${dividerClass} space-y-3 outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 rounded-lg`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <ToggleSwitch
+                  isDark={isDark}
+                  checked={!!params.hasCantilever}
+                  onChange={(checked) =>
+                    onChangeParams({
+                      hasCantilever: checked,
+                      cantileverDepth: checked ? params.cantileverDepth || 1.2 : 0,
+                    })
+                  }
+                  ariaLabel="Konsol çıkma"
+                />
+                <span className={`text-sm font-bold ${textTitle}`}>Konsol Çıkma</span>
+              </div>
+
+              {params.hasCantilever && params.cantileverDirection !== 'custom' && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={0.2}
+                    max={3.0}
+                    aria-label="Genel çıkma derinliği (m)"
+                    value={params.cantileverDepth || 1.2}
+                    onChange={(e) => {
+                      const parsed = parseFloat(e.target.value);
+                      onChangeParams({
+                        cantileverDepth: Number.isFinite(parsed)
+                          ? Math.min(3, Math.max(0.2, parsed))
+                          : 1.2,
+                      });
+                    }}
+                    className={`w-16 min-h-8 text-xs font-bold font-mono tabular-nums text-right px-2 rounded-lg border ${inputBg}`}
+                  />
+                  <span className={`text-xs font-medium ${textMuted}`}>m</span>
+                </div>
+              )}
+            </div>
+
+            {params.hasCantilever ? (
+              <div className="space-y-2.5">
+                <div className="space-y-1">
+                  <label className={`block text-[11px] font-semibold ${textMuted}`}>
+                    Çıkma Yapılacak Cepheler
+                  </label>
+                  <select
+                    value={
+                      params.cantileverDirection === 'open_facades'
+                        ? 'all'
+                        : params.cantileverDirection || 'front_back'
+                    }
+                    onChange={(e) =>
+                      onChangeParams({
+                        cantileverDirection: e.target.value as ProjectParams['cantileverDirection'],
+                        facadeCantilevers:
+                          e.target.value === 'custom'
+                            ? cantileverInfo.facades.map((facade) => facade.cantileverDepth)
+                            : [],
+                      })
+                    }
+                    className={`w-full min-h-9 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${inputBg}`}
+                  >
+                    <option value="all">Uygun tüm cepheler</option>
+                    <option value="front">Ön cephe</option>
+                    <option value="front_back">Ön ve arka cephe</option>
+                    <option value="custom">Cepheye göre ayrı ölçü</option>
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {cantileverInfo.facades.map((facade) => (
+                    <div key={facade.index} className={`rounded-lg border px-2.5 py-2 text-xs ${subSurface}`}>
+                      <span className={`block font-semibold truncate ${textTitle}`}>{facade.name}</span>
+                      {params.cantileverDirection === 'custom' && !facade.isBlind ? (
+                        <input
+                          aria-label={`${facade.name} çıkma derinliği (m)`}
+                          type="number"
+                          min="0"
+                          max="3"
+                          step="0.1"
+                          value={facade.cantileverDepth}
+                          onChange={(e) => {
+                            const depth = Math.min(3, Math.max(0, Number(e.target.value)));
+                            onChangeParams({
+                              facadeCantilevers: cantileverInfo.facades.map((item) =>
+                                item.index === facade.index ? depth : item.cantileverDepth
+                              ),
+                            });
+                          }}
+                          className={`mt-1 w-full min-h-8 rounded-md border px-2 py-1 font-mono tabular-nums ${inputBg}`}
+                        />
+                      ) : (
+                        <span className={`mt-0.5 block text-[11px] tabular-nums ${textMuted}`}>
+                          {facade.isBlind
+                            ? 'Bitişik / Kör'
+                            : `${facade.cantileverDepth.toLocaleString('tr-TR')} m`}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className={`text-xs ${textMuted}`}>Üst katlarda çıkma tanımlanmadı.</p>
+            )}
+          </div>
+        </div>
+
+        {/* Sağ: Veri Girerken Görünümde Kalan (Sticky) Canlı Mimari Kesit & 2D Kat Planı */}
+        <div className={`lg:col-span-7 lg:sticky lg:top-5 self-start ${bgCard} rounded-2xl p-3 sm:p-4 border`}>
+          <LiveBuildingSectionSvg
+            params={params}
+            results={results}
+            groupedFlats={groupedFlats}
+            hasBasement={hasBasement}
+            basementCount={basementCount}
+            hasShop={hasShop}
+            hasBasementAnnex={hasBasementAnnex}
+            totalUnitsDisplay={totalUnitsDisplay}
+            theme={theme}
+          />
         </div>
       </div>
 
