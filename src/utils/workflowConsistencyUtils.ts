@@ -382,8 +382,12 @@ function preserveExistingFlatsOnSynchronize(
   options?: {
     shopParamsChanged?: boolean;
     prevDefaultResidentialArea?: number;
+    prevDefaultGroundResidentialArea?: number;
+    prevDefaultDuplexArea?: number;
+    prevDefaultMansardArea?: number;
     prevDefaultBasementArea?: number;
     geometryAreaChanged?: boolean;
+    flatsPerFloorChanged?: boolean;
   }
 ): FlatItem[] {
   if (!Array.isArray(sourceFlats) || sourceFlats.length === 0) {
@@ -452,20 +456,26 @@ function preserveExistingFlatsOnSynchronize(
           existingFlat.basementAnnexArea !== undefined &&
           syncFlat.basementAnnexArea !== existingFlat.basementAnnexArea));
 
-    const prevExpectedAutoArea =
+    const prevCandidateAutoAreas =
       cat === 'residential'
-        ? options?.prevDefaultResidentialArea
+        ? [
+            options?.prevDefaultResidentialArea,
+            options?.prevDefaultGroundResidentialArea,
+            options?.prevDefaultDuplexArea,
+            options?.prevDefaultMansardArea,
+          ].filter((v): v is number => v !== undefined && v > 0)
         : cat === 'basement'
-        ? options?.prevDefaultBasementArea
-        : undefined;
+        ? [options?.prevDefaultBasementArea].filter((v): v is number => v !== undefined && v > 0)
+        : [];
     const existingMatchedPrevAutoArea =
       Boolean(options?.geometryAreaChanged) &&
-      prevExpectedAutoArea !== undefined &&
-      prevExpectedAutoArea > 0 &&
       existingFlat.area !== undefined &&
-      Math.abs(existingFlat.area - prevExpectedAutoArea) <= 0.1;
+      prevCandidateAutoAreas.some((expected) => Math.abs(existingFlat.area - expected) <= 0.15);
 
-    const shouldRefreshAreaFromTemplate = shopAnnexChanged || existingMatchedPrevAutoArea;
+    const shouldRefreshAreaFromTemplate =
+      shopAnnexChanged ||
+      existingMatchedPrevAutoArea ||
+      (cat === 'residential' && Boolean(options?.flatsPerFloorChanged));
 
     const preservedArea =
       !shouldRefreshAreaFromTemplate && existingFlat.area !== undefined && existingFlat.area > 0
@@ -1409,6 +1419,26 @@ export function applyCalculatorParamsUpdate(
   const isMansard = roofType === 'mansard';
   const isDuplex = roofType === 'duplex';
   const flatsPerFloor = newParams.flatsPerFloor || 2;
+  const flatsPerFloorChanged = flatsPerFloor !== (prevParams.flatsPerFloor || 2);
+  const explicitCustomLayoutInPatch =
+    Object.prototype.hasOwnProperty.call(newParamsOrUpdates, 'customUnitLayout') &&
+    Boolean(newParamsOrUpdates.customUnitLayout);
+  const explicitFlatsPerFloorChange =
+    Object.prototype.hasOwnProperty.call(newParamsOrUpdates, 'flatsPerFloor') &&
+    flatsPerFloorChanged;
+  const explicitFloorCountChange =
+    Object.prototype.hasOwnProperty.call(newParamsOrUpdates, 'floorCount') &&
+    newParams.floorCount !== prevParams.floorCount;
+
+  // Kullanıcı 3. Aşamada kat sayısı veya katta daire sayısını açıkça değiştirdiğinde
+  // eski özel bölüm kilidi yeni mimari yerleşimi engellemesin
+  if (
+    !explicitCustomLayoutInPatch &&
+    newParams.customUnitLayout &&
+    (explicitFlatsPerFloorChange || explicitFloorCountChange)
+  ) {
+    newParams.customUnitLayout = false;
+  }
 
   const totalFlats = calculateFlatCount(newParams);
 
@@ -1418,11 +1448,15 @@ export function applyCalculatorParamsUpdate(
     ? Math.round(upperFloorArea * 0.70 * 100) / 100
     : 0;
 
+  const flatsExplicitlyUpdated =
+    Object.prototype.hasOwnProperty.call(newParamsOrUpdates, 'flats') &&
+    newParamsOrUpdates.flats !== prevParams.flats;
+
   const sourceFlats = Array.isArray(newParams.flats) ? newParams.flats : prevParams.flats;
 
   const geometryAreaChanged =
     activeBaseArea !== prevParams.baseBuildArea ||
-    flatsPerFloor !== (prevParams.flatsPerFloor || 2) ||
+    flatsPerFloorChanged ||
     Boolean(newParams.hasCantilever) !== Boolean(prevParams.hasCantilever) ||
     (newParams.cantileverDepth || 0) !== (prevParams.cantileverDepth || 0) ||
     newParams.cantileverDirection !== prevParams.cantileverDirection;
@@ -1489,21 +1523,51 @@ export function applyCalculatorParamsUpdate(
       newParams.shopLocation !== prevParams.shopLocation ||
       newParams.basementLinkedToShop !== prevParams.basementLinkedToShop ||
       activeBaseArea !== prevParams.baseBuildArea;
-    const prevBaseArea = prevParams.baseBuildArea || 100;
+    const prevFootprintResult = calculateFootprint(prevParams.footprintInputMode, prevParams);
+    const prevBaseArea = prevFootprintResult.area || prevParams.baseBuildArea || 100;
     const prevFlatsPerFloor = Math.max(1, prevParams.flatsPerFloor || 2);
-    const prevCantileverInfo = calculateCantileverDetails(prevParams, prevBaseArea);
+    const prevCantileverInfo = calculateCantileverDetails(
+      prevParams,
+      prevBaseArea,
+      prevFootprintResult
+    );
     const prevEffectiveUpper =
       prevCantileverInfo.upperFloorArea > 0 ? prevCantileverInfo.upperFloorArea : prevBaseArea;
     const prevDefaultResidentialArea = parseFloat(
       (prevEffectiveUpper / prevFlatsPerFloor).toFixed(2)
     );
+    const prevDefaultGroundResidentialArea = parseFloat(
+      (prevBaseArea / prevFlatsPerFloor).toFixed(2)
+    );
+    const prevRoofType = prevParams.roofType || 'gable';
+    const prevDefaultDuplexArea =
+      prevRoofType === 'duplex'
+        ? parseFloat(
+            (
+              prevDefaultResidentialArea +
+              Math.round(prevEffectiveUpper * 0.65 * 100) / 100 / prevFlatsPerFloor
+            ).toFixed(2)
+          )
+        : undefined;
+    const prevMansardCount =
+      prevParams.mansardFlatCount && prevParams.mansardFlatCount > 0
+        ? prevParams.mansardFlatCount
+        : prevFlatsPerFloor;
+    const prevDefaultMansardArea =
+      prevRoofType === 'mansard'
+        ? parseFloat(((prevEffectiveUpper * 0.7) / Math.max(1, prevMansardCount)).toFixed(2))
+        : undefined;
     const prevDefaultBasementArea = parseFloat(
       (prevBaseArea / Math.max(1, prevParams.basementShopCount || 1)).toFixed(2)
     );
     synchronizedFlats = preserveExistingFlatsOnSynchronize(sourceFlats, structuralFlats, {
       shopParamsChanged,
       geometryAreaChanged,
+      flatsPerFloorChanged: flatsPerFloorChanged && !flatsExplicitlyUpdated,
       prevDefaultResidentialArea,
+      prevDefaultGroundResidentialArea,
+      prevDefaultDuplexArea,
+      prevDefaultMansardArea,
       prevDefaultBasementArea,
     });
   }
@@ -1511,9 +1575,6 @@ export function applyCalculatorParamsUpdate(
   const contractorIdsExplicitlyUpdated =
     Object.prototype.hasOwnProperty.call(newParamsOrUpdates, 'contractorFlatIds') &&
     newParamsOrUpdates.contractorFlatIds !== prevParams.contractorFlatIds;
-  const flatsExplicitlyUpdated =
-    Object.prototype.hasOwnProperty.call(newParamsOrUpdates, 'flats') &&
-    newParamsOrUpdates.flats !== prevParams.flats;
 
   let sanitizedContractorIds = sanitizeContractorFlatIds(
     newParams.contractorFlatIds,

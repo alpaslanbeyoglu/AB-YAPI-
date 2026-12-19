@@ -2535,7 +2535,56 @@ describe('Hesaplama Tutarlılığı & Sınır Koşulu Denetim Testleri', () => {
     expect(equalized[0].area).toBe(95);
     expect(equalized[1].area).toBeCloseTo(140.1, 1);
   });
+
+  it('flatsPerFloor 1->2->3->4 değişiminde çıkmalı zemin dahil tüm kat daire alanları doğru bölünür', () => {
+    let state = createSampleProject({
+      baseBuildArea: 140,
+      floorCount: 4,
+      flatsPerFloor: 1,
+      hasGroundFloorShop: false,
+      hasCantilever: true,
+      cantileverDepth: 1.5,
+    });
+    const ground1 = state.flats.filter((f) => f.floorNumber === 0);
+    expect(ground1).toHaveLength(1);
+    expect(ground1[0].area).toBeCloseTo(140, 1);
+
+    state = applyCalculatorParamsUpdate(state, { flatsPerFloor: 2 });
+    const ground2 = state.flats.filter((f) => f.floorNumber === 0);
+    expect(ground2).toHaveLength(2);
+    expect(ground2.every((f) => Math.abs(f.area - 70) < 0.2)).toBe(true);
+
+    state = applyCalculatorParamsUpdate(state, { flatsPerFloor: 3 });
+    const ground3 = state.flats.filter((f) => f.floorNumber === 0);
+    const upper3 = state.flats.filter((f) => f.floorNumber === 1);
+    expect(ground3).toHaveLength(3);
+    expect(upper3).toHaveLength(3);
+    expect(ground3.reduce((s, f) => s + f.area, 0)).toBeCloseTo(140, 0);
+
+    state = applyCalculatorParamsUpdate(state, { flatsPerFloor: 4 });
+    const ground4 = state.flats.filter((f) => f.floorNumber === 0);
+    expect(ground4).toHaveLength(4);
+    expect(ground4.every((f) => Math.abs(f.area - 35) < 0.2)).toBe(true);
+  });
+
+  it('customUnitLayout aktifken katta daire sayısı değiştirildiğinde yeni bölüm sayısına geçer', () => {
+    let state = createSampleProject({
+      baseBuildArea: 140,
+      floorCount: 4,
+      flatsPerFloor: 1,
+      hasGroundFloorShop: true,
+      shopCount: 1,
+    });
+    state = { ...state, customUnitLayout: true };
+
+    state = applyCalculatorParamsUpdate(state, { flatsPerFloor: 3 });
+    expect(state.customUnitLayout).toBe(false);
+    const floor1 = state.flats.filter((f) => f.floorNumber === 1);
+    expect(floor1).toHaveLength(3);
+    expect(floor1.reduce((s, f) => s + f.area, 0)).toBeCloseTo(140, 0);
+  });
 });
+
 
 
 

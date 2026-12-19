@@ -120,7 +120,15 @@ export const LiveBuildingSectionSvg: React.FC<LiveBuildingSectionSvgProps> = ({
     }
 
     // Zemin Kat (0)
-    const groundItems = (flatsByFloor.get(0) || []).filter((f) => f.flatType !== 'mansard');
+    const hasAssignedUpperFloors = Array.from({ length: upperFloors }, (_, idx) => idx + 1).some(
+      (f) => (flatsByFloor.get(f) || []).some((it) => it.flatType !== 'mansard')
+    );
+    const rawGroundItems = (flatsByFloor.get(0) || []).filter((f) => f.flatType !== 'mansard');
+    const groundItems = hasShop
+      ? rawGroundItems.filter((f) => f.flatType === 'shop')
+      : upperFloors > 0 && !hasAssignedUpperFloors && rawGroundItems.length > flatsPerFloor
+      ? []
+      : rawGroundItems;
     const groundUnitCount =
       groundItems.length > 0
         ? groundItems.length
@@ -132,8 +140,8 @@ export const LiveBuildingSectionSvg: React.FC<LiveBuildingSectionSvgProps> = ({
       : activeBaseArea / Math.max(1, flatsPerFloor);
     const groundAreas =
       groundItems.length > 0
-        ? groundItems.map((f) => Math.round(f.area || defaultGroundUnitArea))
-        : Array.from({ length: groundUnitCount }, () => Math.round(defaultGroundUnitArea));
+        ? groundItems.map((f) => Math.round((f.area || defaultGroundUnitArea) * 10) / 10)
+        : Array.from({ length: groundUnitCount }, () => Math.round(defaultGroundUnitArea * 10) / 10);
 
     list.push({
       floorNumber: 0,
@@ -157,8 +165,8 @@ export const LiveBuildingSectionSvg: React.FC<LiveBuildingSectionSvgProps> = ({
       const defaultUnitArea = upperFloorGross / Math.max(1, count);
       const areas =
         items.length > 0
-          ? items.map((it) => Math.round(it.area || defaultUnitArea))
-          : Array.from({ length: count }, () => Math.round(defaultUnitArea));
+          ? items.map((it) => Math.round((it.area || defaultUnitArea) * 10) / 10)
+          : Array.from({ length: count }, () => Math.round(defaultUnitArea * 10) / 10);
       const isTopFloor = f === upperFloors;
       list.push({
         floorNumber: f,
@@ -234,9 +242,9 @@ export const LiveBuildingSectionSvg: React.FC<LiveBuildingSectionSvgProps> = ({
     const hiddenBasementCount = Math.max(0, basementSpecs.length - drawnBasements.length);
 
     const groundY = drawnBasements.length > 0 ? 228 : 262;
-    const baseW = 224;
-    const baseX = 114;
-    const cantileverPx = hasCantilever ? Math.min(20, Math.max(10, cantileverDepthM * 10)) : 0;
+    const baseW = 240;
+    const baseX = 104;
+    const cantileverPx = hasCantilever ? Math.min(18, Math.max(9, cantileverDepthM * 9)) : 0;
     const upperW = baseW + cantileverPx * 2;
     const upperX = baseX - cantileverPx;
 
@@ -248,7 +256,7 @@ export const LiveBuildingSectionSvg: React.FC<LiveBuildingSectionSvgProps> = ({
       : Math.min(30, Math.max(22, availableAbove / Math.max(2.5, drawnUppers.length + 1.8)));
     const remainingUpperPx = Math.max(0, availableAbove - groundPx - roofPx);
     const upperFloorPx =
-      drawnUppers.length > 0 ? Math.min(29, Math.max(19, remainingUpperPx / drawnUppers.length)) : 0;
+      drawnUppers.length > 0 ? Math.min(29, Math.max(20, remainingUpperPx / drawnUppers.length)) : 0;
     const basementPx =
       drawnBasements.length > 0
         ? Math.min(28, Math.max(20, (292 - groundY) / drawnBasements.length))
@@ -259,12 +267,16 @@ export const LiveBuildingSectionSvg: React.FC<LiveBuildingSectionSvgProps> = ({
     const topOfRoofY = topOfUpperY - roofPx;
     const bottomOfBasementY = groundY + drawnBasements.length * basementPx;
 
-    // Düşey Çekirdek (Merdiven + Asansör)
-    const coreW = hasElevator ? 34 : 20;
+    // Düşey Çekirdek (Merdiven + Asansör) — tek/çift daire sayısına göre eşit hücre genişliği verecek konumda
+    const coreW = hasElevator ? 28 : 18;
+    const typicalUnitCount =
+      upperSpecs.length > 0 ? upperSpecs[0].unitCount : Math.max(1, flatsPerFloor);
+    const typicalDrawCount = Math.min(Math.max(1, typicalUnitCount), 10);
+    const typicalLeftCount = Math.floor(typicalDrawCount / 2);
     const coreX =
-      flatsPerFloor === 1
-        ? baseX + 6
-        : baseX + (baseW - coreW) / 2;
+      typicalDrawCount === 1
+        ? baseX + 5
+        : Math.round(baseX + ((baseW - coreW) * typicalLeftCount) / typicalDrawCount);
 
     const buildBays = (
       x0: number,
@@ -275,7 +287,7 @@ export const LiveBuildingSectionSvg: React.FC<LiveBuildingSectionSvgProps> = ({
       prefix: string
     ) => {
       const safeCount = Math.max(1, unitCount);
-      const drawCount = Math.min(safeCount, 6);
+      const drawCount = Math.min(safeCount, 10);
       const bays: Array<{
         x: number;
         w: number;
@@ -291,7 +303,7 @@ export const LiveBuildingSectionSvg: React.FC<LiveBuildingSectionSvgProps> = ({
           bays.push({
             x: x0 + i * bw,
             w: bw,
-            label: safeCount <= 4 ? `${prefix}${i + 1}` : `${i + 1}`,
+            label: safeCount <= 6 ? `${prefix}${i + 1}` : `${i + 1}`,
             area: unitAreas[i] ?? unitAreas[0] ?? 0,
             idx: i,
             needsLeftWall: i > 0,
@@ -301,30 +313,41 @@ export const LiveBuildingSectionSvg: React.FC<LiveBuildingSectionSvgProps> = ({
       }
 
       if (drawCount === 1) {
-        const rx = coreX + coreW;
-        bays.push({
-          x: rx,
-          w: Math.max(20, x0 + w0 - rx),
-          label: `${prefix}1`,
-          area: unitAreas[0] ?? 0,
-          idx: 0,
-          needsLeftWall: false,
-        });
+        if (coreX <= x0 + 24) {
+          const rx = coreX + coreW;
+          bays.push({
+            x: rx,
+            w: Math.max(20, x0 + w0 - rx),
+            label: `${prefix}1`,
+            area: unitAreas[0] ?? 0,
+            idx: 0,
+            needsLeftWall: false,
+          });
+        } else {
+          bays.push({
+            x: x0,
+            w: w0,
+            label: `${prefix}1`,
+            area: unitAreas[0] ?? 0,
+            idx: 0,
+            needsLeftWall: false,
+          });
+        }
         return bays;
       }
 
       const leftCount = Math.floor(drawCount / 2);
       const rightCount = drawCount - leftCount;
-      const leftSpan = Math.max(20, coreX - x0);
+      const leftSpan = Math.max(18, coreX - x0);
       const rightStart = coreX + coreW;
-      const rightSpan = Math.max(20, x0 + w0 - rightStart);
+      const rightSpan = Math.max(18, x0 + w0 - rightStart);
 
       const lw = leftSpan / leftCount;
       for (let i = 0; i < leftCount; i++) {
         bays.push({
           x: x0 + i * lw,
           w: lw,
-          label: safeCount <= 4 ? `${prefix}${i + 1}` : `${i + 1}`,
+          label: safeCount <= 6 ? `${prefix}${i + 1}` : `${i + 1}`,
           area: unitAreas[i] ?? unitAreas[0] ?? 0,
           idx: i,
           needsLeftWall: i > 0,
@@ -337,7 +360,7 @@ export const LiveBuildingSectionSvg: React.FC<LiveBuildingSectionSvgProps> = ({
         bays.push({
           x: rightStart + i * rw,
           w: rw,
-          label: safeCount <= 4 ? `${prefix}${num}` : `${num}`,
+          label: safeCount <= 6 ? `${prefix}${num}` : `${num}`,
           area: unitAreas[leftCount + i] ?? unitAreas[0] ?? 0,
           idx: leftCount + i,
           needsLeftWall: i > 0,
@@ -398,7 +421,7 @@ export const LiveBuildingSectionSvg: React.FC<LiveBuildingSectionSvgProps> = ({
       : inspectedFloor;
     const isShopPlan = planFloor.kind === 'ground_shop';
     const units = Math.max(1, planFloor.unitCount);
-    const drawUnits = Math.min(units, 6);
+    const drawUnits = Math.min(units, 10);
 
     const ratio = Math.min(1.65, Math.max(0.75, sectionLayout.approxWidthM / Math.max(4, sectionLayout.approxDepthM)));
     const planW = ratio >= 1 ? 286 : Math.round(210 * ratio);
@@ -955,30 +978,30 @@ export const LiveBuildingSectionSvg: React.FC<LiveBuildingSectionSvgProps> = ({
                           />
                         )}
                         {/* Bölüm Etiketi + m² */}
-                        {bay.w >= 22 && (
+                        {bay.w >= 16 && (
                           <>
                             <text
                               x={bay.x + bay.w / 2}
-                              y={sectionLayout.topOfGroundY + sectionLayout.groundPx * (bay.w >= 52 ? 0.50 : 0.64)}
+                              y={sectionLayout.topOfGroundY + sectionLayout.groundPx * (bay.w >= 34 ? 0.48 : 0.65)}
                               textAnchor="middle"
                               fill={hasShop ? (isDark ? '#fef3c7' : '#78350f') : isDark ? '#f8fafc' : '#18181b'}
-                              fontSize={gSpec.unitCount > 4 ? '6.6' : '7.8'}
+                              fontSize={gSpec.unitCount > 4 ? '6.2' : '7.5'}
                               fontWeight="800"
                               fontFamily="var(--font-mono)"
                             >
                               {hasShop && gSpec.unitCount === 1 ? 'DÜKKÂN' : bay.label}
                             </text>
-                            {bay.w >= 52 && bay.area > 0 && (
+                            {bay.w >= 34 && bay.area > 0 && (
                               <text
                                 x={bay.x + bay.w / 2}
                                 y={sectionLayout.topOfGroundY + sectionLayout.groundPx * 0.78}
                                 textAnchor="middle"
                                 fill={hasShop ? (isDark ? '#fcd34d' : '#92400e') : strokeDim}
-                                fontSize="6.6"
+                                fontSize={bay.w >= 52 ? '6.6' : '5.8'}
                                 fontWeight="600"
                                 fontFamily="var(--font-mono)"
                               >
-                                {bay.area} m²
+                                {Math.round(bay.area)}m²
                               </text>
                             )}
                           </>
@@ -1227,27 +1250,62 @@ export const LiveBuildingSectionSvg: React.FC<LiveBuildingSectionSvgProps> = ({
                           />
                         )}
                         {/* Bölüm Adı & m² */}
-                        {bay.w >= 18 && (
+                        {bay.w >= 58 && bay.area > 0 ? (
                           <text
                             x={bay.x + bay.w / 2}
                             y={y + sectionLayout.upperFloorPx * 0.74}
                             textAnchor="middle"
                             fill={isDark ? '#f8fafc' : '#18181b'}
-                            fontSize={fSpec.unitCount > 4 ? '6.4' : '7.4'}
+                            fontSize="7.3"
                             fontWeight="800"
                             fontFamily="var(--font-mono)"
                           >
-                            {bay.w >= 64 && bay.area > 0
-                              ? `${bay.label} · ${bay.area}m²`
-                              : bay.label}
+                            {bay.label} · {Math.round(bay.area)}m²
                           </text>
-                        )}
+                        ) : bay.w >= 30 && bay.area > 0 ? (
+                          <>
+                            <text
+                              x={bay.x + bay.w / 2}
+                              y={y + sectionLayout.upperFloorPx * 0.56}
+                              textAnchor="middle"
+                              fill={isDark ? '#f8fafc' : '#18181b'}
+                              fontSize="6.1"
+                              fontWeight="800"
+                              fontFamily="var(--font-mono)"
+                            >
+                              {bay.label}
+                            </text>
+                            <text
+                              x={bay.x + bay.w / 2}
+                              y={y + sectionLayout.upperFloorPx * 0.84}
+                              textAnchor="middle"
+                              fill={isDark ? '#fcd34d' : '#92400e'}
+                              fontSize="5.6"
+                              fontWeight="700"
+                              fontFamily="var(--font-mono)"
+                            >
+                              {Math.round(bay.area)}m²
+                            </text>
+                          </>
+                        ) : bay.w >= 14 ? (
+                          <text
+                            x={bay.x + bay.w / 2}
+                            y={y + sectionLayout.upperFloorPx * 0.74}
+                            textAnchor="middle"
+                            fill={isDark ? '#f8fafc' : '#18181b'}
+                            fontSize="6"
+                            fontWeight="800"
+                            fontFamily="var(--font-mono)"
+                          >
+                            {bay.label}
+                          </text>
+                        ) : null}
                       </g>
                     );
                   })}
 
-                  {/* 6'dan fazla bölüm uyarısı */}
-                  {fSpec.unitCount > 6 && fIdx === sectionLayout.drawnUppers.length - 1 && (
+                  {/* 10'dan fazla bölüm uyarısı */}
+                  {fSpec.unitCount > 10 && fIdx === sectionLayout.drawnUppers.length - 1 && (
                     <g>
                       <rect
                         x={sectionLayout.upperX + sectionLayout.upperW / 2 - 26}
@@ -1804,7 +1862,7 @@ export const LiveBuildingSectionSvg: React.FC<LiveBuildingSectionSvgProps> = ({
                     y={u.y + u.h / 2 - (u.h >= 75 ? 6 : 2)}
                     textAnchor="middle"
                     fill={isDark ? '#f8fafc' : '#18181b'}
-                    fontSize={planLayout.units > 4 ? '9' : '10.5'}
+                    fontSize={u.w < 68 ? '8' : planLayout.units > 4 ? '9' : '10.5'}
                     fontWeight="800"
                     fontFamily="var(--font-sans)"
                   >
@@ -1815,11 +1873,11 @@ export const LiveBuildingSectionSvg: React.FC<LiveBuildingSectionSvgProps> = ({
                     y={u.y + u.h / 2 + (u.h >= 75 ? 8 : 10)}
                     textAnchor="middle"
                     fill={isDark ? '#fbbf24' : '#b45309'}
-                    fontSize="8.8"
+                    fontSize={u.w < 68 ? '7.4' : '8.8'}
                     fontWeight="800"
                     fontFamily="var(--font-mono)"
                   >
-                    {u.area} m² brüt
+                    {u.w < 68 ? `${Math.round(u.area)} m²` : `${Math.round(u.area)} m² brüt`}
                   </text>
                   {u.h >= 80 && u.w >= 86 && (
                     <text
@@ -1995,10 +2053,15 @@ export const LiveBuildingSectionSvg: React.FC<LiveBuildingSectionSvgProps> = ({
           <div className={`font-mono font-semibold text-[11px] ${textTitle}`}>
             {inspectedFloor.kind === 'basement' && inspectedFloor.unitCount === 0 ? (
               <span>{basementPurposeLabel} · {Math.round(inspectedFloor.totalGrossArea)} m²</span>
-            ) : (
+            ) : inspectedFloor.unitCount > 1 ? (
               <span>
                 {inspectedFloor.unitCount} BB ·{' '}
-                {Math.round(inspectedFloor.totalGrossArea / Math.max(1, inspectedFloor.unitCount))} m² brüt
+                {Math.round(inspectedFloor.totalGrossArea / inspectedFloor.unitCount)} m²/daire · Kat{' '}
+                {Math.round(inspectedFloor.totalGrossArea)} m²
+              </span>
+            ) : (
+              <span>
+                1 BB · {Math.round(inspectedFloor.totalGrossArea)} m² brüt
                 {inspectedAvgNet > 0 ? ` (~${inspectedAvgNet} m² net)` : ''}
               </span>
             )}
