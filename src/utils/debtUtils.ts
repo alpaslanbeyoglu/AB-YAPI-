@@ -12,6 +12,7 @@ interface DebtCalculationParams {
   grant: number;
   credit: number;
   isContractorShare?: boolean;
+  grossPayOverride?: number; // Proje toplamından ayrılan kesin malik yükümlülüğü
   extraCosts?: number; // Eşit dağıtılan ek maliyetler (örn: proje bedeli payı)
 }
 
@@ -40,7 +41,7 @@ export const calculateNetDebt = (params: DebtCalculationParams): DebtCalculation
   } = params;
 
   // 1. İmalat Bedeli (Brüt Alan * Birim Fiyat + Ek Maliyetler)
-  const grossPay = Math.round(area * unitPrice + extraCosts);
+  const grossPay = Math.round(params.grossPayOverride ?? (area * unitPrice + extraCosts));
 
   // Müteahhit dairesi ise borç oluşmaz
   if (isContractorShare) {

@@ -11,6 +11,8 @@ import {
 import {
   computeBalancedLandownerLandAreasPrecise,
   resolveExactLandownerSharePercent,
+  resolveEffectiveLandownerShares,
+  distributeIntegerTotalByWeights,
 } from './landownerRegistryEngine';
 
 export function isPlaceholderOwnerName(name?: string | null): boolean {
@@ -2098,6 +2100,41 @@ export function calculateProject(params: ProjectParams): CalculationResult {
     return { unitBaseCost, effectiveUnitPrice, num };
   });
 
+  // Müteahhit payı olmayan, tüm malik tahsisleri tamamlanmış projelerde
+  // ortak alanlar dahil proje bedelinin tamamını maliklere dağıt.
+  const registeredShares = resolveEffectiveLandownerShares(params.landowners, defaultDenom);
+  const registeredOwners = registeredShares.validLandowners;
+  const ownerLiabilityByUnit = new Map<number, number>();
+  const canDistributeFullProject = projectModel !== 'contractorShare' &&
+    !flatOwnerMetaList.some(meta => meta.isContractor);
+  const allOwnersAssigned = registeredOwners.length > 0 &&
+    registeredOwners.every(owner => flatOwnerMetaList.some(meta => meta.ownerId === owner.id)) &&
+    flatOwnerMetaList.every(meta => !!meta.ownerId && registeredShares.sharePercentByOwnerId.has(meta.ownerId));
+  const weightsByUnit = synchronizedFlats.map((flat, idx) =>
+    Math.max(0, flat.area * flatEffectiveBasePrices[idx].effectiveUnitPrice));
+  let ownerPaymentDistributionStatus: CalculationResult['ownerPaymentDistributionStatus'] =
+    canDistributeFullProject ? 'incomplete' : 'notApplicable';
+  if (canDistributeFullProject && allOwnersAssigned && registeredShares.isBalancedTo100 &&
+      registeredOwners.every(owner => (registeredShares.sharePercentByOwnerId.get(owner.id) ?? 0) > 0) &&
+      weightsByUnit.every(w => Number.isFinite(w) && w > 0)) {
+    const liabilityTotal = hasManualPrice || includeProfitOwner === 'yes'
+      ? grandTotal : Math.max(0, subTotalCost + safeManualExtraCost + perFlatManualPriceDelta);
+    if (params.ownerPaymentDistributionMode === 'unitArea') {
+      distributeIntegerTotalByWeights(weightsByUnit, liabilityTotal).forEach((amount, idx) =>
+        ownerLiabilityByUnit.set(synchronizedFlats[idx].id, amount));
+      ownerPaymentDistributionStatus = 'unitArea';
+    } else {
+      const ownerAmounts = distributeIntegerTotalByWeights(registeredOwners.map(owner =>
+        registeredShares.sharePercentByOwnerId.get(owner.id) ?? 0), liabilityTotal);
+      registeredOwners.forEach((owner, ownerIdx) => {
+        const indices = flatOwnerMetaList.flatMap((meta, idx) => meta.ownerId === owner.id ? [idx] : []);
+        const amounts = distributeIntegerTotalByWeights(indices.map(idx => weightsByUnit[idx]), ownerAmounts[ownerIdx]);
+        indices.forEach((idx, i) => ownerLiabilityByUnit.set(synchronizedFlats[idx].id, amounts[i]));
+      });
+      ownerPaymentDistributionStatus = 'landShare';
+    }
+  }
+
   let landShareDiffRunningSum = 0;
 
   synchronizedFlats.forEach((flat, idx) => {
@@ -2135,6 +2172,7 @@ export function calculateProject(params: ProjectParams): CalculationResult {
       grant: isGrantActive ? grantLimit : 0,
       credit: isCreditActive ? creditLimit : 0,
       isContractorShare: isContractor,
+      grossPayOverride: ownerLiabilityByUnit.get(flat.id),
       extraCosts: isOwner ? equalShareCost : 0
     });
 
@@ -2447,6 +2485,7 @@ export function calculateProject(params: ProjectParams): CalculationResult {
     cashFlowRows,
     flatResults,
     ownerConsolidatedSummaries,
+    ownerPaymentDistributionStatus,
     calculatedAt: new Date().toLocaleDateString('tr-TR'),
 
     // Otopark Harcı Hesaplama Çıktıları

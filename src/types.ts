@@ -232,6 +232,7 @@ export interface BasementUnit {
 }
 
 export interface ProjectParams {
+  ownerPaymentDistributionMode?: 'landShare' | 'unitArea';
   projectName?: string;        // Müşteri / Proje Adı
   projectType?: string;        // Proje Türü: 'kentsel' | 'kat_karsiligi' | 'muteahhitlik' vb.
   basementPurpose?: string;    // Bodrum kullanım amacı: 'shelter_depot' | 'parking' | 'shop' | 'commercial_shop'
@@ -595,6 +596,7 @@ export interface OwnerConsolidatedSummary {
 }
 
 export interface CalculationResult {
+  ownerPaymentDistributionStatus?: 'landShare' | 'unitArea' | 'incomplete' | 'notApplicable';
   totalArea: number;
   baseArea: number;
   upperFloorArea?: number;
