@@ -13,10 +13,10 @@ import {
   formatLandownerDisplayName,
   normalizeLandownerSharesTo100,
   resizeLandownerRegistryPreservingShares,
-  syncFlatLandSharesFromLandowners,
   syncFlatsWithLandownerRegistry,
   syncLandownersAndDistributeFlats,
 } from '../../utils/workflowConsistencyUtils';
+import { calculateWeightedLandShares } from '../../utils/ek1LandShareEngine';
 import {
   buildLandownerRegistrySummary,
   formatLandAreaSqmDisplay,
@@ -137,24 +137,35 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
     const restoredOwners = hadBalancedShares
       ? synced.landowners.map((o) => {
           const prevPct = preservedShareMap.get(o.id);
-          return prevPct !== undefined ? { ...o, sharePercent: prevPct } : o;
+          return prevPct !== undefined
+            ? {
+                ...o,
+                sharePercent: prevPct,
+                landShareNumerator: Math.round((prevPct / 100) * defaultShareDenominator),
+                landShareDenominator: defaultShareDenominator,
+              }
+            : o;
         })
       : synced.landowners;
 
-    const shareSynced = syncFlatLandSharesFromLandowners(
-      {
-        flats: synced.flats,
-        contractorFlatIds: params.contractorFlatIds,
-        totalLandShareDenominator: defaultShareDenominator,
-      },
-      restoredOwners
-    );
+    const weightedUnitShares = calculateWeightedLandShares(synced.flats, {
+      denominator: defaultShareDenominator,
+      shopCoefficient: params.shopLandShareCoefficient,
+    });
+    const weightedFlats = synced.flats.map((flat) => {
+      const entry = weightedUnitShares.byUnitId.get(flat.id);
+      return {
+        ...flat,
+        landShareNumerator: entry ? entry.numerator : 0,
+        landShareDenominator: defaultShareDenominator,
+      };
+    });
 
     onChangeParams({
-      landownerCount: shareSynced.landowners.length,
+      landownerCount: restoredOwners.length,
       ownerDistributionMode: synced.ownerDistributionMode,
-      landowners: shareSynced.landowners,
-      flats: shareSynced.flats,
+      landowners: restoredOwners,
+      flats: weightedFlats,
     });
   };
 
@@ -178,7 +189,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
         patch.companyName !== undefined ||
         patch.tcOrTaxNo !== undefined);
 
-    let nextFlats = shouldSyncIdentity
+    const nextFlats = shouldSyncIdentity
       ? (params.flats || []).map((flat) => {
           if (flat.isContractorShare || contractorSet.has(flat.id)) return flat;
           if (flat.ownerId !== ownerId) return flat;
@@ -190,23 +201,9 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
         })
       : params.flats;
 
-    let finalOwners = nextOwners;
-    if (patch.sharePercent !== undefined) {
-      const shareSynced = syncFlatLandSharesFromLandowners(
-        {
-          flats: nextFlats,
-          contractorFlatIds: params.contractorFlatIds,
-          totalLandShareDenominator: defaultShareDenominator,
-        },
-        nextOwners
-      );
-      nextFlats = shareSynced.flats;
-      finalOwners = shareSynced.landowners;
-    }
-
     onChangeParams({
-      landowners: finalOwners,
-      landownerCount: finalOwners.length,
+      landowners: nextOwners,
+      landownerCount: nextOwners.length,
       flats: nextFlats,
     });
   };
@@ -267,7 +264,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
       mode
     );
     const synced = syncFlatsWithLandownerRegistry(params, balanced, {
-      syncFlatLandShares: true,
+      syncFlatLandShares: false,
     });
     setShareDrafts({});
     onChangeParams({
@@ -439,10 +436,14 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                 <th className="py-2.5 px-3 min-w-[170px] text-left">Ad Soyad / Yetkili</th>
                 <th className="py-2.5 px-3 w-32 text-left">T.C. / VKN</th>
                 <th className="py-2.5 px-3 w-32 text-left">Telefon</th>
-                <th className="py-2.5 px-3 w-28 text-right">Hisse (%)</th>
+                <th className="py-2.5 px-3 w-32 text-right" title="Mevcut parseldeki tapu hisse yüzdesi">
+                  Tapu Hissesi (%)
+                </th>
                 <th className="py-2.5 px-3 w-24 text-right">Arsa (m²)</th>
                 <th className="py-2.5 px-3 w-24 text-center">Tahsis</th>
-                <th className="py-2.5 px-3 w-28 text-right">BB Alanı</th>
+                <th className="py-2.5 px-3 w-32 text-right" title="Atanan yeni bağımsız bölümlerin brüt alanı ve Ek-1 m² ağırlıklı arsa payı toplamı">
+                  Yeni BB / Pay
+                </th>
                 <th className="py-2.5 px-3 w-28 text-right">İşlem</th>
               </tr>
             </thead>
@@ -941,9 +942,24 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                   </span>
                 </td>
                 <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                  {totalAssignedOwnerArea > 0
-                    ? `${totalAssignedOwnerArea.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²`
-                    : '—'}
+                  {totalAssignedOwnerArea > 0 ? (
+                    <div className="flex flex-col items-end">
+                      <span>
+                        {totalAssignedOwnerArea.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²
+                      </span>
+                      <span className={`text-[10px] ${textMuted}`}>
+                        {Math.max(
+                          0,
+                          summary.totalUnitLandShareNumerator -
+                            summary.contractorUnitsLandShareNumerator -
+                            summary.unassignedUnitsLandShareNumerator
+                        )}
+                        /{landShareDenominator}
+                      </span>
+                    </div>
+                  ) : (
+                    '—'
+                  )}
                 </td>
                 <td className="py-2.5 px-3 text-right text-[11px] font-mono tabular-nums whitespace-nowrap">
                   {contractorUnitsCount > 0 && (

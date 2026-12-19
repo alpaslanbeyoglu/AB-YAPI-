@@ -511,17 +511,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         landShareDenominator: denom,
       };
     });
-    const syncedShares = recalculateCentralLandSharesFromFlats({
-      flats: shareBalancedFlats,
-      landowners: params.landowners,
-      contractorFlatIds: params.contractorFlatIds,
-      totalLandShareDenominator: denom,
-    });
 
     onChangeParams({
       ...params,
-      flats: syncedShares.flats,
-      landowners: syncedShares.landowners,
+      flats: shareBalancedFlats,
     });
     if (onCalculate) onCalculate();
   };
@@ -1090,6 +1083,18 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   );
   const defaultShareDenominator = params.totalLandShareDenominator || 1000;
 
+  const weightedUnitShares = useMemo(
+    () =>
+      calculateWeightedLandShares(params.flats || [], {
+        denominator: defaultShareDenominator,
+        shopCoefficient: params.shopLandShareCoefficient,
+      }),
+    [params.flats, defaultShareDenominator, params.shopLandShareCoefficient]
+  );
+
+  const getLiveUnitLandShare = (flatId: number): number =>
+    weightedUnitShares.byUnitId.get(flatId)?.numerator ?? 0;
+
   const effectiveLandownerShares = useMemo(
     () => resolveEffectiveLandownerShares(landowners, defaultShareDenominator),
     [landowners, defaultShareDenominator]
@@ -1109,8 +1114,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     const validOwnerIds = new Set(landowners.map((o) => o.id));
 
     let ownerUnitsCount = 0;
+    let assignedOwnerUnitsCount = 0;
     let contractorUnitsCount = 0;
     let ownerArea = 0;
+    let assignedOwnerArea = 0;
+    let unassignedArea = 0;
     let contractorArea = 0;
     let ownerEstimatedVal = 0;
     let contractorEstimatedVal = 0;
@@ -1136,13 +1144,21 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           isExplicitlyUnassignedFlat(f, params.contractorFlatIds)
         ) {
           unassignedFlatsList.push(f);
+          unassignedArea += areaVal;
+        } else {
+          assignedOwnerUnitsCount++;
+          assignedOwnerArea += areaVal;
         }
       }
     });
 
     const totalAllocatedArea = ownerArea + contractorArea;
     const actualOwnerSharePct = totalAllocatedArea > 0 ? Math.round((ownerArea / totalAllocatedArea) * 1000) / 10 : 100;
+    const actualAssignedOwnerSharePct =
+      totalAllocatedArea > 0 ? Math.round((assignedOwnerArea / totalAllocatedArea) * 1000) / 10 : 0;
     const actualContractorSharePct = totalAllocatedArea > 0 ? Math.round((contractorArea / totalAllocatedArea) * 1000) / 10 : 0;
+    const actualUnassignedSharePct =
+      totalAllocatedArea > 0 ? Math.round((unassignedArea / totalAllocatedArea) * 1000) / 10 : 0;
 
     const totalLandownerSharePct = effectiveLandownerShares.totalSharePercent;
     const hasLandowners = landowners.length > 0;
@@ -1155,14 +1171,19 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     return {
       totalUnits: flats.length,
       ownerUnitsCount,
+      assignedOwnerUnitsCount,
       contractorUnitsCount,
       ownerArea,
+      assignedOwnerArea,
+      unassignedArea,
       contractorArea,
       totalAllocatedArea,
       ownerEstimatedVal,
       contractorEstimatedVal,
       actualOwnerSharePct,
+      actualAssignedOwnerSharePct,
       actualContractorSharePct,
+      actualUnassignedSharePct,
       unassignedFlatsList,
       unassignedCount: unassignedFlatsList.length,
       totalLandownerSharePct,
@@ -1204,31 +1225,24 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   }, [params.contractorShareRate, shareAudit, results.totalArea, results.grandTotal, results.subTotalCost]);
 
   // Unique Unit Allocation Handler (Enforces: 1 unit -> max 1 Stage-4 registered landowner OR contractor OR unassigned)
-  // Bağımsız bölümlerin brüt m² ağırlıklı arsa payları korunur; çoklu bölüm sahibi malikte arsa payları toplanır, tek malik kaydı kalır.
+  // Bağımsız bölümlerin Ek-1 m² ağırlıklı arsa payları korunur; malikin mevcut tapu hissesi (%) tahsis değişiminde ezilmez.
   const handleAssignFlatTarget = (flatId: number, targetValue: string) => {
     const linkedIds = new Set(getConnectedShopUnitIds(flatId));
     const currentIds = params.contractorFlatIds ? [...params.contractorFlatIds] : [];
     let nextContractorIds = currentIds;
 
-    const syncWeightedSharesSummingByOwner = (candidateFlats: FlatItem[], contractorIds: number[]) => {
+    const applyLiveWeightedUnitShares = (candidateFlats: FlatItem[]): FlatItem[] => {
       const weighted = calculateWeightedLandShares(candidateFlats, {
         denominator: defaultShareDenominator,
         shopCoefficient: params.shopLandShareCoefficient,
       });
-      const flatsWithWeightedShares = candidateFlats.map((f) => {
+      return candidateFlats.map((f) => {
         const entry = weighted.byUnitId.get(f.id);
         return {
           ...f,
           landShareNumerator: entry ? entry.numerator : 0,
           landShareDenominator: defaultShareDenominator,
         };
-      });
-      return recalculateCentralLandSharesFromFlats({
-        ...params,
-        contractorFlatIds: contractorIds,
-        flats: flatsWithWeightedShares,
-        landowners,
-        totalLandShareDenominator: defaultShareDenominator,
       });
     };
 
@@ -1245,12 +1259,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             }
           : f
       );
-      const syncedShares = syncWeightedSharesSummingByOwner(rawNextFlats, nextContractorIds);
       onChangeParams({
         ...params,
         contractorFlatIds: nextContractorIds,
-        flats: syncedShares.flats,
-        landowners: syncedShares.landowners,
+        flats: applyLiveWeightedUnitShares(rawNextFlats),
       });
       if (onCalculate) onCalculate();
       return;
@@ -1271,12 +1283,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             }
           : f
       );
-      const syncedShares = syncWeightedSharesSummingByOwner(rawNextFlats, nextContractorIds);
       onChangeParams({
         ...params,
         contractorFlatIds: nextContractorIds,
-        flats: syncedShares.flats,
-        landowners: syncedShares.landowners,
+        flats: applyLiveWeightedUnitShares(rawNextFlats),
       });
       if (onCalculate) onCalculate();
       return;
@@ -1302,39 +1312,29 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       nextContractorIds,
       params
     );
-    const syncedShares = syncWeightedSharesSummingByOwner(enforcedFlats, nextContractorIds);
 
     onChangeParams({
       ...params,
       ownerDistributionMode: 'manual',
       contractorFlatIds: nextContractorIds,
-      flats: syncedShares.flats,
-      landowners: syncedShares.landowners,
+      flats: applyLiveWeightedUnitShares(enforcedFlats),
     });
     if (onCalculate) onCalculate();
   };
 
-  // Normalize landowner share percentages to total 100% and sync with flats
+  // Normalize landowner deed share percentages to total 100% without altering Ek-1 unit land shares
   const handleNormalizeLandownerShares = () => {
     const normalizedOwners = normalizeLandownerSharesTo100(
       landowners,
       defaultShareDenominator,
       'proportional'
     );
-    const synced = syncFlatLandSharesFromLandowners(
-      {
-        flats: params.flats,
-        contractorFlatIds: params.contractorFlatIds,
-        totalLandShareDenominator: defaultShareDenominator,
-      },
-      normalizedOwners
-    );
     onChangeParams({
       ...params,
-      flats: synced.flats,
-      landowners: synced.landowners,
+      landowners: normalizedOwners,
+      landownerCount: normalizedOwners.length,
     });
-    setAllocationNotice('Malik ve bağımsız bölüm arsa payları toplam %100 olacak şekilde tek merkezden dengelendi.');
+    setAllocationNotice('Malik tapu hisseleri toplam %100 olacak şekilde dengelendi.');
   };
 
   // Distribute landowner & flat shares proportionally to their assigned unit areas (m²)
@@ -1345,7 +1345,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       flats: distributed.flats,
       landowners: distributed.landowners,
     });
-    setAllocationNotice('Malik ve bağımsız bölüm arsa payları m² büyüklüğüne göre tek merkezden orantılı dağıtıldı.');
+    setAllocationNotice('Malik tapu hisseleri atanan bağımsız bölümlerin m² büyüklüğüne göre orantılı dağıtıldı.');
     if (onCalculate) onCalculate();
   };
 
@@ -1357,18 +1357,27 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       flats: distributed.flats,
       landowners: distributed.landowners,
     });
-    setAllocationNotice(`${distributed.landowners.length} malike eşit arsa payı dağıtıldı ve bağımsız bölümlerle eşitlendi.`);
+    setAllocationNotice(`${distributed.landowners.length} malike eşit tapu hissesi dağıtıldı.`);
     if (onCalculate) onCalculate();
   };
 
   // Inline update for a single landowner field (sharePercent, existingUnitInfo, specialAgreement, etc.)
   const handleInlineUpdateLandowner = (ownerId: string, partial: Partial<LandownerItem>) => {
     if (partial.sharePercent !== undefined) {
-      const synced = updateCentralOwnerSharePercent(params, ownerId, partial.sharePercent);
-      const nextOwners = synced.landowners.map((o) => (o.id === ownerId ? { ...o, ...partial, sharePercent: o.sharePercent } : o));
+      const clampedPct = Math.max(0, Math.min(100, Number(partial.sharePercent) || 0));
+      const nextOwners = landowners.map((o) =>
+        o.id === ownerId
+          ? {
+              ...o,
+              ...partial,
+              sharePercent: clampedPct,
+              landShareNumerator: Math.round((clampedPct / 100) * (o.landShareDenominator || defaultShareDenominator)),
+              landShareDenominator: o.landShareDenominator || defaultShareDenominator,
+            }
+          : o
+      );
       onChangeParams({
         ...params,
-        flats: synced.flats,
         landowners: nextOwners,
       });
       if (onCalculate) onCalculate();
@@ -1719,11 +1728,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       if (item.isContractor) prev.contractorCount += 1;
       else prev.ownerCount += 1;
       if (item.flat.flatType === 'shop' || item.flat.flatType === 'basement_shop') prev.shopCount += 1;
-      prev.landShareSum += item.flat.landShareNumerator || 0;
+      prev.landShareSum += getLiveUnitLandShare(item.flat.id);
       map.set(key, prev);
     });
     return map;
-  }, [filteredFlats]);
+  }, [filteredFlats, weightedUnitShares]);
 
   // Dynamic metrics for filtered items + project-wide land share check
   const filteredMetrics = useMemo(() => {
@@ -1755,21 +1764,20 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     ) / 100;
     const totalSupportFiltered = totalGrantFiltered + totalCreditFiltered;
     const totalLandShareFiltered = filteredFlats.reduce(
-      (sum, item) => sum + (item.flat.landShareNumerator || 0),
+      (sum, item) => sum + getLiveUnitLandShare(item.flat.id),
       0
     );
-    const allFlatsLandShareSum = params.flats.reduce(
-      (sum, f) => sum + (f.landShareNumerator || 0),
-      0
-    );
-    const targetDenominator = params.totalLandShareDenominator || 1000;
+    const allFlatsLandShareSum = weightedUnitShares.totalNumerator;
+    const targetDenominator = defaultShareDenominator;
     const isLandShareBalanced =
       params.flats.length > 0 && Math.abs(allFlatsLandShareSum - targetDenominator) <= 1;
     const isFiltered = count !== totalFlatsCount;
     const ownerItems = filteredFlats.filter((f) => !f.isContractor);
+    const assignedOwnerItems = ownerItems.filter((f) => !f.isUnassigned);
+    const unassignedUnitsCount = ownerItems.length - assignedOwnerItems.length;
     const contractorUnitsCount = filteredFlats.length - ownerItems.length;
     const uniqueOwnerKeys = new Set(
-      ownerItems.map(
+      assignedOwnerItems.map(
         (item) =>
           item.flat.ownerId ||
           item.linkedOwner?.id ||
@@ -1782,6 +1790,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       totalFlatsCount,
       isFiltered,
       ownerUnitsCount: ownerItems.length,
+      assignedOwnerUnitsCount: assignedOwnerItems.length,
+      unassignedUnitsCount,
       contractorUnitsCount,
       uniqueOwnerCount: uniqueOwnerKeys.size,
       totalArea: totalAreaFiltered,
@@ -1797,7 +1807,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       targetDenominator,
       isLandShareBalanced,
     };
-  }, [filteredFlats, params.flats, params.totalLandShareDenominator, params.landowners, params.contractorFlatIds]);
+  }, [filteredFlats, params.flats, defaultShareDenominator, params.landowners, params.contractorFlatIds, weightedUnitShares]);
 
   // CSV Export Handler (Hem 6306 Hibe hem 6306 Kredi hem de Merkezi Malik Hisse % ayrı sütunlarda dışa aktarılır)
   const handleExportCSV = () => {
@@ -1811,9 +1821,9 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       'TC Kimlik No',
       'Brüt Alan (m²)',
       'Şerefiye Çarpanı',
-      'Tapu Arsa Payı (Pay/Payda)',
-      'Bölüm Tapu Pay Oranı (%)',
-      'Malik Toplam Tapu Hissesi (%)',
+      'Yeni Proje Arsa Payı (Ek-1 Pay/Payda)',
+      'Yeni Proje Arsa Pay Oranı (%)',
+      'Malik Mevcut Tapu Hissesi (%)',
       'Şerefiyeli İnşaat Katkı Payı (TL)',
       'Arsa Payı Mahsuplaşma Farkı (TL)',
       'Ödenen Peşinat (TL)',
@@ -1843,7 +1853,9 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           : 'Standart Daire';
       const facadeLabel = f.facade === 'guney' ? 'Güney' : f.facade === 'kuzey' ? 'Kuzey' : f.facade === 'dogu' ? 'Doğu' : f.facade === 'bati' ? 'Batı' : f.facade === 'on' ? 'Ön Cephe' : f.facade === 'arka' ? 'Arka Cephe' : 'Standart';
       const linkedOwner = !isContractor && f.ownerId ? landowners.find((o) => o.id === f.ownerId) : undefined;
-      const ownerSharePct = linkedOwner ? getOwnerSharePercent(linkedOwner) : (f.landShareRatio || 0);
+      const liveUnitShare = getLiveUnitLandShare(f.id);
+      const liveUnitSharePct = Math.round((liveUnitShare / Math.max(1, defaultShareDenominator)) * 10000) / 100;
+      const ownerSharePct = linkedOwner ? getOwnerSharePercent(linkedOwner) : 0;
       const floorText =
         f.flatType === 'shop' && hasAnnex
           ? 'Zemin + Bodrum Eklenti'
@@ -1864,8 +1876,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         `"${f.tc || '-'}"`,
         f.area,
         f.serefiyeMultiplier || 1.0,
-        `"${f.landShareNumerator || 0}/${f.landShareDenominator || params.totalLandShareDenominator || 1000}"`,
-        f.landShareRatio || 0,
+        `"${liveUnitShare}/${defaultShareDenominator}"`,
+        liveUnitSharePct,
         ownerSharePct,
         f.grossPay,
         f.landShareDifference || 0,
@@ -1976,8 +1988,15 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
 
           <div className="px-4 py-2.5 flex items-center justify-between gap-2">
             <span className={mutedText}>Malik Payı</span>
-            <span className={`font-mono font-bold ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
-              {shareAudit.ownerUnitsCount} BB · %{shareAudit.actualOwnerSharePct.toFixed(0)}
+            <span className="font-mono font-bold inline-flex items-center gap-1.5">
+              <span className={isDark ? 'text-emerald-400' : 'text-emerald-700'}>
+                {shareAudit.assignedOwnerUnitsCount} BB · %{shareAudit.actualAssignedOwnerSharePct.toFixed(0)}
+              </span>
+              {shareAudit.unassignedCount > 0 && (
+                <span className={`text-[10px] ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                  (+{shareAudit.unassignedCount} boş)
+                </span>
+              )}
             </span>
           </div>
 
@@ -3497,7 +3516,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             </span>
             <span className="text-stone-400" aria-hidden="true">·</span>
             <span className={`text-xs font-mono tabular-nums ${mutedText}`}>
-              {params.flats.length} BB · {ownerFlats.length} Malik · {contractorFlats.length} Müteahhit
+              {params.flats.length} BB · {shareAudit.assignedOwnerUnitsCount} Malik · {shareAudit.contractorUnitsCount} Müteahhit
+              {shareAudit.unassignedCount > 0 ? ` · ${shareAudit.unassignedCount} Atanmamış` : ''}
             </span>
           </div>
 
@@ -4680,16 +4700,17 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                           <span>{flat.area} m²</span>
                                         </div>
                                         {(() => {
-                                          const den = flat.landShareDenominator || defaultShareDenominator;
+                                          const liveNum = getLiveUnitLandShare(flat.id);
                                           const pct =
-                                            calc?.landShareRatio !== undefined && calc.landShareRatio > 0
-                                              ? calc.landShareRatio
-                                              : flat.landShareNumerator !== undefined && flat.landShareNumerator > 0 && den > 0
-                                              ? (flat.landShareNumerator / den) * 100
+                                            defaultShareDenominator > 0
+                                              ? (liveNum / defaultShareDenominator) * 100
                                               : 0;
                                           return pct > 0 ? (
-                                            <span className="text-[10px] font-mono font-semibold text-slate-600 tabular-nums">
-                                              %{pct.toFixed(1)}
+                                            <span
+                                              title={`Yeni proje arsa payı (Ek-1): ${liveNum}/${defaultShareDenominator}`}
+                                              className="text-[10px] font-mono font-semibold text-slate-600 tabular-nums"
+                                            >
+                                              {liveNum}/{defaultShareDenominator}
                                             </span>
                                           ) : null;
                                         })()}
@@ -4784,7 +4805,12 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                             <th className="p-2.5 w-24 text-center">Şerefiye</th>
                           )}
                           {showLandShareCol && (
-                            <th className="p-2.5 w-36 min-w-[138px] text-center">Arsa Payı &amp; %</th>
+                            <th
+                              className="p-2.5 w-36 min-w-[142px] text-center"
+                              title="Üstte Ek-1 m² ağırlıklı yeni proje arsa payı (/1000), altta malikin mevcut tapu hissesi (%)"
+                            >
+                              Yeni Pay &amp; Tapu %
+                            </th>
                           )}
                           {showFinanceCols && (
                             <>
@@ -5211,62 +5237,57 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                       </td>
                                     )}
 
-                                    {/* Arsa Payı & Hisse % */}
-                                    {showLandShareCol && (
-                                      <td className="p-2 text-center">
-                                        <div className="flex flex-col items-center gap-1 font-mono tabular-nums text-xs">
-                                          <div className="flex items-center justify-center gap-1">
-                                            <input
-                                              type="number"
-                                              min="0"
-                                              value={flat.landShareNumerator !== undefined ? flat.landShareNumerator : ''}
-                                              onChange={(e) =>
-                                                handleFlatChange(
-                                                  originalIndex,
-                                                  'landShareNumerator',
-                                                  Math.max(0, parseInt(e.target.value, 10) || 0)
-                                                )
-                                              }
-                                              disabled={isContractor}
-                                              placeholder="0"
-                                              title="Bağımsız bölüm tapu arsa payı — malik hissesiyle senkronize edilir"
-                                              className={`w-14 text-xs px-1 py-1 rounded-lg border text-center font-bold ${
+                                    {/* Yeni Proje Arsa Payı (Ek-1) & Malik Tapu Hissesi (%) */}
+                                    {showLandShareCol && (() => {
+                                      const liveUnitShare = getLiveUnitLandShare(flat.id);
+                                      const liveUnitPct =
+                                        defaultShareDenominator > 0
+                                          ? (liveUnitShare / defaultShareDenominator) * 100
+                                          : 0;
+                                      return (
+                                        <td className="p-2 text-center">
+                                          <div className="flex flex-col items-center gap-1 font-mono tabular-nums text-xs">
+                                            <span
+                                              title="Ek-1 m² ağırlıklı yeni proje arsa payı (Malikler & Hisseler sekmesiyle tek kaynaktır)"
+                                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-bold text-[11px] ${
                                                 isContractor
                                                   ? isDark
-                                                    ? 'bg-slate-800/60 text-slate-500 border-transparent'
-                                                    : 'bg-slate-100 text-slate-400 border-transparent'
+                                                    ? 'bg-slate-800/70 text-slate-300 border-slate-700'
+                                                    : 'bg-stone-100 text-zinc-700 border-stone-200'
                                                   : isDark
-                                                  ? 'bg-emerald-950/40 border-emerald-700/70 text-emerald-200'
-                                                  : 'bg-emerald-50/60 border-emerald-300 text-emerald-950'
+                                                  ? 'bg-emerald-950/40 border-emerald-700/60 text-emerald-200'
+                                                  : 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
                                               }`}
-                                            />
-                                            <span className={`text-[10px] ${mutedText}`}>
-                                              /{flat.landShareDenominator || defaultShareDenominator}
+                                            >
+                                              <span>{liveUnitShare}/{defaultShareDenominator}</span>
+                                              <span className={`text-[9.5px] font-normal ${mutedText}`}>
+                                                (%{liveUnitPct.toFixed(1)})
+                                              </span>
                                             </span>
+                                            {!isContractor && linkedOwner && (
+                                              <div className="flex items-center justify-center gap-1 text-[10px]">
+                                                <span className={`font-sans ${mutedText}`}>Tapu:</span>
+                                                <input
+                                                  type="number"
+                                                  step="0.5"
+                                                  min="0"
+                                                  max="100"
+                                                  value={Number(getOwnerSharePercent(linkedOwner).toFixed(2))}
+                                                  onChange={(e) =>
+                                                    handleInlineUpdateLandowner(linkedOwner.id, {
+                                                      sharePercent: Math.max(0, Math.min(100, parseFloat(e.target.value) || 0)),
+                                                    })
+                                                  }
+                                                  title={`${linkedOwner.name} mevcut parsel tapu hissesi (Gerçek: %${getOwnerSharePercent(linkedOwner).toLocaleString('tr-TR', { maximumFractionDigits: 6 })})`}
+                                                  className={`w-14 px-1 py-0.5 rounded border text-right font-mono text-[10px] font-bold ${inputBg}`}
+                                                />
+                                                <span className={`font-bold ${mutedText}`}>%</span>
+                                              </div>
+                                            )}
                                           </div>
-                                          {!isContractor && linkedOwner && (
-                                            <div className="flex items-center justify-center gap-1 text-[10px]">
-                                              <span className={`font-sans ${mutedText}`}>Hisse:</span>
-                                              <input
-                                                type="number"
-                                                step="0.5"
-                                                min="0"
-                                                max="100"
-                                                value={Number(getOwnerSharePercent(linkedOwner).toFixed(2))}
-                                                onChange={(e) =>
-                                                  handleInlineUpdateLandowner(linkedOwner.id, {
-                                                    sharePercent: Math.max(0, Math.min(100, parseFloat(e.target.value) || 0)),
-                                                  })
-                                                }
-                                                title={`${linkedOwner.name} toplam arsa hisse yüzdesi (Gerçek: %${getOwnerSharePercent(linkedOwner).toLocaleString('tr-TR', { maximumFractionDigits: 6 })})`}
-                                                className={`w-14 px-1 py-0.5 rounded border text-right font-mono text-[10px] font-bold ${inputBg}`}
-                                              />
-                                              <span className={`font-bold ${mutedText}`}>%</span>
-                                            </div>
-                                          )}
-                                        </div>
-                                      </td>
-                                    )}
+                                        </td>
+                                      );
+                                    })()}
 
                                     {/* Finansal Sütunlar */}
                                     {showFinanceCols && (
@@ -5532,8 +5553,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                               </td>
                             )}
                             <td className={`p-2.5 font-sans ${mutedText}`}>
-                              {filteredMetrics.uniqueOwnerCount} Malik ({filteredMetrics.ownerUnitsCount} Bölüm) ·{' '}
+                              {filteredMetrics.uniqueOwnerCount} Malik ({filteredMetrics.assignedOwnerUnitsCount} BB) ·{' '}
                               {filteredMetrics.contractorUnitsCount} Müteahhit
+                              {filteredMetrics.unassignedUnitsCount > 0
+                                ? ` · ${filteredMetrics.unassignedUnitsCount} Boş`
+                                : ''}
                             </td>
                             {showTcCol && <td className="p-2.5" />}
                             {showAreaCol && (
@@ -5917,30 +5941,17 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                           {params.enableLandShareBalancing ? (
                             <div>
                               <label className={`${cardLabelClass} mb-1`}>
-                                Arsa Payı (KMK):
+                                Yeni Arsa Payı (Ek-1):
                               </label>
-                              <div className="flex items-center gap-1">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  value={flat.landShareNumerator !== undefined ? flat.landShareNumerator : ''}
-                                  onChange={(e) =>
-                                    handleFlatChange(
-                                      originalIndex,
-                                      'landShareNumerator',
-                                      Math.max(0, parseInt(e.target.value) || 0)
-                                    )
-                                  }
-                                  placeholder="0"
-                                  className={`w-full text-xs px-2.5 py-1.5 rounded-xl border font-mono text-center font-bold ${
-                                    isDark
-                                      ? 'bg-emerald-950/30 border-emerald-700/60 text-emerald-200'
-                                      : 'bg-emerald-50/50 border-emerald-300 text-emerald-900'
-                                  }`}
-                                />
-                                <span className={`text-[10px] font-mono ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                                  /{flat.landShareDenominator || params.totalLandShareDenominator || 1000}
-                                </span>
+                              <div
+                                title="Ek-1 m² ağırlıklı yeni proje arsa payı (Malikler & Hisseler sekmesiyle tek kaynaktır)"
+                                className={`w-full text-xs px-2.5 py-1.5 rounded-xl border font-mono text-center font-bold tabular-nums ${
+                                  isDark
+                                    ? 'bg-emerald-950/30 border-emerald-700/60 text-emerald-200'
+                                    : 'bg-emerald-50/50 border-emerald-300 text-emerald-900'
+                                }`}
+                              >
+                                {getLiveUnitLandShare(flat.id)}/{defaultShareDenominator}
                               </div>
                             </div>
                           ) : <div />}
@@ -6598,30 +6609,17 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                             {params.enableLandShareBalancing && (
                               <div>
                                 <label className={drawerLabelClass}>
-                                  Arsa Payı (Hisse / Payda):
+                                  Yeni Arsa Payı (Ek-1):
                                 </label>
-                                <div className="flex items-center gap-1">
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    value={currentFlat.landShareNumerator !== undefined ? currentFlat.landShareNumerator : ''}
-                                    onChange={(e) =>
-                                      handleFlatChange(
-                                        flatIndex,
-                                        'landShareNumerator',
-                                        Math.max(0, parseInt(e.target.value) || 0)
-                                      )
-                                    }
-                                    placeholder="0"
-                                    className={`w-full text-xs px-2.5 py-1.5 rounded-xl border font-mono font-bold text-center ${
-                                      isDark
-                                        ? 'border-emerald-700/60 bg-emerald-950/30 text-emerald-200'
-                                        : 'border-emerald-300 bg-emerald-50/50 text-emerald-900'
-                                    }`}
-                                  />
-                                  <span className={`text-[10px] font-mono ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                                    /{currentFlat.landShareDenominator || params.totalLandShareDenominator || 1000}
-                                  </span>
+                                <div
+                                  title="Ek-1 m² ağırlıklı yeni proje arsa payı (Malikler & Hisseler sekmesiyle tek kaynaktır)"
+                                  className={`w-full text-xs px-2.5 py-1.5 rounded-xl border font-mono font-bold text-center tabular-nums ${
+                                    isDark
+                                      ? 'border-emerald-700/60 bg-emerald-950/30 text-emerald-200'
+                                      : 'border-emerald-300 bg-emerald-50/50 text-emerald-900'
+                                  }`}
+                                >
+                                  {getLiveUnitLandShare(currentFlat.id)}/{defaultShareDenominator}
                                 </div>
                               </div>
                             )}
