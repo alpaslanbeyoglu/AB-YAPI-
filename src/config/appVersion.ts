@@ -3,7 +3,7 @@ declare const __APP_BUILD_SHA__: string | undefined;
 declare const __APP_BUILD_DATE__: string | undefined;
 
 export const APP_VERSION =
-  typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? __APP_VERSION__ : '2.3.0';
+  typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? __APP_VERSION__ : '2.4.0';
 
 export const APP_BUILD_SHA =
   typeof __APP_BUILD_SHA__ !== 'undefined' && __APP_BUILD_SHA__ ? __APP_BUILD_SHA__ : 'local';
