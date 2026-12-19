@@ -327,16 +327,7 @@ export function setLocalProgressItemByKeys(
   }
 }
 
-function getLocalProgressItem(
-  safeKey: string,
-  legacyKey: string,
-  suffix: string
-): string | null {
-  return getLocalProgressItemByKeys(
-    legacyKey && legacyKey !== safeKey ? [safeKey, legacyKey] : [safeKey],
-    suffix
-  );
-}
+
 
 function parseTimestampMs(iso?: string | null): number {
   if (!iso || typeof iso !== 'string') return 0;
@@ -767,4 +758,3 @@ export function validateCompanyProfileForCloud(
 
   return { valid: true };
 }
-

@@ -772,42 +772,7 @@ export function syncPolygonToCustomFacades(
 /**
  * Mathematically scales an edge's length by moving the target vertex along edge vector
  */
-function updatePolygonEdgeLength(
-  points: PolygonPoint[],
-  edgeIndex: number,
-  newLength: number
-): PolygonPoint[] {
-  if (!points || points.length < 3 || edgeIndex < 0 || edgeIndex >= points.length) {
-    return points;
-  }
-  const safeLen = Math.max(1.0, Math.min(80.0, typeof newLength === 'number' && !isNaN(newLength) ? newLength : 10.0));
-  const n = points.length;
-  const p1 = points[edgeIndex];
-  const p2 = points[(edgeIndex + 1) % n];
 
-  const dx = p2.x - p1.x;
-  const dy = p2.y - p1.y;
-  const curLen = Math.hypot(dx, dy);
-
-  if (curLen < 0.001) return points;
-
-  const scale = safeLen / curLen;
-  const deltaX = dx * (scale - 1);
-  const deltaY = dy * (scale - 1);
-
-  const updated = points.map((p, idx) => {
-    if (idx === (edgeIndex + 1) % n) {
-      return {
-        ...p,
-        x: Math.round((p.x + deltaX) * 10) / 10,
-        y: Math.round((p.y + deltaY) * 10) / 10,
-      };
-    }
-    return p;
-  });
-
-  return updated;
-}
 
 export function getDefaultCustomFacades(count: number, width = 14, depth = 18, backWidth?: number, leftDepth?: number): CustomFacadeSide[] {
   if (count === 5) return DEFAULT_CUSTOM_FACADES_5;
@@ -1761,5 +1726,3 @@ export function clientCoordsToWorldMeters(
     y: Math.round(meterY * 100) / 100,
   };
 }
-
-

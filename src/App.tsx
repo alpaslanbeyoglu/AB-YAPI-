@@ -17,7 +17,6 @@ import { getSafeProjectKey,getLegacySafeProjectKey,resolveProjectProgressKeys } 
 
 // Primary tabs imported directly for instant, rock-solid mobile & Safari initial paint
 import { ProjectSetupTab } from './components/ProjectSetupTab';
-import { LiteMobileView } from './components/LiteMobileView';
 import { ProjectTransferModal } from './components/ProjectTransferModal';
 import {
 evaluateWorkbenchProject,
@@ -560,9 +559,6 @@ export default function App() {
     }));
   };
 
-  // App mode: 'full' (standart tam sürüm)
-  // Kullanıcı isteği doğrultusunda uygulama hem mobil hem masaüstü cihazlarda daima 'full' (tam) sürüm olarak açılır.
-  const [appMode, setAppMode] = useState<'full' | 'lite'>('full');
 
   const handleSaveTabs = (newTabs: TabConfig[]) => {
     const mergedTabs = mergeSavedTabsConfig(serializeTabsConfig(newTabs));
@@ -778,105 +774,6 @@ export default function App() {
   const results: CalculationResult = useMemo(() => {
     return calculateProject(params);
   }, [params]);
-
-  // LITE SURUM GENEL HESAPLAMADAN BAGIMSIZ PARAMETRELER VE HESAP MOTORU
-  const [liteParams, setLiteParams] = useState<ProjectParams>(() => {
-    try {
-      const saved = localStorage.getItem('ab_yapi_lite_params');
-      if (saved) {
-        return JSON.parse(saved);
-      }
-    } catch (e) {}
-    return {
-      ...DEFAULT_PARAMS, ...newPriceDefaults(),
-      projectName: 'Hızlı Sözlü Teklif',
-      projectAddress: 'Hızlı Teklif Sahası',
-      floorCount: 5,
-      flatsPerFloor: 2,
-      hasGroundFloorShop: false,
-      shopCount: 0,
-      flatCount: 10,
-    };
-  });
-
-  const liteResults: CalculationResult = useMemo(() => {
-    return calculateProject(liteParams);
-  }, [liteParams]);
-
-  const updateLiteCalculatorParams = (newParamsOrUpdates: ProjectParams | Partial<ProjectParams>) => {
-    const newParams: ProjectParams = {
-      ...liteParams,
-      ...newParamsOrUpdates,
-    };
-    
-    const footprintResult = calculateFootprint(newParams.footprintInputMode, newParams);
-    let activeBaseArea = newParams.baseBuildArea;
-    if (!activeBaseArea || activeBaseArea <= 0) {
-      activeBaseArea = footprintResult.area;
-    }
-
-    const cantileverInfo = calculateCantileverDetails(newParams, activeBaseArea, footprintResult);
-    const upperFloorArea = cantileverInfo.upperFloorArea;
-
-    const resFloors = newParams.hasGroundFloorShop
-      ? Math.max(0, newParams.floorCount - 1)
-      : newParams.floorCount;
-
-    const roofType = newParams.roofType || 'gable';
-    const isMansard = roofType === 'mansard';
-    const isDuplex = roofType === 'duplex';
-    const flatsPerFloor = newParams.flatsPerFloor || 2;
-
-    const totalFlats = calculateFlatCount(newParams);
-
-    const roofAtticArea = isDuplex
-      ? Math.round(upperFloorArea * 0.65 * 100) / 100
-      : isMansard
-      ? Math.round(upperFloorArea * 0.70 * 100) / 100
-      : 0;
-
-    const synchronizedFlats = synchronizeFlats(
-      newParams.flats,
-      totalFlats,
-      activeBaseArea,
-      newParams.floorCount,
-      newParams.transformationStatus,
-      roofType,
-      flatsPerFloor,
-      newParams.mansardFlatCount,
-      roofAtticArea,
-      newParams.hasGroundFloorShop,
-      newParams.shopCount || 1,
-      upperFloorArea,
-      newParams.basementPurpose,
-      newParams.basementShopCount || 1,
-      newParams.basementCount !== undefined ? newParams.basementCount : 1,
-      newParams.basementConfig,
-      newParams.shopLocation,
-      newParams.shopArea,
-      newParams.shopBasementAnnexArea,
-      newParams.totalLandShareDenominator,
-      newParams.shopLandShareCoefficient,
-      newParams.basementLinkedToShop
-    );
-
-    const sanitizedContractorIds = (newParams.contractorFlatIds || []).filter(
-      (id) => id <= totalFlats
-    );
-
-    const sanitizedParams: ProjectParams = {
-      ...newParams,
-      baseBuildArea: activeBaseArea,
-      flatCount: totalFlats,
-      flats: synchronizedFlats,
-      contractorFlatIds: sanitizedContractorIds,
-    };
-
-    setLiteParams(sanitizedParams);
-    try {
-      localStorage.setItem('ab_yapi_lite_params', JSON.stringify(sanitizedParams));
-    } catch (e) {}
-  };
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -1417,57 +1314,6 @@ export default function App() {
   };
 
  
-const handleQuickSave = () => {
-  const nowIso = new Date().toISOString();
-
-  const existingProject = historyList.find(
-    p => p.projectAddress === liteParams.projectAddress
-  );
-  const cleared = clearArchiveDeletionMarker(liteParams.projectAddress);
-
-  const newSnapshot: SavedProjectData = {
-    version: '1.0.0',
-    savedAt: existingProject?.savedAt || nowIso,
-    updatedAt: nowIso,
-    projectAddress: liteParams.projectAddress,
-    params: liteParams,
-    results: liteResults,
-    buildingModelParams: existingProject?.buildingModelParams || buildingModelParams,
-  };
-
-  const updatedHistory = [
-    newSnapshot,
-    ...historyList.filter(p => p.projectAddress !== liteParams.projectAddress),
-  ];
-
-  latestHistoryRef.current = updatedHistory;
-  setHistoryList(updatedHistory);
-
-  try {
-    localStorage.setItem('ab_yapi_history', JSON.stringify(updatedHistory));
-    localStorage.setItem('ab_yapi_lite_params', JSON.stringify(liteParams));
-    localStorage.setItem('ab_yapi_active_updated_at', nowIso);
-  } catch (e) {}
-
-  if (user && isLicensed) {
-    saveProjectToCloud(newSnapshot, { allowRestore: true }).catch(err => {
-      console.warn('Failed to save mobile project to cloud:', err);
-      showNotification('error', 'Yerel kayıt tamamlandı ancak bulut senkronizasyonu başarısız oldu.');
-    });
-    if (cleared.changed) {
-      saveActiveStateToCloud(
-        params,
-        buildingModelParams,
-        buildActiveUiState({ deletedProjects: cleared.markers }),
-        nowIso
-      ).catch(() => {});
-    }
-  }
-
-  showNotification('success', 'Mobil proje başarıyla kaydedildi!');
-};
-
-
   const handleStartNewProject = (
     customAddress?: string,
     options?: { targetTab?: TabId; projectName?: string }
@@ -1954,34 +1800,6 @@ const handleQuickSave = () => {
   const handleSidebarNewProject = useCallback(() => {
     handleStartNewProjectRef.current();
   }, []);
-
-  // If mobile Lite mode is active, render the dedicated LiteMobileView
-  if (appMode === 'lite') {
-    return (
-      <ErrorBoundary
-        fallbackTitle="Mobil Görünümde Bir Sorun Oluştu"
-        onReset={handleRootErrorReset}
-      >
-        <Suspense fallback={<TabLoadingSkeleton theme={theme} title="Mobil Lite Sürüm Hazırlanıyor..." />}>
-          <LiteMobileView
-            params={liteParams}
-            results={liteResults}
-            onChangeParams={updateLiteCalculatorParams}
-            onSwitchToFull={() => {
-              setAppMode('full');
-              try {
-                localStorage.removeItem('ab_yapi_mode');
-              } catch (e) {}
-            }}
-            theme={theme}
-            onToggleTheme={toggleTheme}
-            onQuickSave={handleQuickSave}
-            onOpenTransferModal={() => setIsProjectTransferOpen(true)}
-          />
-        </Suspense>
-      </ErrorBoundary>
-    );
-  }
 
   return (
     <ErrorBoundary

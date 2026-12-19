@@ -322,18 +322,7 @@ export function getInitialBuildingModelParams(): BuildingModelParams {
   };
 }
 
-interface RoomDetail {
-  id: string;
-  name: string;
-  type: 'salon' | 'room' | 'kitchen' | 'bath' | 'parent_bath' | 'hall' | 'balcony';
-  areaM2: number;
-  widthM: number;
-  depthM: number;
-  xPercent: number; // 0 - 100 within flat
-  yPercent: number; // 0 - 100 within flat
-  widthPercent: number;
-  depthPercent: number;
-}
+
 
 export interface BuildingMetrics {
   footprintArea: number;       // Taban alanı (m²)

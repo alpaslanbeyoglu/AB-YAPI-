@@ -939,18 +939,7 @@ export interface ConstructionProgressLog {
 
 
 
-interface ConstructionProgressProjectState {
-  projectAddress: string;
-  contractDate: string; // Teklif kabul / Sözleşme tarihi
-  startDate: string; // Şantiye başlama tarihi
-  plannedCompletionDate: string; // Planlanan teslim tarihi
-  actualCompletionDate?: string;
-  isOfferAccepted: boolean;
-  overallProgress: number; // 0 - 100
-  stages: ConstructionStage[];
-  logs: ConstructionProgressLog[];
-  lastUpdated: string;
-}
+
 
 type SubcontractorPaymentType = 'cash' | 'bank' | 'check' | 'other';
 
@@ -983,7 +972,7 @@ export interface Subcontractor {
 // MÜTEAHHİT YÖNETİM MERKEZİ (CRM, CARİ & FİNANS) ŞEMALARI
 // -------------------------------------------------------------
 
-type CRMContactRole = 'landowner' | 'buyer' | 'subcontractor' | 'supplier' | 'consultant';
+
 
 export type ProposalStatus =
   | 'draft'
@@ -1283,11 +1272,4 @@ export interface ContractConfig {
 
 
 
-type ProjectLifecycleStatus =
-  | 'lead'          // Ön Görüşme / Keşif Aşaması
-  | 'feasibility'   // Fizibilite & Maliyet Hesabı
-  | 'proposal'      // Teklif Verildi / Karar Bekleniyor
-  | 'contracted'    // Sözleşme İmzalandı / Ruhsat Sürecinde
-  | 'active_site'   // Aktif Şantiye / İnşaat Yapımında
-  | 'completed'     // İskan Alındı / Teslim Edildi (Referans)
-  | 'archived';     // Arşivlendi
+     // Arşivlendi
