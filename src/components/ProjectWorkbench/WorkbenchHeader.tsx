@@ -1,22 +1,17 @@
 import React from 'react';
-import { DEFAULT_TABS } from '../../config/tabs';
-import { ProjectParams,CalculationResult,AppTheme } from '../../types';
+import { WORKBENCH_STAGES } from '../../config/tabs';
+import { ProjectParams, CalculationResult, AppTheme } from '../../types';
 import { resolveSelectedProjectType } from '../../utils/workbenchHelpers';
-import { WorkbenchEvaluation,WorkbenchStageNavigationOptions } from './WorkbenchLiveSummary';
+import { WorkbenchEvaluation, WorkbenchStageNavigationOptions } from './WorkbenchLiveSummary';
 import {
-FileUp,
-Save,
-FileText,
-CheckCircle2,
-Clock,
-ArrowRight,
-MapPin,
-AlertCircle,
-PanelLeftOpen,
-PanelLeftClose,
+  FileUp,
+  Save,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  Lock,
+  Check,
 } from 'lucide-react';
-
-const projectStages = DEFAULT_TABS.find((tab) => tab.id === 'kurulum')?.subTabs ?? [];
 
 interface WorkbenchHeaderProps {
   params: ProjectParams;
@@ -39,11 +34,23 @@ interface WorkbenchHeaderProps {
   isSaving?: boolean;
 }
 
+const COMPACT_STAGE_LABELS: Record<number, string> = {
+  1: 'Kimlik',
+  2: 'Arsa & İmar',
+  3: 'Mimari',
+  4: 'Malik & Paylaşım',
+  5: '3D Model',
+  6: 'Şartname',
+  7: 'Maliyet',
+  8: 'Teklif',
+  9: 'Şantiye',
+};
+
 const getModelLabel = (params: ProjectParams): string => {
   const resolved = resolveSelectedProjectType(params);
   if (resolved === 'kentsel_imar') return 'Kentsel Dönüşüm + İmar';
   if (resolved === 'kat_karsiligi') return `Kat Karşılığı (%${params.contractorShareRate ?? 50})`;
-  if (resolved === 'muteahhitlik') return 'Anahtar Teslim Müteahhitlik';
+  if (resolved === 'muteahhitlik') return 'Anahtar Teslim';
   if (resolved === 'nakit') return 'Nakit / Hakediş';
   return 'Kentsel Dönüşüm (6306)';
 };
@@ -55,13 +62,9 @@ export const WorkbenchHeader: React.FC<WorkbenchHeaderProps> = ({
   isProjectSaved = false,
   activeStage = 1,
   evaluation,
-  isFlowOpen = false,
-  onToggleFlow,
   onSelectStage,
   onOpenTransferModal,
-  onExportPdf,
   onQuickSave,
-  onNavigateToSite,
   isSaving = false,
 }) => {
   const isDark = theme === 'dark';
@@ -74,299 +77,215 @@ export const WorkbenchHeader: React.FC<WorkbenchHeaderProps> = ({
     : 'bg-white border-slate-200/90 shadow-xs';
   const textTitle = isDark ? 'text-slate-100' : 'text-slate-900';
   const textMuted = isDark ? 'text-slate-400' : 'text-slate-500';
-  const textStrong = isDark ? 'text-slate-100' : 'text-slate-900';
-  const dividerClass = isDark ? 'border-slate-800' : isGray ? 'border-slate-300' : 'border-slate-200';
+  const dividerClass = isDark ? 'border-slate-800' : isGray ? 'border-slate-300' : 'border-slate-200/80';
   const focusRingClass = isDark
     ? 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1 focus-visible:ring-offset-slate-900'
     : 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1';
   const secondaryBtnClass = isDark
-    ? 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
+    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
     : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200';
 
   const projectName = params.projectName?.trim() || 'İsimsiz Proje';
-  const projectAddress = params.projectAddress?.trim() || 'Adres henüz girilmedi';
   const modelLabel = getModelLabel(params);
   const firstCritical = evaluation?.issues.find((i) => i.severity === 'critical');
   const criticalCount = evaluation?.issues.filter((i) => i.severity === 'critical').length || 0;
 
   return (
-    <div className={`${bgCard} rounded-2xl border px-3.5 py-3 sm:px-4`}>
-      <div className="flex min-w-0 flex-col gap-3">
-        {/* Proje Künyesi ve Özet Metrikler */}
-        <div className="min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onSelectStage?.(1, 'projectNameInput')}
-              className={`text-lg font-black tracking-tight ${textTitle} max-w-full break-words text-left hover:text-indigo-500 transition-colors cursor-pointer rounded-md ${focusRingClass}`}
-              title="Proje adını düzenle (1. Aşama)"
-            >
-              {projectName}
-            </button>
+    <div className={`${bgCard} rounded-2xl border overflow-hidden`}>
+      {/* Üst Satır: Proje Kimliği + Canlı Metrikler + Global Aksiyonlar */}
+      <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        {/* Sol: Proje Adı, Durum ve Model */}
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <h1
+            className={`text-base sm:text-lg font-extrabold tracking-tight ${textTitle} truncate max-w-[260px] sm:max-w-[340px]`}
+            title={projectName}
+          >
+            {projectName}
+          </h1>
 
+          <span
+            className={`px-2 py-0.5 text-[11px] font-semibold rounded-md border inline-flex items-center gap-1 shrink-0 ${
+              isProjectSaved
+                ? isDark
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : isDark
+                ? 'bg-slate-800 text-slate-300 border-slate-700'
+                : 'bg-slate-100 text-slate-600 border-slate-200'
+            }`}
+          >
             {isProjectSaved ? (
-              <span
-                className={`px-2 py-0.5 text-[11px] font-bold rounded-md border flex items-center gap-1 shrink-0 ${
-                  isDark
-                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                }`}
-              >
-                <CheckCircle2 className="w-3 h-3" />
-                Kayıtlı
-              </span>
+              <CheckCircle2 className="w-3 h-3" />
             ) : (
-              <span
-                className={`px-2 py-0.5 text-[11px] font-bold rounded-md border flex items-center gap-1 shrink-0 ${
-                  isDark
-                    ? 'bg-slate-800 text-slate-300 border-slate-700'
-                    : 'bg-slate-100 text-slate-600 border-slate-200'
-                }`}
-              >
-                <Clock className="w-3 h-3" />
-                Taslak
-              </span>
+              <Clock className="w-3 h-3" />
             )}
+            {isProjectSaved ? 'Kayıtlı' : 'Taslak'}
+          </span>
 
-            <button
-              type="button"
-              onClick={() => onSelectStage?.(1)}
-              className={`px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer shrink-0 ${focusRingClass} ${
-                isDark
-                  ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30 hover:bg-indigo-500/25'
-                  : 'bg-indigo-50 text-indigo-700 border-indigo-200/80 hover:bg-indigo-100'
-              }`}
-              title="Proje modelini değiştirmek için 1. aşamaya gidin"
-            >
-              {modelLabel}
-            </button>
+          <span
+            className={`px-2 py-0.5 text-[11px] font-medium rounded-md border shrink-0 ${
+              isDark
+                ? 'bg-slate-800/80 text-slate-300 border-slate-700'
+                : 'bg-slate-50 text-slate-600 border-slate-200'
+            }`}
+          >
+            {modelLabel}
+          </span>
+        </div>
 
-            {evaluation && (
+        {/* Orta-Sağ: Salt Okunur Kompakt Metrik Bandı */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs tabular-nums">
+          <div className="hidden xl:flex items-center gap-3.5">
+            <span className={textMuted}>
+              Arsa <strong className={`font-mono ${textTitle}`}>{(params.landArea || 0).toLocaleString('tr-TR')} m²</strong>
+            </span>
+            <span className={textMuted}>
+              İnşaat <strong className={`font-mono ${textTitle}`}>{Math.round(results.totalArea || 0).toLocaleString('tr-TR')} m²</strong>
+            </span>
+            <span className={textMuted}>
+              Bölüm <strong className={`font-mono ${textTitle}`}>{results.flatCount || 0}</strong>
+            </span>
+            <span className={textMuted}>
+              Teklif{' '}
+              <strong className={`font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                {Math.round(results.grandTotal || 0).toLocaleString('tr-TR')} ₺
+              </strong>
+            </span>
+          </div>
+
+          {/* Sağ: Eksik Göstergesi + İçe/Dışa Aktar + Kaydet */}
+          <div className="flex items-center gap-2">
+            {evaluation && criticalCount > 0 && firstCritical && (
               <button
                 type="button"
-                onClick={() => {
-                  if (firstCritical) {
-                    onSelectStage?.(firstCritical.stage, firstCritical.focusFieldId);
-                  } else {
-                    onSelectStage?.(8, undefined, { stage8SubView: 'offer' });
-                  }
-                }}
-                className={`px-2.5 py-1 text-[11px] font-bold rounded-md border flex items-center gap-1 shrink-0 cursor-pointer transition-colors tabular-nums ${focusRingClass} ${
-                  evaluation.isOfferReady
-                    ? isDark
-                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
-                      : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                    : isDark
+                onClick={() => onSelectStage?.(firstCritical.stage, firstCritical.focusFieldId)}
+                className={`min-h-9 px-2.5 py-1.5 text-xs font-semibold rounded-xl border inline-flex items-center gap-1.5 cursor-pointer transition-colors tabular-nums ${focusRingClass} ${
+                  isDark
                     ? 'bg-rose-500/15 text-rose-300 border-rose-500/30 hover:bg-rose-500/25'
                     : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
                 }`}
-                title={
-                  evaluation.isOfferReady
-                    ? 'Zorunlu bilgiler tamam — teklif ekranına geçebilirsiniz'
-                    : 'İlk eksik zorunlu alana git'
-                }
+                title={`İlk eksik alana git: ${firstCritical.message}`}
               >
-                {evaluation.isOfferReady ? (
-                  <>
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>Teklife Hazır · %{evaluation.requiredPercent}</span>
-                  </>
-                ) : (
-                  <>
-                    <AlertCircle className="w-3 h-3" />
-                    <span>{criticalCount} Zorunlu Eksik · %{evaluation.requiredPercent}</span>
-                  </>
-                )}
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{criticalCount} Eksik</span>
+              </button>
+            )}
+
+            {onOpenTransferModal && (
+              <button
+                type="button"
+                onClick={onOpenTransferModal}
+                className={`min-h-9 px-3 py-1.5 border rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${focusRingClass} ${secondaryBtnClass}`}
+                title="Projeyi İçe veya Dışa Aktar"
+              >
+                <FileUp className={`w-3.5 h-3.5 ${textMuted}`} />
+                <span className="hidden sm:inline">Aktar</span>
+              </button>
+            )}
+
+            {onQuickSave && (
+              <button
+                type="button"
+                onClick={onQuickSave}
+                disabled={isSaving}
+                className={`min-h-9 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white border border-indigo-600 rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${focusRingClass}`}
+                title="Projeyi Kaydet"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{isSaving ? 'Kaydediliyor...' : 'Kaydet'}</span>
               </button>
             )}
           </div>
-
-          <div className={`text-xs ${textMuted} flex items-center gap-x-3.5 gap-y-1.5 flex-wrap tabular-nums`}>
-            <button
-              type="button"
-              onClick={() => onSelectStage?.(1, 'projectAddressInput')}
-              className={`inline-flex items-center gap-1 font-medium transition-colors cursor-pointer truncate max-w-md rounded-md ${focusRingClass} ${
-                isDark ? 'text-slate-300 hover:text-indigo-300' : 'text-slate-600 hover:text-indigo-600'
-              }`}
-              title="Adresi düzenle (1. Aşama)"
-            >
-              <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <span className="truncate">{projectAddress}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectStage?.(2, 'projectLandAreaInput')}
-              className={`whitespace-nowrap hover:text-indigo-500 transition-colors cursor-pointer rounded-md ${focusRingClass}`}
-              title="Arsa alanını düzenle (2. Aşama)"
-            >
-              Arsa: <strong className={`${textStrong} font-mono`}>{(params.landArea || 0).toLocaleString('tr-TR')} m²</strong>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectStage?.(3, 'minimalFloorCountInput')}
-              className={`whitespace-nowrap hover:text-indigo-500 transition-colors cursor-pointer rounded-md ${focusRingClass}`}
-              title="Mimari tasarıma git (3. Aşama)"
-            >
-              İnşaat: <strong className={`${textStrong} font-mono`}>{Math.round(results.totalArea || 0).toLocaleString('tr-TR')} m²</strong>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectStage?.(4, 'stage3FlatsMatrixSection')}
-              className={`whitespace-nowrap hover:text-indigo-500 transition-colors cursor-pointer rounded-md ${focusRingClass}`}
-              title="Kat dağılımı ve paylaşım tablosuna git (4. Aşama)"
-            >
-              Bölüm: <strong className={`${textStrong} font-mono`}>{results.flatCount || 0} Adet</strong>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectStage?.(7, 'stage6CostParamsCard')}
-              className={`whitespace-nowrap hover:text-indigo-500 transition-colors cursor-pointer rounded-md ${focusRingClass}`}
-              title="Maliyet ve fizibiliteye git (7. Aşama)"
-            >
-              Teklif Bedeli:{' '}
-              <strong className={`${isDark ? 'text-indigo-300' : 'text-indigo-700'} font-mono`}>
-                {Math.round(results.grandTotal || 0).toLocaleString('tr-TR')} ₺
-              </strong>
-            </button>
-          </div>
-        </div>
-
-        {/* Hızlı Aksiyonlar (Tek Ana CTA + Eşit Yükseklikli İkincil Butonlar) */}
-        <div className={`flex min-w-0 flex-wrap items-center gap-2 border-t pt-2.5 ${dividerClass}`}>
-          {/* Aşama Seçici yalnızca mobil / dar ekranda (md altı) görünür; masaüstünde sol menü mevcuttur */}
-          {onSelectStage && (
-            <select
-              aria-label="Proje aşaması"
-              value={activeStage}
-              onChange={(event) => onSelectStage(Number(event.currentTarget.value))}
-              className={`min-h-10 w-full min-w-0 max-w-full rounded-xl border px-3 text-xs font-semibold md:hidden ${focusRingClass} ${
-                isDark
-                  ? 'border-slate-700 bg-slate-800 text-slate-100'
-                  : 'border-slate-300 bg-white text-slate-800'
-              }`}
-            >
-              {projectStages.map((stage) => {
-                const stEval = stage.step ? evaluation?.stages[stage.step] : undefined;
-                const suffix =
-                  stEval && !stEval.canEnter
-                    ? ' (Kilitli)'
-                    : stEval?.hasUpstreamChange
-                    ? ' (Kontrol)'
-                    : '';
-                return (
-                  <option key={stage.id} value={stage.step}>
-                    {stage.label}
-                    {suffix}
-                  </option>
-                );
-              })}
-            </select>
-          )}
-
-          {onToggleFlow && (
-            <button
-              type="button"
-              onClick={onToggleFlow}
-              aria-expanded={isFlowOpen}
-              className={`min-h-10 px-3 py-2 rounded-xl text-xs font-bold transition-colors hidden lg:inline-flex items-center gap-1.5 cursor-pointer border ${focusRingClass} ${
-                isFlowOpen
-                  ? isDark
-                    ? 'bg-slate-100 text-slate-900 border-slate-100 hover:bg-white'
-                    : 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'
-                  : secondaryBtnClass
-              }`}
-              title={
-                isFlowOpen
-                  ? 'Proje akış şemasını kapat ve sol menüyü genişlet'
-                  : 'Proje akış şemasını aç (sol menü kompakt simge moduna geçer)'
-              }
-            >
-              {isFlowOpen ? (
-                <PanelLeftClose className="w-3.5 h-3.5" />
-              ) : (
-                <PanelLeftOpen className={`w-3.5 h-3.5 ${isDark ? 'text-indigo-300' : 'text-indigo-600'}`} />
-              )}
-              <span>{isFlowOpen ? 'Akış Şemasını Kapat' : 'Proje Akış Şeması'}</span>
-              {evaluation && (
-                <span
-                  className={`text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md ${
-                    isFlowOpen
-                      ? isDark
-                        ? 'bg-slate-900/10 text-slate-900'
-                        : 'bg-white/15 text-slate-100'
-                      : isDark
-                      ? 'bg-indigo-500/20 text-indigo-300'
-                      : 'bg-indigo-50 text-indigo-700'
-                  }`}
-                >
-                  {evaluation.completedStageCount}/9
-                </span>
-              )}
-            </button>
-          )}
-
-          {onOpenTransferModal && (
-            <button
-              type="button"
-              onClick={onOpenTransferModal}
-              className={`min-h-10 px-3 py-2 border rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${focusRingClass} ${secondaryBtnClass}`}
-              title="Projeyi İçe veya Dışa Aktar"
-            >
-              <FileUp className={`w-3.5 h-3.5 ${textMuted}`} />
-              <span>İçe / Dışa Aktar</span>
-            </button>
-          )}
-
-          {onExportPdf && (
-            <button
-              type="button"
-              onClick={onExportPdf}
-              className={`min-h-10 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors inline-flex items-center gap-1.5 cursor-pointer ${focusRingClass} ${
-                activeStage === 8
-                  ? isDark
-                    ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/50'
-                    : 'bg-indigo-50 text-indigo-800 border-indigo-300'
-                  : secondaryBtnClass
-              }`}
-              title="Müşteri Teklifi ve PDF Çıktı Ekranına Geç"
-            >
-              <FileText className={`w-3.5 h-3.5 ${isDark ? 'text-indigo-300' : 'text-indigo-600'}`} />
-              <span>Teklif Hazırla</span>
-            </button>
-          )}
-
-          {onNavigateToSite && (
-            <button
-              type="button"
-              onClick={onNavigateToSite}
-              className={`min-h-10 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors inline-flex items-center gap-1.5 cursor-pointer ${focusRingClass} ${
-                activeStage === 9
-                  ? isDark
-                    ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50'
-                    : 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                  : secondaryBtnClass
-              }`}
-              title="Şantiye Aşamasına Geçiş Yap"
-            >
-              <span>Şantiye</span>
-              <ArrowRight className={`w-3.5 h-3.5 ${isDark ? 'text-emerald-300' : 'text-emerald-600'}`} />
-            </button>
-          )}
-
-          {onQuickSave && (
-            <button
-              type="button"
-              onClick={onQuickSave}
-              disabled={isSaving}
-              className={`min-h-10 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white border border-indigo-600 rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 sm:ml-auto ${focusRingClass}`}
-              title="Projeyi Kaydet ve Hesaplamayı Güncelle"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>{isSaving ? 'Kaydediliyor...' : 'Kaydet'}</span>
-            </button>
-          )}
         </div>
       </div>
+
+      {/* Alt Satır: Tek Merkezli Yatay 1→9 Aşama Çubuğu */}
+      {onSelectStage && (
+        <nav
+          aria-label="Proje aşamaları"
+          className={`border-t px-3 py-2 overflow-x-auto no-scrollbar ${dividerClass} ${
+            isDark ? 'bg-slate-950/40' : 'bg-slate-50/70'
+          }`}
+        >
+          <ol className="flex items-center gap-1 min-w-max">
+            {WORKBENCH_STAGES.map((stage) => {
+              const stageEval = evaluation?.stages?.[stage.id];
+              const isActive = activeStage === stage.id;
+              const isLocked = stageEval?.canEnter === false || stageEval?.status === 'locked';
+              const isCompleted = stageEval?.status === 'completed';
+              const needsCheck =
+                !isLocked && (stageEval?.status === 'needs_check' || Boolean(stageEval?.hasUpstreamChange));
+              const shortLabel = COMPACT_STAGE_LABELS[stage.id] || stage.title;
+
+              return (
+                <li key={stage.id} className="shrink-0">
+                  <button
+                    type="button"
+                    aria-current={isActive ? 'step' : undefined}
+                    aria-disabled={isLocked ? true : undefined}
+                    onClick={() => onSelectStage(stage.id)}
+                    title={
+                      isLocked
+                        ? stageEval?.lockedReason || 'Önceki zorunlu aşamayı tamamlayın'
+                        : needsCheck
+                        ? stageEval?.needsReviewReason || 'Üst aşama değişti, kontrol edin'
+                        : stage.title
+                    }
+                    className={`min-h-8 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${focusRingClass} ${
+                      isActive
+                        ? 'bg-indigo-600 text-white shadow-2xs'
+                        : isLocked
+                        ? isDark
+                          ? 'text-slate-500 hover:text-slate-300 hover:bg-slate-800/60'
+                          : 'text-slate-400 hover:text-slate-600 hover:bg-slate-100'
+                        : isDark
+                        ? 'text-slate-300 hover:text-white hover:bg-slate-800'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                    }`}
+                  >
+                    <span
+                      className={`w-5 h-5 rounded-full text-[11px] font-bold font-mono inline-flex items-center justify-center shrink-0 ${
+                        isActive
+                          ? 'bg-white/20 text-white'
+                          : isLocked
+                          ? isDark
+                            ? 'bg-slate-800 text-slate-500'
+                            : 'bg-slate-200/80 text-slate-400'
+                          : isCompleted
+                          ? isDark
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-emerald-100 text-emerald-700'
+                          : needsCheck
+                          ? isDark
+                            ? 'bg-amber-500/20 text-amber-300'
+                            : 'bg-amber-100 text-amber-700'
+                          : isDark
+                          ? 'bg-slate-800 text-slate-400'
+                          : 'bg-slate-200/70 text-slate-600'
+                      }`}
+                    >
+                      {isLocked ? (
+                        <Lock className="w-2.5 h-2.5" />
+                      ) : isCompleted ? (
+                        <Check className="w-3 h-3" />
+                      ) : (
+                        stage.id
+                      )}
+                    </span>
+                    <span>{shortLabel}</span>
+                    {needsCheck && !isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"
+                      />
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+      )}
     </div>
   );
 };

@@ -1,27 +1,27 @@
-import React,{ useMemo,useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { splitOwnerUnitForContractor } from '../../utils/ownerAgreementUtils';
 import {
-ChevronDown,
-ChevronUp,
-Trash2,
-UserPlus,
-Users,
+  ChevronDown,
+  ChevronUp,
+  Trash2,
+  UserPlus,
+  Users,
 } from 'lucide-react';
-import { AppTheme,LandownerItem,ProjectParams } from '../../types';
+import { AppTheme, LandownerItem, ProjectParams } from '../../types';
 import {
-formatIndependentUnitTitle,
-formatLandownerDisplayName,
-normalizeLandownerSharesTo100,
-resizeLandownerRegistryPreservingShares,
-syncFlatLandSharesFromLandowners,
-syncFlatsWithLandownerRegistry,
-syncLandownersAndDistributeFlats,
+  formatIndependentUnitTitle,
+  formatLandownerDisplayName,
+  normalizeLandownerSharesTo100,
+  resizeLandownerRegistryPreservingShares,
+  syncFlatLandSharesFromLandowners,
+  syncFlatsWithLandownerRegistry,
+  syncLandownersAndDistributeFlats,
 } from '../../utils/workflowConsistencyUtils';
 import {
-buildLandownerRegistrySummary,
-formatLandAreaSqmDisplay,
-formatOwnerSharePercentDisplay,
-formatTotalSharePercentDisplay,
+  buildLandownerRegistrySummary,
+  formatLandAreaSqmDisplay,
+  formatOwnerSharePercentDisplay,
+  formatTotalSharePercentDisplay,
 } from '../../utils/landownerRegistryEngine';
 
 interface Stage4LandownerRegistryProps {
@@ -29,6 +29,7 @@ interface Stage4LandownerRegistryProps {
   onChangeParams: (updates: Partial<ProjectParams>) => void;
   totalConstructionArea?: number;
   theme?: AppTheme;
+  embedded?: boolean;
 }
 
 export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = ({
@@ -36,6 +37,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
   onChangeParams,
   totalConstructionArea = 0,
   theme = 'light',
+  embedded = false,
 }) => {
   const isDark = theme === 'dark';
   const isGray = theme === 'gray';
@@ -53,11 +55,6 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
   const textTitle = isDark ? 'text-slate-100' : 'text-slate-900';
   const textBody = isDark ? 'text-slate-300' : 'text-slate-700';
   const textMuted = isDark ? 'text-slate-400' : 'text-slate-500';
-  const dividerClass = isDark
-    ? 'border-slate-800'
-    : isGray
-    ? 'border-slate-300'
-    : 'border-slate-200/80';
   const focusRingClass = isDark
     ? 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1 focus-visible:ring-offset-slate-900'
     : 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1';
@@ -105,7 +102,6 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
 
   const isMultiUnitOwnerScenario =
     registeredLandownerCount > 0 && ownerUnitsCount > registeredLandownerCount;
-  const extraUnitsForManualAssign = Math.max(0, ownerUnitsCount - registeredLandownerCount);
 
   const handleLandownerCountChange = (nextCountRaw: number) => {
     const clamped = Math.max(0, Math.min(200, Math.round(nextCountRaw || 0)));
@@ -281,71 +277,46 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
     });
   };
 
+  const wrapperClass = embedded
+    ? 'space-y-4'
+    : `${bgCard} rounded-2xl p-5 sm:p-6 border space-y-4`;
+
   return (
     <section
       id="stage1LandownersSection"
-      aria-labelledby="stage4-registry-heading"
-      className={`${bgCard} rounded-2xl p-5 sm:p-6 border space-y-4`}
+      aria-label="Malik kayıt defteri"
+      className={wrapperClass}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2
-              id="stage4-registry-heading"
-              className={`text-base sm:text-lg font-bold flex items-center gap-2 ${textTitle}`}
-            >
-              <Users
-                className={`w-4 h-4 shrink-0 ${
-                  isDark ? 'text-indigo-300' : 'text-indigo-600'
-                }`}
-              />
-              <span>4. Malik Kayıt Defteri, Tahsis ve Paylaşım</span>
-            </h2>
-            <span className={textMuted} aria-hidden="true">
-              ·
-            </span>
-            <span
-              className={`text-xs font-semibold font-mono tabular-nums ${
-                isDark ? 'text-emerald-300' : 'text-emerald-700'
-              }`}
-            >
-              {registeredLandownerCount} Kayıtlı Malik
-            </span>
-            <span className={textMuted} aria-hidden="true">
-              ·
-            </span>
-            <span
-              className={`text-xs font-semibold font-mono tabular-nums ${textBody}`}
-            >
-              {totalIndependentUnitsCount} Bağımsız Bölüm
-            </span>
-            {registeredLandownerCount > 0 && (
-              <>
-                <span className={textMuted} aria-hidden="true">
-                  ·
-                </span>
-                <span
-                  className={`text-xs font-semibold font-mono tabular-nums ${
-                    shareTotalMismatch
-                      ? isDark
-                        ? 'text-amber-300'
-                        : 'text-amber-700'
-                      : isDark
-                      ? 'text-indigo-300'
-                      : 'text-indigo-700'
-                  }`}
-                >
-                  Toplam Hisse: %{formatTotalSharePercentDisplay(totalLandownerSharePct)}
-                </span>
-              </>
-            )}
-          </div>
-          <p className={`text-xs leading-relaxed ${textMuted}`}>
-            Arsa maliklerinin kimlik ve tapu hisselerini burada tanımlayın; aşağıdaki bölüm matrisinden bağımsız bölümleri maliklere veya müteahhide tek tıkla tahsis edin.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+      {/* Tek Satırlık Kompakt Kontrol Çubuğu */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <label
+            htmlFor="stage1LandownerCountInput"
+            className={`text-xs font-semibold inline-flex items-center gap-1.5 ${textBody}`}
+          >
+            <Users className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+            <span>Malik Sayısı</span>
+          </label>
+          <input
+            id="stage1LandownerCountInput"
+            type="number"
+            min={0}
+            max={200}
+            value={registeredLandownerCount}
+            onChange={(e) => handleLandownerCountChange(Number(e.target.value))}
+            className={smallNumInputClass}
+          />
+          <button
+            type="button"
+            onClick={handleAutoDistributeFlatsToOwners}
+            className={`min-h-9 text-xs font-semibold px-3 py-1.5 rounded-xl border transition-colors cursor-pointer whitespace-nowrap ${focusRingClass} ${
+              isDark
+                ? 'bg-slate-800 hover:bg-slate-700 text-indigo-300 border-slate-700'
+                : 'bg-white hover:bg-slate-50 text-indigo-700 border-slate-300'
+            }`}
+          >
+            Bölümleri Otomatik Dağıt
+          </button>
           {landowners.length > 0 && (
             <button
               type="button"
@@ -372,94 +343,59 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
               Hisseleri %100 Yap
             </button>
           )}
-          <button
-            type="button"
-            onClick={handleAddLandownerRow}
-            className={`min-h-9 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${focusRingClass}`}
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>Yeni Malik Ekle</span>
-          </button>
         </div>
+
+        <button
+          type="button"
+          onClick={handleAddLandownerRow}
+          className={`min-h-9 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${focusRingClass}`}
+        >
+          <UserPlus className="w-3.5 h-3.5" />
+          <span>Malik Ekle</span>
+        </button>
       </div>
 
-      {params.customUnitLayout && <div className="rounded-lg border border-amber-300 bg-amber-50 text-amber-900 p-3 text-xs">Özel bölüm tahsis planı etkin. Bölümler kendi katlarında korunur. Mimari ölçüler değiştiğinde tahsisi ve kat planını yeniden kontrol edin.</div>}
-      {/* Toplam Malik Sayısı + Otomatik Dağıt Kontrol Barı */}
-      <div
-        className={`rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${subSurface}`}
-      >
-        <div className="flex flex-wrap items-center gap-2.5">
-          <label
-            htmlFor="stage1LandownerCountInput"
-            className={`text-xs font-semibold flex items-center gap-1.5 ${textBody}`}
-          >
-            <Users className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-            <span>Toplam Malik Sayısı:</span>
-          </label>
-          <input
-            id="stage1LandownerCountInput"
-            type="number"
-            min={0}
-            max={200}
-            value={registeredLandownerCount}
-            onChange={(e) => handleLandownerCountChange(Number(e.target.value))}
-            className={smallNumInputClass}
-          />
-          <button
-            type="button"
-            onClick={handleAutoDistributeFlatsToOwners}
-            className={`min-h-9 text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
-              isDark
-                ? 'bg-slate-900 hover:bg-slate-800 text-indigo-300 border-slate-700'
-                : 'bg-white hover:bg-slate-100 text-indigo-700 border-slate-300'
-            } ${focusRingClass}`}
-          >
-            Bölümleri Otomatik Dağıt
-          </button>
-        </div>
-
-        <div className="text-[11px] font-medium tabular-nums">
-          <span
-            className={
-              registeredLandownerCount === 0
-                ? textMuted
-                : isMultiUnitOwnerScenario
-                ? isDark
-                  ? 'text-amber-300'
-                  : 'text-amber-800'
-                : isDark
-                ? 'text-emerald-300'
-                : 'text-emerald-700'
-            }
-          >
-            {registeredLandownerCount === 0
-              ? `Henüz kayıtlı arsa maliki yok (${totalIndependentUnitsCount} bağımsız bölüm tanımlı).`
-              : isMultiUnitOwnerScenario
-              ? `Çoklu Bölüm Sahipliği: ${registeredLandownerCount} Kayıtlı Malik · ${ownerUnitsCount} Malik Bölümü (+${extraUnitsForManualAssign} ek bölüm tahsis edilebilir · 6306 kuralı gereği her malik en fazla 1 bölüm için hibe ve kredi alır)`
-              : `${registeredLandownerCount} Kayıtlı Malik · ${ownerUnitsCount} Malik Bölümü${contractorUnitsCount > 0 ? ` · ${contractorUnitsCount} Müteahhit Bölümü` : ''} (6306 kuralı: 1 malik en fazla 1 bölüm için hibe ve kredi alır)`}
-          </span>
-        </div>
-      </div>
-
-      {landowners.length === 0 ? (
+      {/* Yalnızca Gerekli Durum Notları (Özel Plan / Çoklu Bölüm) */}
+      {params.customUnitLayout && (
         <div
-          className={`rounded-xl border border-dashed p-5 flex flex-wrap items-center justify-between gap-3 ${
-            isDark ? 'border-slate-700 bg-slate-950/50' : 'border-slate-300 bg-slate-50/70'
+          className={`rounded-xl border px-3.5 py-2 text-xs ${
+            isDark
+              ? 'border-amber-700/60 bg-amber-950/30 text-amber-200'
+              : 'border-amber-300 bg-amber-50 text-amber-900'
           }`}
         >
-          <div className="space-y-0.5 text-xs">
-            <div className={`font-bold ${textTitle}`}>
-              Henüz kayıtlı arsa maliki tanımlanmadı.
-            </div>
+          Özel bölüm tahsis planı aktif; bölümler katlarında korunur.
+        </div>
+      )}
+
+      {isMultiUnitOwnerScenario && (
+        <div
+          className={`rounded-xl border px-3.5 py-2 text-xs ${
+            isDark
+              ? 'border-indigo-500/30 bg-indigo-500/10 text-indigo-200'
+              : 'border-indigo-200 bg-indigo-50/70 text-indigo-900'
+          }`}
+        >
+          Çoklu bölüm sahipliği: {registeredLandownerCount} malik · {ownerUnitsCount} malik bölümü. 6306 kuralı gereği her malik en fazla 1 bölüm için hibe ve kredi alır.
+        </div>
+      )}
+
+      {/* Malik Tablosu */}
+      {landowners.length === 0 ? (
+        <div
+          className={`rounded-xl border border-dashed p-5 flex flex-wrap items-center justify-between gap-3 ${subSurface}`}
+        >
+          <div className="text-xs space-y-0.5">
+            <div className={`font-bold ${textTitle}`}>Kayıtlı malik yok</div>
             <p className={textMuted}>
-              Bağımsız bölümleri maliklere atamak için otomatik malik oluşturun veya tek tek malik ekleyin.
+              {ownerUnitsCount} malik bölümü için otomatik malik oluşturun veya tek tek ekleyin.
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleAutoDistributeFlatsToOwners}
-              className={`min-h-9 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer whitespace-nowrap ${
+              className={`min-h-9 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer whitespace-nowrap ${focusRingClass} ${
                 isDark
                   ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
                   : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
@@ -470,7 +406,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
             <button
               type="button"
               onClick={handleAddLandownerRow}
-              className="min-h-9 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+              className={`min-h-9 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap ${focusRingClass}`}
             >
               + İlk Maliki Ekle
             </button>
@@ -482,7 +418,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
             isDark ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-white'
           }`}
         >
-          <table className="w-full text-left border-collapse min-w-[860px]">
+          <table className="w-full text-left border-collapse min-w-[840px]">
             <thead>
               <tr
                 className={`border-b text-[11px] font-semibold ${
@@ -492,31 +428,17 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                 }`}
               >
                 <th className="py-2.5 px-3 w-10 text-center">#</th>
-                <th className="py-2.5 px-3 min-w-[175px] text-left">Ad Soyad / Yetkili</th>
-                <th className="py-2.5 px-3 w-32 text-left">T.C. / Vergi No</th>
+                <th className="py-2.5 px-3 min-w-[170px] text-left">Ad Soyad / Yetkili</th>
+                <th className="py-2.5 px-3 w-32 text-left">T.C. / VKN</th>
                 <th className="py-2.5 px-3 w-32 text-left">Telefon</th>
-                <th className="py-2.5 px-3 w-28 text-right">Malik Havuz Payı (%)</th>
-                <th
-                  className="py-2.5 px-3 w-28 text-right"
-                  title="Malik havuzundaki payın parsel alanı karşılığı; gerçek yeni tapu payı değildir"
-                >
-                  Havuz Payı (m²)
-                </th>
+                <th className="py-2.5 px-3 w-28 text-right">Hisse (%)</th>
+                <th className="py-2.5 px-3 w-24 text-right">Arsa (m²)</th>
                 <th className="py-2.5 px-3 w-24 text-center">Tahsis</th>
-                <th
-                  className="py-2.5 px-3 w-28 text-right"
-                  title="Malike tahsis edilen bağımsız bölümlerin toplam brüt alanı (m²)"
-                >
-                  BB Alanı (m²)
-                </th>
-                <th className="py-2.5 px-3 w-32 text-right">İşlem</th>
+                <th className="py-2.5 px-3 w-28 text-right">BB Alanı</th>
+                <th className="py-2.5 px-3 w-28 text-right">İşlem</th>
               </tr>
             </thead>
-            <tbody
-              className={`divide-y ${
-                isDark ? 'divide-slate-800' : 'divide-slate-200/80'
-              }`}
-            >
+            <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-200/80'}`}>
               {landowners.map((owner, idx) => {
                 const isExpanded = expandedOwnerId === owner.id;
                 const assignedUnits = ownerUnitCountMap.get(owner.id) || 0;
@@ -527,21 +449,12 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                 const ownerLandSqm = ownerLandAreaMap.get(owner.id) ?? 0;
                 const tcDigits = (owner.tcOrTaxNo || '').trim();
                 const isTcInvalid =
-                  tcDigits.length > 0 &&
-                  tcDigits.length !== 10 &&
-                  tcDigits.length !== 11;
+                  tcDigits.length > 0 && tcDigits.length !== 10 && tcDigits.length !== 11;
                 const shareDisplayFormatted = formatOwnerSharePercentDisplay(ownerSharePct);
                 const shareInputValue =
                   shareDrafts[owner.id] !== undefined
                     ? shareDrafts[owner.id]
                     : shareDisplayFormatted;
-                const exactShareTooltip =
-                  Math.abs(ownerSharePct - Math.round(ownerSharePct * 100) / 100) > 1e-6
-                    ? `Gerçek hisse: %${ownerSharePct.toLocaleString('tr-TR', {
-                        minimumFractionDigits: 6,
-                        maximumFractionDigits: 6,
-                      })} (gösterim: %${shareDisplayFormatted})`
-                    : `Tapu hisse oranı: %${shareDisplayFormatted}`;
 
                 const compactInput = `w-full min-h-9 text-xs px-2.5 py-1.5 rounded-lg border transition-colors focus:outline-hidden focus:ring-2 ${
                   isDark
@@ -551,14 +464,8 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
 
                 return (
                   <React.Fragment key={owner.id}>
-                    <tr
-                      className={
-                        isDark ? 'hover:bg-slate-900/50' : 'hover:bg-slate-50/60'
-                      }
-                    >
-                      <td
-                        className={`py-2 px-3 text-center font-mono text-xs tabular-nums ${textMuted}`}
-                      >
+                    <tr className={isDark ? 'hover:bg-slate-900/50' : 'hover:bg-slate-50/60'}>
+                      <td className={`py-2 px-3 text-center font-mono text-xs tabular-nums ${textMuted}`}>
                         {idx + 1}
                       </td>
                       <td className="py-2 px-3">
@@ -566,11 +473,9 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                           type="text"
                           value={owner.name}
                           onChange={(e) =>
-                            handleInlineOwnerFieldChange(owner.id, {
-                              name: e.target.value,
-                            })
+                            handleInlineOwnerFieldChange(owner.id, { name: e.target.value })
                           }
-                          placeholder="Ad Soyad / Yetkili"
+                          placeholder="Ad Soyad"
                           aria-label={`${idx + 1}. malik adı soyadı`}
                           className={`${compactInput} font-semibold`}
                         />
@@ -582,31 +487,23 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                           maxLength={11}
                           value={owner.tcOrTaxNo || ''}
                           onChange={(e) => {
-                            const digitsOnly = e.target.value
-                              .replace(/\D/g, '')
-                              .slice(0, 11);
-                            handleInlineOwnerFieldChange(owner.id, {
-                              tcOrTaxNo: digitsOnly,
-                            });
+                            const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 11);
+                            handleInlineOwnerFieldChange(owner.id, { tcOrTaxNo: digitsOnly });
                           }}
-                          placeholder="11 haneli TC / 10 VKN"
+                          placeholder="T.C. / VKN"
                           aria-label={`${owner.name} T.C. veya Vergi No`}
                           aria-invalid={isTcInvalid}
                           className={`${compactInput} font-mono tabular-nums ${
                             isTcInvalid
                               ? isDark
-                                ? 'border-amber-500/70 focus:border-amber-400'
-                                : 'border-amber-400 focus:border-amber-500'
+                                ? 'border-amber-500/70'
+                                : 'border-amber-400'
                               : ''
                           }`}
                         />
                         {isTcInvalid && (
-                          <span
-                            className={`block mt-0.5 text-[10px] leading-tight ${
-                              isDark ? 'text-amber-300' : 'text-amber-700'
-                            }`}
-                          >
-                            10 hane VKN / 11 hane T.C.
+                          <span className={`block mt-0.5 text-[10px] ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                            10 VKN / 11 T.C.
                           </span>
                         )}
                       </td>
@@ -620,11 +517,9 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                             const cleanedPhone = e.target.value
                               .replace(/[^0-9+\-() ]/g, '')
                               .slice(0, 20);
-                            handleInlineOwnerFieldChange(owner.id, {
-                              phone: cleanedPhone,
-                            });
+                            handleInlineOwnerFieldChange(owner.id, { phone: cleanedPhone });
                           }}
-                          placeholder="05XX XXX XX XX"
+                          placeholder="05XX..."
                           aria-label={`${owner.name} telefon`}
                           className={`${compactInput} font-mono tabular-nums`}
                         />
@@ -635,19 +530,13 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                             type="text"
                             inputMode="decimal"
                             value={shareInputValue}
-                            title={exactShareTooltip}
                             onChange={(e) => {
                               const rawDisplay = e.target.value;
                               const normalized = rawDisplay.replace(',', '.');
                               if (!/^\d*\.?\d*$/.test(normalized)) return;
-                              setShareDrafts((prev) => ({
-                                ...prev,
-                                [owner.id]: rawDisplay,
-                              }));
+                              setShareDrafts((prev) => ({ ...prev, [owner.id]: rawDisplay }));
                               if (normalized === '' || normalized === '.') {
-                                handleInlineOwnerFieldChange(owner.id, {
-                                  sharePercent: 0,
-                                });
+                                handleInlineOwnerFieldChange(owner.id, { sharePercent: 0 });
                                 return;
                               }
                               const parsed = parseFloat(normalized);
@@ -678,10 +567,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                       </td>
                       <td className="py-2 px-3 text-right">
                         {(params.landArea || 0) > 0 ? (
-                          <span
-                            title={`Parsel alanı (${formatLandAreaSqmDisplay(params.landArea || 0)} m²) × %${ownerSharePct.toLocaleString('tr-TR', { maximumFractionDigits: 6 })} gerçek hisse`}
-                            className={`text-xs font-mono font-semibold tabular-nums whitespace-nowrap ${textBody}`}
-                          >
+                          <span className={`text-xs font-mono font-semibold tabular-nums whitespace-nowrap ${textBody}`}>
                             {formatLandAreaSqmDisplay(ownerLandSqm)} m²
                           </span>
                         ) : (
@@ -698,7 +584,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                               : textMuted
                           }`}
                         >
-                          {assignedUnits > 0 ? `${assignedUnits} Bölüm` : 'Atanmadı'}
+                          {assignedUnits > 0 ? `${assignedUnits} BB` : 'Atanmadı'}
                         </span>
                       </td>
                       <td className="py-2 px-3 text-right">
@@ -710,16 +596,10 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                                 isDark ? 'text-indigo-300' : 'text-indigo-700'
                               }`}
                             >
-                              {ownerBbSqm.toLocaleString('tr-TR', {
-                                maximumFractionDigits: 2,
-                              })}{' '}
-                              m²
+                              {ownerBbSqm.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²
                             </span>
-                            <span
-                              title={`Bağımsız bölüm brüt m² ağırlıklı toplam arsa payı: ${ownerBbBreakdown.join(' + ')}`}
-                              className={`text-[10px] font-mono tabular-nums whitespace-nowrap ${textMuted}`}
-                            >
-                              {ownerSummedUnitShareNum}/{landShareDenominator} pay
+                            <span className={`text-[10px] font-mono tabular-nums whitespace-nowrap ${textMuted}`}>
+                              {ownerSummedUnitShareNum}/{landShareDenominator}
                             </span>
                           </div>
                         ) : (
@@ -727,23 +607,23 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                         )}
                       </td>
                       <td className="py-2 px-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+                        <div className="flex items-center justify-end gap-1">
                           {confirmDeleteOwnerId === owner.id ? (
                             <>
                               <button
                                 type="button"
                                 onClick={() => handleDeleteLandownerRow(owner.id)}
-                                className="min-h-8 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                                className="min-h-8 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer"
                               >
                                 Sil
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteOwnerId(null)}
-                                className={`min-h-8 px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                                className={`min-h-8 px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
                                   isDark
-                                    ? 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
-                                    : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-700'
+                                    ? 'bg-slate-900 border-slate-700 text-slate-300'
+                                    : 'bg-white border-slate-300 text-slate-700'
                                 }`}
                               >
                                 İptal
@@ -753,10 +633,8 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                             <>
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setExpandedOwnerId(isExpanded ? null : owner.id)
-                                }
-                                className={`min-h-8 px-2.5 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                                onClick={() => setExpandedOwnerId(isExpanded ? null : owner.id)}
+                                className={`min-h-8 px-2 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
                                   isExpanded
                                     ? isDark
                                       ? 'bg-indigo-500/20 border-indigo-400/50 text-indigo-200'
@@ -765,7 +643,6 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                                     ? 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
                                     : 'bg-white hover:bg-slate-100 border-slate-200 text-slate-600'
                                 }`}
-                                title="Şirket unvanı, e-posta, mevcut bölüm ve özel anlaşma detayları"
                               >
                                 <span>Detay</span>
                                 {isExpanded ? (
@@ -778,12 +655,11 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                                 type="button"
                                 onClick={() => setConfirmDeleteOwnerId(owner.id)}
                                 aria-label={`${owner.name} kaydını sil`}
-                                className={`p-1.5 rounded-lg transition-colors cursor-pointer shrink-0 ${
+                                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                                   isDark
                                     ? 'text-slate-400 hover:text-rose-300 hover:bg-rose-500/15'
                                     : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
                                 }`}
-                                title="Maliki listeden çıkar"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -795,108 +671,225 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
 
                     {isExpanded && (
                       <tr className={isDark ? 'bg-slate-900/60' : 'bg-slate-50/80'}>
-                        <td colSpan={9} className="p-3">
+                        <td colSpan={9} className="p-3.5 space-y-3">
                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                             <div>
-                              <label
-                                className={`block text-[11px] font-semibold mb-1 ${textMuted}`}
-                              >
-                                Şirket Unvanı (Opsiyonel)
+                              <label className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
+                                Şirket Unvanı
                               </label>
                               <input
                                 type="text"
                                 value={owner.companyName || ''}
                                 onChange={(e) =>
-                                  handleInlineOwnerFieldChange(owner.id, {
-                                    companyName: e.target.value,
-                                  })
+                                  handleInlineOwnerFieldChange(owner.id, { companyName: e.target.value })
                                 }
-                                placeholder="Kurumsal malik ise unvan"
+                                placeholder="Opsiyonel"
                                 className={compactInput}
                               />
                             </div>
                             <div>
-                              <label
-                                className={`block text-[11px] font-semibold mb-1 ${textMuted}`}
-                              >
+                              <label className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
                                 E-posta
                               </label>
                               <input
                                 type="email"
                                 value={owner.email || ''}
                                 onChange={(e) =>
-                                  handleInlineOwnerFieldChange(owner.id, {
-                                    email: e.target.value,
-                                  })
+                                  handleInlineOwnerFieldChange(owner.id, { email: e.target.value })
                                 }
                                 placeholder="ornek@posta.com"
                                 className={compactInput}
                               />
                             </div>
                             <div>
-                              <label
-                                className={`block text-[11px] font-semibold mb-1 ${textMuted}`}
-                              >
+                              <label className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
                                 Mevcut Bağımsız Bölüm
                               </label>
                               <input
                                 type="text"
                                 value={owner.existingUnitInfo || ''}
                                 onChange={(e) =>
-                                  handleInlineOwnerFieldChange(owner.id, {
-                                    existingUnitInfo: e.target.value,
-                                  })
+                                  handleInlineOwnerFieldChange(owner.id, { existingUnitInfo: e.target.value })
                                 }
-                                placeholder="Örn: 2. Kat Daire 4 · 105 m²"
+                                placeholder="Örn: 2. Kat Daire 4"
                                 className={compactInput}
                               />
                             </div>
                             <div>
-                              <label
-                                className={`block text-[11px] font-semibold mb-1 ${textMuted}`}
-                              >
+                              <label className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
                                 Özel Anlaşma Notu
                               </label>
                               <input
                                 type="text"
                                 value={owner.specialAgreement || ''}
                                 onChange={(e) =>
-                                  handleInlineOwnerFieldChange(owner.id, {
-                                    specialAgreement: e.target.value,
-                                  })
+                                  handleInlineOwnerFieldChange(owner.id, { specialAgreement: e.target.value })
                                 }
-                                placeholder="Anlaşma açıklaması"
+                                placeholder="Opsiyonel"
                                 className={compactInput}
                               />
                             </div>
                           </div>
-                          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                            <label className={textBody}>Mevcut tapu hissesi (%)
-                              <input type="number" min={0} max={100} step="0.01" className={compactInput} value={owner.originalSharePercent ?? owner.sharePercent ?? ''} onChange={e=>handleInlineOwnerFieldChange(owner.id,{originalSharePercent:Math.max(0,Math.min(100,Number(e.target.value)))})}/>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                            <label className={textBody}>
+                              <span className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
+                                Mevcut Tapu Hissesi (%)
+                              </span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                step="0.01"
+                                className={compactInput}
+                                value={owner.originalSharePercent ?? owner.sharePercent ?? ''}
+                                onChange={(e) =>
+                                  handleInlineOwnerFieldChange(owner.id, {
+                                    originalSharePercent: Math.max(0, Math.min(100, Number(e.target.value))),
+                                  })
+                                }
+                              />
                             </label>
-                            <label className={textBody}>Mevcut bağımsız bölüm alanı (m²)
-                              <input type="number" min={0} step="0.01" className={compactInput} value={owner.originalUnitArea ?? ''} onChange={e=>handleInlineOwnerFieldChange(owner.id,{originalUnitArea:Math.max(0,Number(e.target.value))})}/>
+                            <label className={textBody}>
+                              <span className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
+                                Mevcut BB Alanı (m²)
+                              </span>
+                              <input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                className={compactInput}
+                                value={owner.originalUnitArea ?? ''}
+                                onChange={(e) =>
+                                  handleInlineOwnerFieldChange(owner.id, {
+                                    originalUnitArea: Math.max(0, Number(e.target.value)),
+                                  })
+                                }
+                              />
                             </label>
-                            <label className={textBody}>Ödeme anlaşması
-                              <select className={compactInput} value={owner.paymentAgreementMode || 'standard'} onChange={e=>handleInlineOwnerFieldChange(owner.id,{paymentAgreementMode:e.target.value as LandownerItem['paymentAgreementMode']})}>
-                                <option value="standard">Standart hesap</option><option value="cashOnly">Tam nakit</option><option value="supportAndCash">Hibe + kredi + nakit</option><option value="transferAndCash">Alan devri + kalan ödeme</option><option value="supportOnly">Sadece hibe ve kredi</option><option value="fullExchange">Tam kat karşılığı</option>
+                            <label className={textBody}>
+                              <span className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
+                                Ödeme Anlaşması
+                              </span>
+                              <select
+                                className={compactInput}
+                                value={owner.paymentAgreementMode || 'standard'}
+                                onChange={(e) =>
+                                  handleInlineOwnerFieldChange(owner.id, {
+                                    paymentAgreementMode: e.target.value as LandownerItem['paymentAgreementMode'],
+                                  })
+                                }
+                              >
+                                <option value="standard">Standart hesap</option>
+                                <option value="cashOnly">Tam nakit</option>
+                                <option value="supportAndCash">Hibe + kredi + nakit</option>
+                                <option value="transferAndCash">Alan devri + kalan ödeme</option>
+                                <option value="supportOnly">Sadece hibe ve kredi</option>
+                                <option value="fullExchange">Tam kat karşılığı</option>
                               </select>
                             </label>
-                            {owner.paymentAgreementMode === 'supportOnly' && <p className="text-amber-600">Malik bölümünde hibe veya kredi seçili olmalıdır; aksi halde hesap taslaktır.</p>}
-                            {owner.paymentAgreementMode && !['standard','supportOnly','fullExchange'].includes(owner.paymentAgreementMode) && <label className={textBody}>Anlaşılan nakit (TL, peşinat dahil)
-                              <input type="number" min={0} step={1} className={compactInput} value={owner.agreedCashPayment ?? ''} onChange={e=>handleInlineOwnerFieldChange(owner.id,{agreedCashPayment:Math.max(0,Number(e.target.value))})}/>
-                            </label>}
+                            {owner.paymentAgreementMode &&
+                              !['standard', 'supportOnly', 'fullExchange'].includes(
+                                owner.paymentAgreementMode
+                              ) && (
+                                <label className={textBody}>
+                                  <span className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
+                                    Anlaşılan Nakit (TL)
+                                  </span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    step={1}
+                                    className={compactInput}
+                                    value={owner.agreedCashPayment ?? ''}
+                                    onChange={(e) =>
+                                      handleInlineOwnerFieldChange(owner.id, {
+                                        agreedCashPayment: Math.max(0, Number(e.target.value)),
+                                      })
+                                    }
+                                  />
+                                </label>
+                              )}
                           </div>
-                          <div className="mt-3 rounded-lg border border-slate-300 p-3 space-y-2 text-xs">
-                            <div className="font-semibold">Yeni daireden müteahhide alan devri</div>
-                            <p className={textMuted}>Devredilen alan, aynı katta ayrı bir müteahhit bölümü oluşturur. Hibe/kredi seçimi mevcut malik bölümünde yapılır.</p>
-                            {(params.flats || []).filter(f=>f.ownerId===owner.id && !f.isContractorShare && !contractorSet.has(f.id) && (!f.flatType || f.flatType==='standard') && f.floorNumber!==undefined).map(f=><div key={f.id} className="flex flex-wrap items-center gap-2">
-                              <span>{formatIndependentUnitTitle(f)} · {f.area} m²</span>
-                              <input type="number" aria-label="Devredilecek alan" min={0.01} max={f.area} step="0.01" placeholder="Devredilecek m²" className={smallNumInputClass} value={transferDrafts[f.id] ?? ''} onChange={e=>setTransferDrafts(prev=>({...prev,[f.id]:e.target.value}))}/>
-                              <button type="button" className="px-3 py-2 rounded-lg bg-indigo-600 text-white font-semibold" onClick={()=>{try {onChangeParams(splitOwnerUnitForContractor(params,f.id,Number(transferDrafts[f.id])));setTransferError('');setTransferDrafts(prev=>({...prev,[f.id]:''}));} catch(e){setTransferError(e instanceof Error?e.message:'Alan devri yapılamadı.');}}}>Bölümü ayır</button>
-                            </div>)}
-                            {(params.flats || []).filter(f=>f.transferredFromOwnerId===owner.id).map(f=><p key={f.id} className="font-semibold text-emerald-600">Müteahhide ayrılan: {f.area} m² · Bölüm {f.id}</p>)}
-                            {transferError && <p role="alert" className="text-red-600">{transferError}</p>}
+
+                          {owner.paymentAgreementMode === 'supportOnly' && (
+                            <p className="text-xs text-amber-600">
+                              Malik bölümünde hibe veya kredi seçili olmalıdır.
+                            </p>
+                          )}
+
+                          {/* Müteahhide Alan Devri */}
+                          <div className={`rounded-lg border p-3 space-y-2 text-xs ${subSurface}`}>
+                            <div className={`font-semibold ${textTitle}`}>
+                              Müteahhide Alan / Bölüm Devri
+                            </div>
+                            {(params.flats || [])
+                              .filter(
+                                (f) =>
+                                  f.ownerId === owner.id &&
+                                  !f.isContractorShare &&
+                                  !contractorSet.has(f.id) &&
+                                  (!f.flatType || f.flatType === 'standard') &&
+                                  f.floorNumber !== undefined
+                              )
+                              .map((f) => (
+                                <div key={f.id} className="flex flex-wrap items-center gap-2">
+                                  <span className={textBody}>
+                                    {formatIndependentUnitTitle(f)} · {f.area} m²
+                                  </span>
+                                  <input
+                                    type="number"
+                                    aria-label="Devredilecek alan"
+                                    min={0.01}
+                                    max={f.area}
+                                    step="0.01"
+                                    placeholder="m²"
+                                    className={smallNumInputClass}
+                                    value={transferDrafts[f.id] ?? ''}
+                                    onChange={(e) =>
+                                      setTransferDrafts((prev) => ({
+                                        ...prev,
+                                        [f.id]: e.target.value,
+                                      }))
+                                    }
+                                  />
+                                  <button
+                                    type="button"
+                                    className="min-h-8 px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
+                                    onClick={() => {
+                                      try {
+                                        onChangeParams(
+                                          splitOwnerUnitForContractor(
+                                            params,
+                                            f.id,
+                                            Number(transferDrafts[f.id])
+                                          )
+                                        );
+                                        setTransferError('');
+                                        setTransferDrafts((prev) => ({ ...prev, [f.id]: '' }));
+                                      } catch (err) {
+                                        setTransferError(
+                                          err instanceof Error ? err.message : 'Alan devri yapılamadı.'
+                                        );
+                                      }
+                                    }}
+                                  >
+                                    Bölümü Ayır
+                                  </button>
+                                </div>
+                              ))}
+                            {(params.flats || [])
+                              .filter((f) => f.transferredFromOwnerId === owner.id)
+                              .map((f) => (
+                                <p key={f.id} className="font-semibold text-emerald-600">
+                                  Müteahhide ayrılan: {f.area} m² · Bölüm {f.id}
+                                </p>
+                              ))}
+                            {transferError && (
+                              <p role="alert" className="text-rose-600">
+                                {transferError}
+                              </p>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -915,11 +908,6 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
               >
                 <td colSpan={4} className="py-2.5 px-3">
                   <span className={textMuted}>Toplam ({registeredLandownerCount} Malik)</span>
-                  {(params.landArea || 0) > 0 && (
-                    <span className={`ml-2 text-[11px] font-normal ${textMuted}`}>
-                      · Parsel Alanı: {formatLandAreaSqmDisplay(Number(params.landArea))} m² (arsa payı hesabı)
-                    </span>
-                  )}
                 </td>
                 <td
                   className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
@@ -941,50 +929,24 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                 </td>
                 <td className="py-2.5 px-3 text-center text-[11px] font-mono tabular-nums whitespace-nowrap">
                   <span className={isDark ? 'text-emerald-300' : 'text-emerald-700'}>
-                    {totalAssignedOwnerUnits} Bölüm
+                    {totalAssignedOwnerUnits} BB
                   </span>
                 </td>
                 <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                  {totalAssignedOwnerArea > 0 ? (
-                    <span className={isDark ? 'text-indigo-300' : 'text-indigo-700'}>
-                      {totalAssignedOwnerArea.toLocaleString('tr-TR', {
-                        maximumFractionDigits: 2,
-                      })}{' '}
-                      m²
-                    </span>
-                  ) : (
-                    <span className={textMuted}>—</span>
-                  )}
+                  {totalAssignedOwnerArea > 0
+                    ? `${totalAssignedOwnerArea.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²`
+                    : '—'}
                 </td>
                 <td className="py-2.5 px-3 text-right text-[11px] font-mono tabular-nums whitespace-nowrap">
-                  <span className={isDark ? 'text-emerald-300' : 'text-emerald-700'}>
-                    {registeredLandownerCount} Malik
-                  </span>
-                  <span className={`mx-1.5 ${textMuted}`} aria-hidden="true">
-                    ·
-                  </span>
-                  <span className={textBody}>
-                    {totalIndependentUnitsCount} BB
-                  </span>
                   {contractorUnitsCount > 0 && (
-                    <>
-                      <span className={`mx-1.5 ${textMuted}`} aria-hidden="true">
-                        ·
-                      </span>
-                      <span className={isDark ? 'text-indigo-300' : 'text-indigo-700'}>
-                        {contractorUnitsCount} Müteahhit
-                      </span>
-                    </>
+                    <span className={isDark ? 'text-indigo-300' : 'text-indigo-700'}>
+                      {contractorUnitsCount} Müteahhit
+                    </span>
                   )}
                   {unassignedOwnerUnitsCount > 0 && (
-                    <>
-                      <span className={`mx-1.5 ${textMuted}`} aria-hidden="true">
-                        ·
-                      </span>
-                      <span className={isDark ? 'text-amber-300' : 'text-amber-700'}>
-                        {unassignedOwnerUnitsCount} Atanmamış
-                      </span>
-                    </>
+                    <span className={`ml-2 ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                      {unassignedOwnerUnitsCount} Boş
+                    </span>
                   )}
                 </td>
               </tr>
@@ -993,113 +955,26 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
         </div>
       )}
 
-      {/* Bağımsız Bölüm Tahsis & Ortak Alan Ayrım Özeti */}
-      {(totalIndependentUnitsCount > 0 || summary.totalConstructionAreaSqm > 0) && (
-        <div className={`rounded-xl border p-3.5 space-y-2.5 text-xs ${subSurface}`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums">
-              <span className={`font-semibold ${textTitle}`}>
-                Kayıtlı Malik: {registeredLandownerCount}
-              </span>
-              <span className={textMuted} aria-hidden="true">·</span>
-              <span className={`font-semibold ${textTitle}`}>
-                Toplam Bağımsız Bölüm: {totalIndependentUnitsCount}
-              </span>
-              <span className={textMuted} aria-hidden="true">·</span>
-              <span className={isDark ? 'text-emerald-300' : 'text-emerald-700'}>
-                Tahsisli Malik BB: {totalAssignedOwnerUnits} ({totalAssignedOwnerArea.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²)
-              </span>
-              {contractorUnitsCount > 0 && (
-                <>
-                  <span className={textMuted} aria-hidden="true">·</span>
-                  <span className={isDark ? 'text-indigo-300' : 'text-indigo-700'}>
-                    Müteahhit BB: {contractorUnitsCount} ({summary.contractorUnitsAreaSqm.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²)
-                  </span>
-                </>
-              )}
-              {unassignedOwnerUnitsCount > 0 && (
-                <>
-                  <span className={textMuted} aria-hidden="true">·</span>
-                  <span className={`font-semibold ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
-                    Tahsis Edilmemiş BB: {unassignedOwnerUnitsCount} ({summary.unassignedUnitsAreaSqm.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²)
-                  </span>
-                </>
-              )}
-            </div>
-          </div>
-
-          {unassignedOwnerUnitsCount > 0 && (
-            <div
-              className={`rounded-lg border px-3 py-2 text-[11px] flex flex-wrap items-center gap-1.5 ${
-                isDark
-                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
-                  : 'bg-amber-50 border-amber-200 text-amber-900'
-              }`}
-            >
-              <strong className="font-bold">Tahsis Edilmemiş Bağımsız Bölümler:</strong>
-              <span>
-                {summary.unassignedUnits
-                  .map(
-                    (u) =>
-                      `${formatIndependentUnitTitle(u)} (${(u.area || 0).toLocaleString('tr-TR', {
-                        maximumFractionDigits: 2,
-                      })} m²)`
-                  )
-                  .join(', ')}
-              </span>
-            </div>
-          )}
-
-          {summary.totalConstructionAreaSqm > 0 && (
-            <div
-              className={`pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] ${dividerClass}`}
-            >
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums">
-                <span className={textBody}>
-                  <strong>Bağımsız Bölüm Alanları Toplamı:</strong>{' '}
-                  {summary.totalIndependentUnitsAreaSqm.toLocaleString('tr-TR', {
+      {/* Yalnızca Atanmamış Bölüm Varsa Tek Satır Uyarı */}
+      {unassignedOwnerUnitsCount > 0 && (
+        <div
+          className={`rounded-xl border px-3.5 py-2 text-xs flex flex-wrap items-center gap-1.5 ${
+            isDark
+              ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          <strong className="font-semibold">Atanmamış Bölümler:</strong>
+          <span>
+            {summary.unassignedUnits
+              .map(
+                (u) =>
+                  `${formatIndependentUnitTitle(u)} (${(u.area || 0).toLocaleString('tr-TR', {
                     maximumFractionDigits: 2,
-                  })}{' '}
-                  m²
-                </span>
-                <span className={textMuted} aria-hidden="true">·</span>
-                <span className={textBody}>
-                  <strong>Toplam İnşaat Alanı:</strong>{' '}
-                  {summary.totalConstructionAreaSqm.toLocaleString('tr-TR', {
-                    maximumFractionDigits: 2,
-                  })}{' '}
-                  m²
-                </span>
-                {Math.abs(summary.commonAreaDifferenceSqm) >= 0.01 && (
-                  <>
-                    <span className={textMuted} aria-hidden="true">·</span>
-                    <span
-                      className={`font-semibold ${
-                        summary.commonAreaDifferenceSqm > 0
-                          ? isDark
-                            ? 'text-sky-300'
-                            : 'text-sky-800'
-                          : isDark
-                          ? 'text-amber-300'
-                          : 'text-amber-800'
-                      }`}
-                    >
-                      {summary.commonAreaDifferenceSqm > 0
-                        ? `Ortak Alan Farkı: +${summary.commonAreaDifferenceSqm.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²`
-                        : `Alan Farkı: ${summary.commonAreaDifferenceSqm.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²`}
-                    </span>
-                  </>
-                )}
-              </div>
-              {Math.abs(summary.commonAreaDifferenceSqm) >= 0.01 && (
-                <p className={`text-[11px] leading-relaxed ${textMuted}`}>
-                  {summary.commonAreaDifferenceSqm > 0
-                    ? 'Toplam inşaat alanı ile bağımsız bölüm alanları arasındaki fark; bodrum/sığınak, otopark, merdiven, asansör ve giriş holü gibi ortak alanlardan kaynaklanır. Bu iki alan değeri birbirinin yerine kullanılmaz.'
-                    : 'Bağımsız bölüm brüt alanları toplamı, hesaplanan toplam inşaat alanını aşıyor; bağımsız bölüm metrekarelerini kontrol edin.'}
-                </p>
-              )}
-            </div>
-          )}
+                  })} m²)`
+              )
+              .join(', ')}
+          </span>
         </div>
       )}
     </section>

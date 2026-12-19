@@ -85,6 +85,8 @@ const isPlaceholderOwnerName = (name?: string): boolean => {
   return /^(atanmamış|atanmamis|boş|bos|seçilmedi|secilmedi|-)$/i.test(trimmed);
 };
 
+export type Stage4SubTab = 'landowners' | 'units' | 'payments';
+
 interface OwnersTabProps {
   params: ProjectParams;
   results: CalculationResult;
@@ -96,6 +98,9 @@ interface OwnersTabProps {
   onNavigateToOffer?: () => void;
   onNavigateToPricing?: () => void;
   onNavigateToLandowners?: () => void;
+  landownerRegistrySlot?: React.ReactNode;
+  requestedSubTab?: Stage4SubTab;
+  requestedSubTabNonce?: number;
 }
 
 type FilterType = 'all' | 'owners' | 'contractor' | 'unassigned' | 'withDebt' | 'paid' | 'withCredit' | 'shops';
@@ -110,10 +115,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   theme = 'light',
   onChangeParams,
   onCalculate,
-  onNavigateToUnits,
-  onNavigateToCost,
-  onNavigateToOffer,
   onNavigateToLandowners,
+  landownerRegistrySlot,
+  requestedSubTab,
+  requestedSubTabNonce,
 }) => {
   const { profile } = useCompanyProfile();
   const companySupport = profile.urbanTransformationSupport ?? DEFAULT_URBAN_SUPPORT_REFERENCE;
@@ -279,13 +284,31 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     });
   };
 
-  // States to toggle sections on the unified single screen
-  const [isStagesOpen, setIsStagesOpen] = useState(false);
-  const [isSerefiyeOpen, setIsSerefiyeOpen] = useState(false);
+  // Unified 3-tab layout state (Malikler & Hisseler | Bölüm Tahsis & 6306 | Ödeme Planı & Şerefiye)
+  const [activeSubTab, setActiveSubTab] = useState<Stage4SubTab>(() =>
+    requestedSubTab || (landownerRegistrySlot ? 'landowners' : 'units')
+  );
+  useEffect(() => {
+    if (requestedSubTab) {
+      setActiveSubTab(requestedSubTab);
+    }
+  }, [requestedSubTab, requestedSubTabNonce]);
+
+  const handleGoToLandowners = () => {
+    if (landownerRegistrySlot) {
+      setActiveSubTab('landowners');
+      return;
+    }
+    onNavigateToLandowners?.();
+  };
+
+  // States to toggle sections inside sub-tabs
+  const [isStagesOpen, setIsStagesOpen] = useState(true);
+  const [isSerefiyeOpen, setIsSerefiyeOpen] = useState(true);
   const [isOwnersGridOpen, setIsOwnersGridOpen] = useState(true);
   const [isBulkControlOpen, setIsBulkControlOpen] = useState(false);
 
-  // Stage 4: Landowner Registry Overview & Scenario Panel States
+  // Standalone fallback & Scenario Panel States
   const [isLandownerPanelOpen, setIsLandownerPanelOpen] = useState(true);
   const [isScenarioPanelOpen, setIsScenarioPanelOpen] = useState(false);
   const [allocationNotice, setAllocationNotice] = useState<string | null>(null);
@@ -1868,164 +1891,131 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   const selectedFlatResult = results.flatResults?.find((f) => f.id === selectedFlatId);
 
   return (
-    <div className="space-y-5 animate-fade-in print:p-0">
-      {/* 1. ÜST BAŞLIK, PAYLAŞIM ÖZETİ & AKILLI KONTROL ŞERİDİ */}
-      <div className={`p-5 rounded-3xl border ${cardBg} shadow-sm space-y-5`}>
-        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center shrink-0">
-              <Users className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className={`text-sm font-bold uppercase tracking-wider ${titleText}`}>
-                  Malikler ve Kat Karşılığı Paylaşım Yönetimi
-                </h2>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${isDark ? 'bg-slate-800 text-slate-200 border-slate-700' : 'bg-slate-100 text-slate-700 border-slate-200'}`}>
-                  {params.projectModel === 'contractorShare'
-                    ? 'Kat Karşılığı Modeli'
-                    : params.projectModel === 'urbanTransformation'
-                    ? 'Kentsel Dönüşüm'
-                    : params.projectModel === 'contractorService'
-                    ? 'Müteahhitlik Hizmeti'
-                    : 'Nakit / Hakediş'}
-                </span>
-              </div>
-              <p className={`text-xs mt-0.5 ${mutedText}`}>
-                Arsa maliklerini, hisse oranlarını, müteahhit payını ve bağımsız bölüm tahsislerini tek merkezden yönetin.
-              </p>
-              {params.flats.some((flat) => flat.flatType === 'shop' && flat.hasBasementAnnex) && (
-                <div className={`mt-2 max-w-2xl rounded-lg border px-3 py-2 text-[10px] font-medium ${isDark ? 'border-indigo-500/30 bg-indigo-500/10 text-indigo-200' : 'border-indigo-200 bg-indigo-50 text-indigo-900'}`}>
-                  Zemin + bodrum eklentili dükkânlar <strong>1 bağımsız bölüm (tek tapu)</strong> olarak izlenir; bağlantılı bodrum katı <em>bağımlı eklenti</em> olarak toplam metrekareye dahildir.
-                </div>
-              )}
-            </div>
+    <div className="space-y-4 animate-fade-in print:p-0">
+      {/* Tek Merkezli 4. Aşama Başlık, Kompakt Özet ve 3 Sekmeli Gezinme */}
+      <div className={`rounded-2xl border ${cardBg} shadow-xs overflow-hidden`}>
+        <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+            <h2 className={`text-base sm:text-lg font-bold tracking-tight ${strongText}`}>
+              {landownerRegistrySlot ? '4. Malik Kayıt, Tahsis ve Paylaşım' : 'Malikler ve Paylaşım'}
+            </h2>
+            <span
+              className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
+                isDark
+                  ? 'bg-slate-800 text-slate-300 border-slate-700'
+                  : 'bg-slate-100 text-slate-700 border-slate-200'
+              }`}
+            >
+              {params.projectModel === 'contractorShare'
+                ? 'Kat Karşılığı'
+                : params.projectModel === 'urbanTransformation'
+                ? 'Kentsel Dönüşüm'
+                : params.projectModel === 'contractorService'
+                ? 'Müteahhitlik'
+                : 'Nakit / Hakediş'}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleExportCSV}
-              className={`flex items-center gap-1.5 px-3.5 py-2 font-bold text-xs rounded-xl border shadow-xs transition-all cursor-pointer ${
+              className={`min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-xs rounded-xl border transition-colors cursor-pointer ${
                 isDark
                   ? 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
                   : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
               }`}
-              title="Kat Malikleri Hakediş ve Ödeme Planını Excel / CSV Olarak İndir"
+              title="Excel / CSV İndir"
             >
               <Download className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Excel / CSV İndir</span>
+              <span>Excel</span>
             </button>
             <button
               type="button"
               onClick={() => handleOpenReport()}
-              className={`flex items-center gap-1.5 px-3.5 py-2 font-bold text-xs rounded-xl border shadow-xs transition-all cursor-pointer ${
+              className={`min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-xs rounded-xl border transition-colors cursor-pointer ${
                 isDark
-                  ? 'bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border-indigo-500/40'
+                  ? 'bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 border-indigo-500/35'
                   : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
               }`}
-              title="Resmi A4 Kat Maliki Taahhütnamesi ve Genel Kurul Raporunu Aç"
+              title="Resmi A4 Malik Raporu"
             >
               <Printer className="w-3.5 h-3.5 text-indigo-500" />
-              <span>Resmi A4 Malik Raporu</span>
+              <span>A4 Rapor</span>
             </button>
           </div>
         </div>
 
-        {/* 4 Karar KPI Kartı: Malik Payı, Müteahhit Payı, Malik & Hisse Kontrolü, Finansal Durum */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <div className={`p-4 rounded-2xl border ${innerCardBg} space-y-1`}>
-            <span className={`block text-[10px] uppercase font-bold tracking-wider ${mutedText}`}>Arsa Malikleri Payı</span>
-            <div className="flex items-baseline justify-between gap-2">
-              <span className={`text-lg font-extrabold font-mono ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
-                {shareAudit.ownerUnitsCount} Bölüm
-              </span>
-              <span className={`text-xs font-bold font-mono px-2 py-0.5 rounded-md border ${isDark ? 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30' : 'text-emerald-800 bg-emerald-50 border-emerald-200'}`}>
-                %{shareAudit.actualOwnerSharePct.toFixed(1)}
-              </span>
-            </div>
-            <span className={`block text-[11px] font-mono ${mutedText}`}>
-              {Math.round(shareAudit.ownerArea).toLocaleString('tr-TR')} m² • ~{Math.round(shareAudit.ownerEstimatedVal).toLocaleString('tr-TR')} ₺
-            </span>
-          </div>
-
-          <div className={`p-4 rounded-2xl border ${innerCardBg} space-y-1`}>
-            <span className={`block text-[10px] uppercase font-bold tracking-wider ${mutedText}`}>Müteahhit Payı</span>
-            <div className="flex items-baseline justify-between gap-2">
-              <span className={`text-lg font-extrabold font-mono ${isDark ? 'text-indigo-400' : 'text-indigo-700'}`}>
-                {shareAudit.contractorUnitsCount} Bölüm
-              </span>
-              <span className={`text-xs font-bold font-mono px-2 py-0.5 rounded-md border ${isDark ? 'text-indigo-300 bg-indigo-500/15 border-indigo-500/30' : 'text-indigo-800 bg-indigo-50 border-indigo-200'}`}>
-                %{shareAudit.actualContractorSharePct.toFixed(1)}
-              </span>
-            </div>
-            <span className={`block text-[11px] font-mono ${mutedText}`}>
-              {params.projectModel === 'contractorShare'
-                ? `${Math.round(shareAudit.contractorArea).toLocaleString('tr-TR')} m² (Hedef: %${shareAudit.targetContractorRate})`
-                : `${Math.round(shareAudit.contractorArea).toLocaleString('tr-TR')} m² • ~${Math.round(shareAudit.contractorEstimatedVal).toLocaleString('tr-TR')} ₺`}
-            </span>
-          </div>
-
-          <div className={`p-4 rounded-2xl border ${innerCardBg} space-y-1`}>
-            <span className={`block text-[10px] uppercase font-bold tracking-wider ${mutedText}`}>Malik &amp; Hisse Kontrolü</span>
-            <div className="flex items-baseline justify-between gap-2">
-              <span className={`text-lg font-extrabold font-mono ${strongText}`}>
-                {landowners.length} Malik
-              </span>
+        {/* Kompakt 4 Sütunlu Tek Satır Özet Bandı */}
+        <div
+          className={`grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x border-t text-xs tabular-nums ${
+            isDark
+              ? 'border-slate-800 divide-slate-800 bg-slate-950/40'
+              : 'border-slate-200/80 divide-slate-200/80 bg-slate-50/50'
+          }`}
+        >
+          <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+            <span className={mutedText}>Malikler</span>
+            <span className="font-mono font-bold">
+              <span className={strongText}>{landowners.length}</span>
               <span
-                className={`text-xs font-bold font-mono px-2 py-0.5 rounded-md border ${
-                  landowners.length === 0
+                className={`ml-1.5 text-[11px] ${
+                  shareAudit.shareTotalMismatch
                     ? isDark
-                      ? 'bg-slate-800 text-slate-300 border-slate-700'
-                      : 'bg-slate-100 text-slate-600 border-slate-200'
-                    : shareAudit.shareTotalMismatch
-                    ? isDark
-                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                      : 'bg-amber-50 text-amber-800 border-amber-300'
+                      ? 'text-amber-300'
+                      : 'text-amber-700'
                     : isDark
-                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    ? 'text-emerald-400'
+                    : 'text-emerald-700'
                 }`}
               >
-                %{formatTotalSharePercentDisplay(shareAudit.totalLandownerSharePct)} Hisse
+                %{formatTotalSharePercentDisplay(shareAudit.totalLandownerSharePct)}
               </span>
-            </div>
-            <span className={`block text-[11px] ${mutedText}`}>
-              {shareAudit.unassignedCount > 0 ? (
-                <strong className={isDark ? 'text-amber-300' : 'text-amber-700'}>{shareAudit.unassignedCount} bağımsız bölüm atanmamış</strong>
-              ) : (
-                <span className={`font-semibold ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>Tüm bölümler atanmış</span>
-              )}
             </span>
           </div>
 
-          <div className={`p-4 rounded-2xl border ${innerCardBg} space-y-1`}>
-            <span className={`block text-[10px] uppercase font-bold tracking-wider ${mutedText}`}>
-              {params.projectModel === 'contractorShare' ? 'Ek Peşinat / Bakiye' : 'Ödeme & Destek Dengesi'}
+          <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+            <span className={mutedText}>Malik Payı</span>
+            <span className={`font-mono font-bold ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+              {shareAudit.ownerUnitsCount} BB · %{shareAudit.actualOwnerSharePct.toFixed(0)}
             </span>
-            <span className={`block text-lg font-extrabold font-mono ${isDark ? 'text-amber-400' : 'text-amber-700'}`}>
-              {totalRemainingDebt.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} <span className="text-xs">₺</span>
+          </div>
+
+          <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+            <span className={mutedText}>Müteahhit</span>
+            <span className={`font-mono font-bold ${isDark ? 'text-indigo-400' : 'text-indigo-700'}`}>
+              {shareAudit.contractorUnitsCount} BB · %{shareAudit.actualContractorSharePct.toFixed(0)}
             </span>
-            <span className={`block text-[10px] font-mono ${mutedText}`}>
-              Peşinat: {totalDownPayments.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺ • Destek: {totalStateSupport.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺
+          </div>
+
+          <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+            <span className={mutedText}>Kalan Bakiye</span>
+            <span className={`font-mono font-bold ${isDark ? 'text-amber-400' : 'text-amber-700'}`}>
+              {totalRemainingDebt.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺
             </span>
           </div>
         </div>
 
-        {/* Kritik Paylaşım & Eksik Bilgi Uyarı Şeridi (Yalnızca gerçek sorun varsa görünür) */}
+        {/* Kritik Uyarı Şeridi (Yalnızca Sorun Varsa) */}
         {(shareAudit.unassignedCount > 0 ||
           shareAudit.shareTotalMismatch ||
           (params.projectModel === 'contractorShare' && Math.abs(shareAudit.contractorTargetDeviation) > 5) ||
           allocationNotice) && (
-          <div className="space-y-2">
+          <div className={`px-4 py-2.5 border-t space-y-2 ${isDark ? 'border-slate-800' : 'border-slate-200/80'}`}>
             {allocationNotice && (
-              <div className="px-3.5 py-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-900 flex items-center justify-between gap-2">
+              <div
+                className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                  isDark
+                    ? 'bg-indigo-500/15 border-indigo-500/30 text-indigo-200'
+                    : 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                }`}
+              >
                 <span className="font-semibold">{allocationNotice}</span>
                 <button
                   type="button"
                   onClick={() => setAllocationNotice(null)}
                   aria-label="Bildirimi kapat"
-                  className="text-indigo-500 hover:text-indigo-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+                  className="p-0.5 rounded cursor-pointer opacity-75 hover:opacity-100"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -2035,31 +2025,37 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             {(shareAudit.unassignedCount > 0 ||
               shareAudit.shareTotalMismatch ||
               (params.projectModel === 'contractorShare' && Math.abs(shareAudit.contractorTargetDeviation) > 5)) && (
-              <div className="p-3 rounded-2xl bg-amber-50/90 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950">
+              <div
+                className={`px-3 py-2 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
+                  isDark
+                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                    : 'bg-amber-50 border-amber-200 text-amber-950'
+                }`}
+              >
                 <div className="flex flex-wrap items-center gap-3">
-                  <span className="font-bold flex items-center gap-1.5 text-amber-900">
-                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                    Paylaşım Kontrolü:
-                  </span>
+                  <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
                   {shareAudit.unassignedCount > 0 && (
                     <button
                       type="button"
                       onClick={() => {
+                        setActiveSubTab('units');
                         setActiveFilter('unassigned');
                       }}
-                      className="underline font-semibold text-amber-900 hover:text-indigo-700 cursor-pointer"
+                      className="underline font-semibold cursor-pointer"
                     >
-                      {shareAudit.unassignedCount} bölüm henüz atanmamış (Filtrele)
+                      {shareAudit.unassignedCount} bölüm atanmamış (Göster)
                     </button>
                   )}
                   {shareAudit.shareTotalMismatch && (
-                    <span className="font-semibold text-rose-800">
-                      • Malik arsa hisse toplamı %{formatTotalSharePercentDisplay(shareAudit.totalLandownerSharePct)} (%100 olmalı)
+                    <span className="font-semibold">
+                      Toplam hisse %{formatTotalSharePercentDisplay(shareAudit.totalLandownerSharePct)} (%100 olmalı)
                     </span>
                   )}
                   {params.projectModel === 'contractorShare' && Math.abs(shareAudit.contractorTargetDeviation) > 5 && (
-                    <span className="font-semibold text-amber-900">
-                      • Manuel müteahhit payı (%{shareAudit.actualContractorSharePct.toFixed(1)}) hedef orandan (%{shareAudit.targetContractorRate}) {shareAudit.contractorTargetDeviation > 0 ? '+' : ''}{shareAudit.contractorTargetDeviation}% sapıyor
+                    <span className="font-semibold">
+                      Müteahhit payı hedeften ({shareAudit.targetContractorRate}%){' '}
+                      {shareAudit.contractorTargetDeviation > 0 ? '+' : ''}
+                      {shareAudit.contractorTargetDeviation}% sapıyor
                     </span>
                   )}
                 </div>
@@ -2069,28 +2065,131 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                     onClick={handleNormalizeLandownerShares}
                     className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer"
                   >
-                    Hisseleri %100'e Dengele
+                    Hisseleri %100 Yap
                   </button>
                 )}
               </div>
             )}
           </div>
         )}
+
+        {/* 3 Temiz Alt Sekme Çubuğu */}
+        <div
+          role="tablist"
+          aria-label="Malik ve paylaşım bölümleri"
+          className={`px-4 pt-2 border-t flex items-center gap-1 overflow-x-auto no-scrollbar ${
+            isDark ? 'border-slate-800 bg-slate-900' : 'border-slate-200/80 bg-white'
+          }`}
+        >
+          {(
+            [
+              ...(landownerRegistrySlot
+                ? [{ id: 'landowners' as const, label: 'Malikler & Hisseler', count: landowners.length }]
+                : [{ id: 'landowners' as const, label: 'Malik Özeti', count: landowners.length }]),
+              { id: 'units' as const, label: 'Bölüm Tahsis & 6306', count: params.flats.length },
+              { id: 'payments' as const, label: 'Ödeme Planı & Şerefiye', count: null },
+            ]
+          ).map((tab) => {
+            const isActive = activeSubTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveSubTab(tab.id)}
+                className={`px-3.5 py-2.5 text-xs font-bold border-b-2 transition-colors inline-flex items-center gap-2 cursor-pointer whitespace-nowrap -mb-px ${
+                  isActive
+                    ? isDark
+                      ? 'border-indigo-400 text-indigo-300'
+                      : 'border-indigo-600 text-indigo-700'
+                    : isDark
+                    ? 'border-transparent text-slate-400 hover:text-slate-200'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tab.count !== null && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums ${
+                      isActive
+                        ? isDark
+                          ? 'bg-indigo-500/20 text-indigo-200'
+                          : 'bg-indigo-50 text-indigo-700'
+                        : isDark
+                        ? 'bg-slate-800 text-slate-400'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* TEK EKRAN BİRLEŞİK DÜZEN: Önce Malikler & Paylaşım Tablosu, ardından Ödeme Planı / Şerefiye Ayarları */}
-      <div className="flex flex-col gap-5">
-      {/* 4. ÖDEME PLANLARI VE HAKEDİŞ ORANLARI / TAKSİTLİ ÖDEME SEÇENEĞİ */}
-      <div className={`order-4 rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
+      {/* SEKME 1: MALİKLER & HİSSELER (4. AŞAMA ENTEGRE KAYIT DEFTERİ) */}
+      {activeSubTab === 'landowners' && landownerRegistrySlot && (
+        <div className={`rounded-2xl border ${cardBg} shadow-xs p-5 space-y-4`}>
+          {landownerRegistrySlot}
+
+          {results.ownerPaymentDistributionStatus !== 'notApplicable' && (
+            <div
+              className={`pt-4 border-t flex flex-wrap items-center justify-between gap-3 text-xs ${
+                isDark ? 'border-slate-800' : 'border-slate-200/80'
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className={`font-semibold ${titleText}`} htmlFor="ownerPaymentDistributionMode">
+                  Proje bedeli dağıtımı
+                </label>
+                <select
+                  id="ownerPaymentDistributionMode"
+                  disabled={params.customUnitLayout}
+                  value={params.customUnitLayout ? 'landShare' : (params.ownerPaymentDistributionMode ?? 'landShare')}
+                  onChange={(e) =>
+                    onChangeParams({ ownerPaymentDistributionMode: e.target.value as 'landShare' | 'unitArea' })
+                  }
+                  className={`min-h-9 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${inputBg}`}
+                >
+                  <option value="landShare">Tapu hissesine göre</option>
+                  <option value="unitArea">Bağımsız bölüm alanı ve fiyatına göre</option>
+                </select>
+              </div>
+              <span
+                className={
+                  results.ownerPaymentDistributionStatus === 'incomplete'
+                    ? 'text-amber-600 font-semibold'
+                    : mutedText
+                }
+              >
+                {results.ownerPaymentDistributionStatus === 'incomplete'
+                  ? 'Taslak: Hisse toplamı %100 ve tahsisler tamamlanınca netleşir.'
+                  : results.ownerPaymentDistributionStatus === 'agreement'
+                  ? 'Özel malik anlaşmaları aktif.'
+                  : 'Toplam proje bedeli dağıtıldı.'}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SEKMELİ İÇERİK ALANI */}
+      <div className="flex flex-col gap-4">
+      {/* ÖDEME PLANI ŞABLONU (SEKME 3) */}
+      {activeSubTab === 'payments' && (
+      <div className={`rounded-2xl border ${cardBg} shadow-xs overflow-hidden`}>
         <button
           type="button"
           onClick={() => setIsStagesOpen(!isStagesOpen)}
-          className={`w-full px-6 py-4 flex items-center justify-between text-left transition-colors border-b cursor-pointer ${accordionHeaderBg}`}
+          className={`w-full px-5 py-3.5 flex items-center justify-between text-left transition-colors border-b cursor-pointer ${accordionHeaderBg}`}
         >
           <div className="flex items-center gap-2.5">
             <Sliders className="w-4 h-4 text-emerald-500" />
-            <span className={`text-xs font-bold uppercase tracking-wider ${titleText}`}>
-              4. Ödeme Planı Şablonu (Fiziki Hakediş / Aylık Taksitli / Hibrit)
+            <span className={`text-sm font-bold ${titleText}`}>
+              Ödeme Planı Şablonu
             </span>
           </div>
           <span>{isStagesOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}</span>
@@ -2606,35 +2705,34 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           </div>
         )}
       </div>
+      )}
 
-      {/* 5. ŞEREFİYE & KAT/CEPHE DEĞERLEME VE ARSA PAYI (KMK) DENGESİ MODÜLÜ */}
-      <div className={`order-5 rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
+      {/* ŞEREFİYE & ARSA PAYI (KMK) DEĞERLEME (SEKME 3) */}
+      {activeSubTab === 'payments' && (
+      <div className={`rounded-2xl border ${cardBg} shadow-xs overflow-hidden`}>
         <button
           type="button"
           onClick={() => setIsSerefiyeOpen(!isSerefiyeOpen)}
-          className={`w-full px-6 py-4 flex items-center justify-between text-left transition-colors border-b cursor-pointer ${accordionHeaderBg}`}
+          className={`w-full px-5 py-3.5 flex items-center justify-between text-left transition-colors border-b cursor-pointer ${accordionHeaderBg}`}
         >
           <div className="flex items-center gap-2.5">
-            <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${isDark ? 'bg-amber-500/20 text-amber-300' : 'bg-amber-100 text-amber-700'}`}>
-              <Scale className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className={`text-xs font-bold uppercase tracking-wider ${titleText}`}>
-                  5. Şerefiye (Kat / Cephe / Manzara) &amp; Arsa Payı (KMK) Değerleme Modülü
-                </span>
-                <span className="text-slate-400" aria-hidden="true">·</span>
-                <span
-                  className={`text-[11px] font-semibold font-mono tabular-nums ${
-                    params.enableSerefiye
-                      ? isDark
-                        ? 'text-amber-300'
-                        : 'text-amber-800'
-                      : mutedText
-                  }`}
-                >
-                  Şerefiye: {params.enableSerefiye ? 'Aktif' : 'Kapalı'}
-                </span>
+            <Scale className={`w-4 h-4 shrink-0 ${isDark ? 'text-amber-400' : 'text-amber-600'}`} />
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className={`text-sm font-bold ${titleText}`}>
+                Şerefiye &amp; Arsa Payı (KMK) Dengeleme
+              </span>
+              <span className="text-slate-400" aria-hidden="true">·</span>
+              <span
+                className={`text-xs font-semibold font-mono tabular-nums ${
+                  params.enableSerefiye
+                    ? isDark
+                      ? 'text-amber-300'
+                      : 'text-amber-800'
+                    : mutedText
+                }`}
+              >
+                Şerefiye: {params.enableSerefiye ? 'Aktif' : 'Kapalı'}
+              </span>
                 <span className="text-slate-400" aria-hidden="true">·</span>
                 <span
                   className={`text-[11px] font-semibold font-mono tabular-nums ${
@@ -2647,10 +2745,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                 >
                   Arsa Payı: {params.enableLandShareBalancing ? 'Dengeleniyor' : 'Kapalı'}
                 </span>
-              </div>
-              <p className={`text-[11px] mt-0.5 ${mutedText}`}>
-                Kat farkı, güney/kuzey cephe çarpanları ve tapudaki arsa payı (hisse/payda) mahsuplaşmalarını yönetin.
-              </p>
             </div>
           </div>
           <span>{isSerefiyeOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}</span>
@@ -2860,9 +2954,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           </div>
         )}
       </div>
+      )}
 
-      {/* 1. PROJE ARSA MALİKLERİ ÖZETİ (4. Aşama Merkezi Kayıt Defteri) */}
-      <div className={`order-1 rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
+      {/* STANDALONE MALİK ÖZETİ (Yalnızca Stage 4 dışı bağımsız görünümde) */}
+      {activeSubTab === 'landowners' && !landownerRegistrySlot && (
+      <div className={`rounded-2xl border ${cardBg} shadow-xs overflow-hidden`}>
         <div className={`px-6 py-4 flex flex-wrap items-center justify-between gap-3 border-b ${accordionStaticHeaderBg}`}>
           <button
             type="button"
@@ -3116,36 +3212,30 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           </div>
         )}
       </div>
+      )}
 
-          {/* 3. KAT KARŞILIĞI PAYLAŞIM ÖZETİ & SENARYO KARŞILAŞTIRMA (Yalnızca Kat Karşılığı Modelinde Gösterilir) */}
-          {params.projectModel === 'contractorShare' && (
-          <div className={`order-3 rounded-3xl border ${cardBg} shadow-sm overflow-hidden`}>
+          {/* KAT KARŞILIĞI PAYLAŞIM & SENARYO KARŞILAŞTIRMA (SEKME 2 ALTI) */}
+          {activeSubTab === 'units' && params.projectModel === 'contractorShare' && (
+          <div className={`order-2 rounded-2xl border ${cardBg} shadow-xs overflow-hidden`}>
             <button
               type="button"
               onClick={() => setIsScenarioPanelOpen(!isScenarioPanelOpen)}
-              className={`w-full px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-left transition-colors border-b cursor-pointer ${accordionHeaderBg}`}
+              className={`w-full px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-left transition-colors border-b cursor-pointer ${accordionHeaderBg}`}
             >
               <div className="flex items-center gap-2.5">
-                <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${isDark ? 'bg-indigo-500/20 text-indigo-300' : 'bg-indigo-100 text-indigo-700'}`}>
-                  <PieChart className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className={`text-xs font-bold uppercase tracking-wider ${titleText}`}>
-                      3. Kat Karşılığı Paylaşım &amp; Senaryo Karşılaştırma
-                    </span>
-                    <span className="text-slate-400" aria-hidden="true">·</span>
-                    <span className={`text-[11px] font-semibold font-mono tabular-nums ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
-                      Fiili Malik: %{shareAudit.actualOwnerSharePct.toFixed(1)}
-                    </span>
-                    <span className="text-slate-400" aria-hidden="true">·</span>
-                    <span className={`text-[11px] font-semibold font-mono tabular-nums ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
-                      Fiili Müteahhit: %{shareAudit.actualContractorSharePct.toFixed(1)}
-                    </span>
-                  </div>
-                  <p className={`text-[11px] ${mutedText}`}>
-                    Hesaplanan hedef oranlar ile manuel bağımsız bölüm tahsislerinizi karşılaştırın; farklı paylaşım senaryolarını kıyaslayın.
-                  </p>
+                <PieChart className={`w-4 h-4 shrink-0 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className={`text-sm font-bold ${titleText}`}>
+                    Kat Karşılığı Senaryo Karşılaştırma
+                  </span>
+                  <span className="text-slate-400" aria-hidden="true">·</span>
+                  <span className={`text-xs font-semibold font-mono tabular-nums ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                    Malik: %{shareAudit.actualOwnerSharePct.toFixed(1)}
+                  </span>
+                  <span className="text-slate-400" aria-hidden="true">·</span>
+                  <span className={`text-xs font-semibold font-mono tabular-nums ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                    Müteahhit: %{shareAudit.actualContractorSharePct.toFixed(1)}
+                  </span>
                 </div>
               </div>
               <span>{isScenarioPanelOpen ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}</span>
@@ -3318,101 +3408,74 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           </div>
           )}
 
-          {/* 2. KAT DAĞILIMI, BAĞIMSIZ BÖLÜM PAYLAŞIM TABLOSU VE BİNA ŞEMASI */}
+          {/* BÖLÜM TAHSİS & KAT DAĞILIMI (SEKME 2) */}
+          {activeSubTab === 'units' && (
           <div
             id="stage3FlatsMatrixSection"
             tabIndex={-1}
-            className={`order-2 rounded-3xl border ${cardBg} shadow-sm overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-indigo-500`}
+            className={`order-1 rounded-2xl border ${cardBg} shadow-xs overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-indigo-500`}
           >
-        <div className={`w-full px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 border-b ${accordionStaticHeaderBg}`}>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setIsOwnersGridOpen(!isOwnersGridOpen)}
-              className="flex items-center gap-2.5 text-left cursor-pointer group"
-            >
-              <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${isDark ? 'bg-purple-500/20 text-purple-300' : 'bg-purple-100 text-purple-700'}`}>
-                <UserCheck className="w-4 h-4" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className={`text-xs font-bold uppercase tracking-wider ${titleText}`}>
-                    2. Kat Dağılımı, Bağımsız Bölüm Paylaşımı &amp; Ödeme Planı
-                  </span>
-                  <span className="text-slate-400" aria-hidden="true">·</span>
-                  <span className={`text-[11px] font-semibold font-mono tabular-nums ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>
-                    {params.flats.length} Bağımsız Bölüm · {contractorFlats.length} Müteahhit · {ownerFlats.length} Malik
-                  </span>
-                </div>
-                <p className={`text-[11px] ${mutedText}`}>
-                  Kat dağılımını, bina paylaşım şemasını, malik/müteahhit tahsisini, merkezi arsa payını, peşinat ve 6306 desteklerini tek merkezden yönetin.
-                </p>
-              </div>
-            </button>
+        <div className={`w-full px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border-b ${accordionStaticHeaderBg}`}>
+          <div className="flex items-center gap-2 flex-wrap">
+            <UserCheck className={`w-4 h-4 shrink-0 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+            <span className={`text-sm font-bold ${titleText}`}>
+              Bölüm Tahsis &amp; Kat Dağılımı
+            </span>
+            <span className="text-slate-400" aria-hidden="true">·</span>
+            <span className={`text-xs font-mono tabular-nums ${mutedText}`}>
+              {params.flats.length} BB · {ownerFlats.length} Malik · {contractorFlats.length} Müteahhit
+            </span>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap justify-end">
-            {/* Görünüm Modu Değiştirici */}
-            <div className={`flex items-center p-1 border rounded-xl shadow-xs ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}>
-              <button
-                type="button"
-                onClick={() => setViewMode('table')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  viewMode === 'table'
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : isDark
-                    ? 'text-slate-300 hover:text-white hover:bg-slate-800'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                }`}
-                title="Kompakt Excel Tablo Görünümü"
-              >
-                <TableIcon className="w-3.5 h-3.5" />
-                <span>Tablo (Excel)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('grid')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  viewMode === 'grid'
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : isDark
-                    ? 'text-slate-300 hover:text-white hover:bg-slate-800'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                }`}
-                title="Kart Görünümü"
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Kartlar</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('schematic')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  viewMode === 'schematic'
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : isDark
-                    ? 'text-slate-300 hover:text-white hover:bg-slate-800'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                }`}
-                title="Kat Bazlı Bina Paylaşım Şeması (PNG/PDF)"
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Bina Şeması</span>
-              </button>
-            </div>
-
+          {/* Görünüm Modu Değiştirici */}
+          <div className={`flex items-center p-1 border rounded-xl ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}>
             <button
               type="button"
-              onClick={() => setIsOwnersGridOpen(!isOwnersGridOpen)}
-              className="p-2 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+              onClick={() => setViewMode('table')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                viewMode === 'table'
+                  ? 'bg-indigo-600 text-white'
+                  : isDark
+                  ? 'text-slate-300 hover:text-white hover:bg-slate-800'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
             >
-              {isOwnersGridOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              <TableIcon className="w-3.5 h-3.5" />
+              <span>Tablo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                viewMode === 'grid'
+                  ? 'bg-indigo-600 text-white'
+                  : isDark
+                  ? 'text-slate-300 hover:text-white hover:bg-slate-800'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Kartlar</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('schematic')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                viewMode === 'schematic'
+                  ? 'bg-indigo-600 text-white'
+                  : isDark
+                  ? 'text-slate-300 hover:text-white hover:bg-slate-800'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Bina Şeması</span>
             </button>
           </div>
         </div>
 
         {isOwnersGridOpen && (
-          <div className="p-5 sm:p-6 space-y-4">
+          <div className="p-4 sm:p-5 space-y-4">
             {/* 1. BİRLEŞTİRİLMİŞ KOMPAKT KONTROL & FİLTRE ÇUBUĞU */}
             <div className="space-y-3">
               {/* Satır 1: Arama + Kat + Durum + Sıralama + Toplu İşlemler */}
@@ -3712,21 +3775,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                         </button>
                       )}
                     </div>
-                    {onNavigateToUnits && (
-                      <button
-                        type="button"
-                        onClick={onNavigateToUnits}
-                        className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
-                          isDark
-                            ? 'border-slate-700 bg-slate-900 text-indigo-300 hover:bg-slate-800'
-                            : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
-                        }`}
-                        title="Kat sayısı, katta daire sayısı, bodrum ve dükkân yapısını 3. aşamada düzenle"
-                      >
-                        <span>3. Aşama: Kat &amp; Bina Ayarları</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    )}
                   </div>
 
                   {/* Alt Bölüm B: Hibe, Kredi ve Toplu Peşinat */}
@@ -4938,31 +4986,17 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                               </option>
                                             ))}
                                           </select>
-                                          {onNavigateToLandowners && (
-                                            <button
-                                              type="button"
-                                              onClick={onNavigateToLandowners}
-                                              className={`p-1.5 rounded-lg border shrink-0 cursor-pointer ${
-                                                isDark
-                                                  ? 'bg-slate-800 hover:bg-indigo-500/20 text-slate-300 hover:text-indigo-200 border-slate-700'
-                                                  : 'bg-slate-50 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 border-slate-200'
-                                              }`}
-                                              title="Malik bilgilerini Malik Kayıt Defterinde düzenle"
-                                            >
-                                              <Edit3 className="w-3.5 h-3.5" />
-                                            </button>
-                                          )}
                                         </div>
 
-                                        {landowners.length === 0 && !isContractor && onNavigateToLandowners && (
+                                        {landowners.length === 0 && !isContractor && (landownerRegistrySlot || onNavigateToLandowners) && (
                                           <button
                                             type="button"
-                                            onClick={onNavigateToLandowners}
+                                            onClick={handleGoToLandowners}
                                             className={`text-[10px] font-semibold underline cursor-pointer ${
                                               isDark ? 'text-indigo-300 hover:text-indigo-200' : 'text-indigo-700 hover:text-indigo-900'
                                             }`}
                                           >
-                                            Kayıt defterinden malik tanımla →
+                                            Malik ekle
                                           </button>
                                         )}
 
@@ -4997,20 +5031,18 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                         ) : linkedOwner.tcOrTaxNo?.trim() ? (
                                           <span
                                             className={`inline-block min-w-[110px] text-xs font-mono tabular-nums font-semibold ${strongText}`}
-                                            title="Malik Kayıt Defterinden alınmaktadır"
                                           >
                                             {linkedOwner.tcOrTaxNo.trim()}
                                           </span>
-                                        ) : onNavigateToLandowners ? (
+                                        ) : (landownerRegistrySlot || onNavigateToLandowners) ? (
                                           <button
                                             type="button"
-                                            onClick={onNavigateToLandowners}
+                                            onClick={handleGoToLandowners}
                                             className={`text-[10px] font-medium underline cursor-pointer whitespace-nowrap ${
                                               isDark ? 'text-slate-400 hover:text-indigo-300' : 'text-slate-500 hover:text-indigo-700'
                                             }`}
-                                            title="T.C. / Vergi No bilgisini Malik Kayıt Defterinde girin"
                                           >
-                                            Kayıt defterinde girin
+                                            Malikler sekmesinde gir
                                           </button>
                                         ) : (
                                           <span className={`text-[11px] ${mutedText}`}>Girilmedi</span>
@@ -5657,22 +5689,9 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                       </div>
 
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <label className={cardLabelClass}>
-                            Tahsis Tarafı &amp; Hak Sahibi:
-                          </label>
-                          {onNavigateToLandowners && (
-                            <button
-                              type="button"
-                              onClick={onNavigateToLandowners}
-                              className={`text-[10px] font-semibold underline cursor-pointer ${
-                                isDark ? 'text-indigo-300' : 'text-indigo-700'
-                              }`}
-                            >
-                              Kayıt Defterinde Düzenle
-                            </button>
-                          )}
-                        </div>
+                        <label className={cardLabelClass}>
+                          Tahsis Tarafı &amp; Hak Sahibi:
+                        </label>
                         <select
                           value={isContractor ? '__CONTRACTOR__' : (linkedOwner?.id || '')}
                           onChange={(e) => handleAssignFlatTarget(flat.id, e.target.value)}
@@ -6064,6 +6083,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           </div>
         )}
       </div>
+      )}
       </div>
 
       {/* UÇAN PANEL (MALİK DETAY VE ÖDEME TAKVİMİ SLIDE-OVER DRAWER) */}
@@ -6196,18 +6216,18 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                     <label className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                                       Tahsis Tarafı &amp; Kayıtlı Hak Sahibi (4. Aşama):
                                     </label>
-                                    {onNavigateToLandowners && (
+                                    {(landownerRegistrySlot || onNavigateToLandowners) && (
                                       <button
                                         type="button"
                                         onClick={() => {
                                           setSelectedFlatId(null);
-                                          onNavigateToLandowners();
+                                          handleGoToLandowners();
                                         }}
                                         className={`text-[10px] font-bold underline cursor-pointer ${
                                           isDark ? 'text-indigo-300 hover:text-indigo-200' : 'text-indigo-700 hover:text-indigo-900'
                                         }`}
                                       >
-                                        Kayıt Defterinde Düzenle →
+                                        Malikler sekmesinde düzenle
                                       </button>
                                     )}
                                   </div>

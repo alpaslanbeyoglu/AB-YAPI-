@@ -1,66 +1,62 @@
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import React,{ useState,useMemo,useEffect,useRef } from 'react';
 import {
-FlatItem,
-ProjectParams,
-ExistingBuilding,
-ShopLocation,
-AppTheme,
-PolygonPoint,RoomType
+  ProjectParams,
+  ExistingBuilding,
+  AppTheme,
+  PolygonPoint,
 } from '../types';
 import {
-Home,Car,
-Ruler,
-Plus,
-Check,
-CheckCircle2,
-AlertTriangle,
-ArrowLeft,
-ArrowRight,Layout,
-DollarSign,Sliders,Sparkles,X,
-BarChart3,ShieldCheck,
-Flame,
-Droplets,
-Wind,
-Zap,
-Bath,
-Fan,
-ChefHat,
-Lock,FileCheck2,
-FileText,
-FileSpreadsheet
+  Car,
+  Check,
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  DollarSign,
+  Sliders,
+  Sparkles,
+  X,
+  BarChart3,
+  ShieldCheck,
+  Flame,
+  Droplets,
+  Wind,
+  Zap,
+  Bath,
+  Fan,
+  ChefHat,
+  Lock,
+  FileText,
+  FileSpreadsheet,
 } from 'lucide-react';
-import { AC_PRESET_OPTIONS,getAcOptionById } from '../utils/acOptions';
+import { AC_PRESET_OPTIONS, getAcOptionById } from '../utils/acOptions';
 import { ZoningAuditPanel } from './ZoningAuditPanel';
 import {
-calculateCantileverDetails,
-calculateFlatCount,
-calculateProject,
-calculateUnitAreaBreakdown
+  calculateFlatCount,
+  calculateProject,
 } from '../utils/calculatorEngine';
 import {
-POLYGON_PRESETS,
-calculatePolygonArea,
-calculatePolygonPerimeter,
-getPolygonBounds,calculateFootprint,
-buildPolygonEditUpdate,
-buildBaseAreaEditUpdate
+  POLYGON_PRESETS,
+  calculatePolygonArea,
+  calculatePolygonPerimeter,
+  getPolygonBounds,
+  buildPolygonEditUpdate,
+  buildBaseAreaEditUpdate,
 } from '../utils/footprintUtils';
 import { TabId } from '../config/tabs';
 import { WorkbenchHeader } from './ProjectWorkbench/WorkbenchHeader';
-import { WorkbenchSidebar } from './ProjectWorkbench/WorkbenchSidebar';
 import { Stage1ProjectIdentity } from './ProjectWorkbench/Stage1ProjectIdentity';
 import { Stage2LandAndZoning } from './ProjectWorkbench/Stage2LandAndZoning';
+import { Stage3Architecture } from './ProjectWorkbench/Stage3Architecture';
 import { Stage4LandownerRegistry } from './ProjectWorkbench/Stage4LandownerRegistry';
 import {
-WorkbenchLiveSummary,
-evaluateWorkbenchProject,
-WorkbenchNavigationRequest,
-WorkbenchStageNavigationOptions,
-resolveStage6SubViewForNavigation,
-resolveStage8SubViewForNavigation,
-resolveGuardedStageTarget,
-buildStageReviewStampPatch,
+  evaluateWorkbenchProject,
+  WorkbenchNavigationRequest,
+  WorkbenchStageNavigationOptions,
+  resolveStage6SubViewForNavigation,
+  resolveStage8SubViewForNavigation,
+  resolveGuardedStageTarget,
+  buildStageReviewStampPatch,
 } from './ProjectWorkbench/WorkbenchLiveSummary';
 const CostDetailsTab = lazyWithRetry(() => import('./CostDetailsTab').then(m => ({ default: m.CostDetailsTab })));
 const BuildingModelTab = lazyWithRetry(() => import('./BuildingModelTab').then(m => ({ default: m.BuildingModelTab })));
@@ -70,12 +66,10 @@ const ConstructionProgressTab = lazyWithRetry(() => import('./ConstructionProgre
 const SpecificationTab = lazyWithRetry(() => import('./SpecificationTab').then(m => ({ default: m.SpecificationTab })));
 const AdminReportTab = lazyWithRetry(() => import('./AdminReportTab').then(m => ({ default: m.AdminReportTab })));
 import { getInitialBuildingModelParams } from '../utils/buildingModelUtils';
-import { BuildingModelParams,SavedProjectData } from '../types';
+import { BuildingModelParams, SavedProjectData } from '../types';
 import {
-isProjectAddressSaved,
-parseClampedInteger,
-parseOptionalPositiveNumber,
-resolveArchitecturalStagePreview,
+  isProjectAddressSaved,
+  parseOptionalPositiveNumber,
 } from '../utils/workbenchHelpers';
 import { ConfirmModal } from './ConfirmModal';
 
@@ -169,10 +163,6 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
 
   const [pendingDeleteBuilding, setPendingDeleteBuilding] = useState<ExistingBuilding | null>(null);
 
-  // Workbench Flow States
-  const [internalFlowOpen, setInternalFlowOpen] = useState<boolean>(false);
-  const effectiveFlowOpen = isFlowOpen !== undefined ? isFlowOpen : internalFlowOpen;
-  const handleToggleFlow = onToggleFlow || (() => setInternalFlowOpen((prev) => !prev));
   const [workbenchStage, setWorkbenchStage] = useState<number>(() => {
     if (requestedStep && requestedStep >= 1 && requestedStep <= 9) return requestedStep;
     return 1;
@@ -193,33 +183,14 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
 
   // Calculate live project results once for metrics and feasibility analysis
   const results = useMemo(() => calculateProject(params), [params]);
-
-  // Group flats by floor for read-only architectural summary in Stage 2 (sharing & distribution is managed in Stage 4)
-  const groupedFlats = useMemo(() => {
-    const groups: Record<number, FlatItem[]> = {};
-    params.flats.forEach(flat => {
-      if (flat.flatType === 'shelter' || flat.flatType === 'parking' || flat.flatType === 'storage') {
-        return;
-      }
-      const floor = flat.floorNumber ?? 0;
-      if (!groups[floor]) groups[floor] = [];
-      groups[floor].push(flat);
-    });
-    // Sort floors from top to bottom (highest floor number first)
-    return Object.entries(groups).sort((a, b) => Number(b[0]) - Number(a[0]));
-  }, [params.flats]);
-
-  const distributionUnits = groupedFlats.flatMap(([, flats]) => flats);
-  const contractorIds = new Set([
-    ...(params.contractorFlatIds || []),
-    ...params.flats.filter(flat => flat.isContractorShare).map(flat => flat.id),
-  ]);
-  const contractorUnitCount = distributionUnits.filter(flat => contractorIds.has(flat.id)).length;
+  const activeBaseArea = results.baseArea || params.baseBuildArea || 100;
 
   const setActiveStep = (step: number) => {
     if (onStepChange) onStepChange(step);
   };
 
+  const [stage4SubTab, setStage4SubTab] = useState<'landowners' | 'units' | 'payments'>('landowners');
+  const [stage4SubTabNonce, setStage4SubTabNonce] = useState<number>(0);
   const [stage5SubView, setStage5SubView] = useState<'spec' | 'comfort'>('spec');
   const [stage6SubView, setStage6SubView] = useState<'cost' | 'admin_report'>('cost');
   const [stage8SubView, setStage8SubView] = useState<'offer' | 'contract'>('offer');
@@ -372,7 +343,15 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
       }
     }
 
-    if (targetStage === 7 || targetStage === 6) {
+    if (targetStage === 4) {
+      if (targetFocusId === 'stage3FlatsMatrixSection') {
+        setStage4SubTab('units');
+        setStage4SubTabNonce((n) => n + 1);
+      } else if (targetFocusId === 'stage1LandownersSection') {
+        setStage4SubTab('landowners');
+        setStage4SubTabNonce((n) => n + 1);
+      }
+    } else if (targetStage === 7 || targetStage === 6) {
       setStage6SubView((prev) =>
         resolveStage6SubViewForNavigation(prev, {
           focusFieldId: targetFocusId,
@@ -390,11 +369,6 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
 
     focusDomTarget(targetFocusId, !guard.allowed);
   };
-
-  const architecturalPreview = useMemo(
-    () => resolveArchitecturalStagePreview(params, results),
-    [params, results]
-  );
 
   const activeComfortStats = useMemo(() => {
     const items = [
@@ -424,20 +398,6 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
     }
   }, [expectedFlatCount, params.flats?.length]);
 
-  // Reuse single central calculation result (no duplicate calculateProject call)
-  const newFloorCount = params.floorCount || 5;
-  const newFlatsPerFloor = params.flatsPerFloor || 2;
-  const newHasShop = !!params.hasGroundFloorShop;
-  const newShopCount = params.shopCount || (newHasShop ? 1 : 0);
-  const newShopLocation = params.shopLocation || 'ground';
-  const shopRequiresBasement = !!params.hasGroundFloorShop && newShopLocation !== 'ground';
-  const resFloors = newHasShop ? Math.max(0, newFloorCount - 1) : newFloorCount;
-
-  // Konsol Çıkma Alan Etkisi Hesabı (N-Cephe, L-Tipi ve Bitişik Nizam Uyumlu)
-  const footprintCalc = calculateFootprint(params.footprintInputMode, params);
-  const activeBaseArea = results.baseArea || footprintCalc.area || 100;
-  const cantileverInfo = calculateCantileverDetails(params, activeBaseArea, footprintCalc);
-
   const handleConfirmDeleteBuilding = () => {
     if (!pendingDeleteBuilding) return;
     const id = pendingDeleteBuilding.id;
@@ -463,7 +423,6 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
   };
 
   // Polygon & Geometry handling
-  const activeInputMode = params.footprintInputMode || 'directArea';
   const activePoints = useMemo(() => {
     if (params.polygonPoints && params.polygonPoints.length >= 3) {
       return params.polygonPoints;
@@ -486,10 +445,6 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
   const currentPolyArea = calculatePolygonArea(activePoints);
   const currentPolyPerimeter = calculatePolygonPerimeter(activePoints);
   const currentPolyBounds = getPolygonBounds(activePoints);
-  const directAreaFootprint = useMemo(
-    () => calculateFootprint('directArea', params),
-    [params.baseBuildArea, params.facadeWidth, params.facadeDepth]
-  );
 
   useEffect(() => {
     if (params.footprintInputMode === 'polygonDraw' && currentPolyArea > 0) {
@@ -531,8 +486,8 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
   };
 
   return (
-    <div className="space-y-5 pb-12">
-      {/* 1. Üst Bölüm: Proje Künyesi ve Hızlı Karar İşlemleri */}
+    <div className="space-y-4 pb-12">
+      {/* 1. Üst Bölüm: Proje Kimliği, Canlı Metrikler ve 1→9 Aşama Çubuğu */}
       <WorkbenchHeader
         params={params}
         results={results}
@@ -540,51 +495,23 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
         isProjectSaved={isProjectSaved}
         activeStage={workbenchStage}
         evaluation={workbenchEvaluation}
-        isFlowOpen={effectiveFlowOpen}
-        onToggleFlow={handleToggleFlow}
         onSelectStage={goToStage}
         onOpenTransferModal={onOpenTransferModal}
-        onExportPdf={() => goToStage(8, undefined, { stage8SubView: 'offer' })}
         onQuickSave={onQuickSave || onCalculate}
-        onNavigateToSite={() => goToStage(9)}
       />
 
-      {/* 2. Ana Çalışma Masası Grid Düzeni (Akış Şeması Açıldığında Sol Navigasyon Kompakt Simge Moduna Geçer) */}
-      <div
-        className={`grid grid-cols-1 gap-5 items-start ${
-          effectiveFlowOpen
-            ? 'lg:grid-cols-[240px_minmax(0,1fr)] 2xl:grid-cols-[240px_minmax(0,1fr)_290px]'
-            : '2xl:grid-cols-[minmax(0,1fr)_290px]'
-        }`}
-      >
-        {/* Sol Bölüm: Proje Akış Şeması (Genişletildiğinde Gösterilir) */}
-        {effectiveFlowOpen && (
-          <div className="hidden lg:block lg:sticky lg:top-20">
-            <WorkbenchSidebar
-              activeWorkbenchStage={workbenchStage}
-              onSelectWorkbenchStage={goToStage}
-              onClose={handleToggleFlow}
-              params={params}
-              results={results}
-              isProjectSaved={isProjectSaved}
-              evaluation={workbenchEvaluation}
-              theme={theme}
-            />
-          </div>
-        )}
-
-        {/* Orta Bölüm: Aktif Aşama Çalışma Alanı */}
-        <div className="space-y-5 min-w-0">
+      {/* 2. Tam Genişlikli Tek Sütun Çalışma Alanı */}
+      <div className="space-y-4 min-w-0">
           {gateNotice && (
             <div
               role="alert"
-              className={`rounded-xl border px-4 py-3 flex items-center justify-between gap-3 text-xs ${
+              className={`rounded-xl border px-4 py-2.5 flex items-center justify-between gap-3 text-xs ${
                 isDark
                   ? 'border-rose-800/80 bg-rose-950/40 text-rose-200'
                   : 'border-rose-200 bg-rose-50 text-rose-900'
               }`}
             >
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
                 <Lock className="w-4 h-4 shrink-0 text-rose-500" />
                 <span className="font-semibold leading-snug">{gateNotice}</span>
               </div>
@@ -612,21 +539,18 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                 {workbenchStage >= 2 && activeStageEval?.hasUpstreamChange && (
                   <div
                     role="status"
-                    className={`rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3 text-xs ${
+                    className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs ${
                       isDark
                         ? 'border-amber-700/70 bg-amber-950/40 text-amber-200'
                         : 'border-amber-300 bg-amber-50 text-amber-950'
                     }`}
                   >
-                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
-                      <div className="space-y-0.5">
-                        <div className="font-bold">Önceki Aşamalarda Değişiklik Yapıldı — Kontrol Gerekli</div>
-                        <p className={isDark ? 'text-amber-300/90' : 'text-amber-900/80'}>
-                          {activeStageEval.needsReviewReason ||
-                            'Üst aşamalardaki güncelleme sonrası veriler otomatik senkronize edildi. Değerleri kontrol edip onaylayın.'}
-                        </p>
-                      </div>
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+                      <span className="font-semibold">
+                        {activeStageEval.needsReviewReason ||
+                          'Önceki aşamalarda değişiklik yapıldı; değerleri kontrol edip onaylayın.'}
+                      </span>
                     </div>
                     <button
                       type="button"
@@ -639,71 +563,42 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                         if (patch) onChangeParams(patch);
                         setGateNotice(null);
                       }}
-                      className={`min-h-9 px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${focusRingClass}`}
+                      className={`min-h-8 px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${focusRingClass}`}
                     >
                       <Check className="w-3.5 h-3.5" />
-                      <span>Değişiklikleri Onayla</span>
+                      <span>Onayla</span>
                     </button>
                   </div>
                 )}
 
                 {activeCriticalIssues.length > 0 && (
                   <div
-                    className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                    className={`rounded-xl border px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs ${
                       isDark
                         ? 'border-amber-800/70 bg-slate-900 text-amber-200'
                         : 'border-amber-200 bg-amber-50/70 text-amber-950'
                     }`}
                   >
-                    <div className="flex items-center gap-2 font-semibold">
-                      <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
-                      <span>Sonraki aşamaya geçmek için bu adımdaki zorunlu alanları tamamlayın:</span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {activeCriticalIssues.map((issue) => (
-                        <button
-                          key={issue.id}
-                          type="button"
-                          onClick={() => focusDomTarget(issue.focusFieldId, true)}
-                          className={`underline font-semibold cursor-pointer ${
-                            isDark ? 'text-amber-300 hover:text-amber-200' : 'text-amber-900 hover:text-indigo-700'
-                          }`}
-                        >
-                          {issue.message}
-                        </button>
-                      ))}
-                    </div>
+                    <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+                    <span className="font-semibold">Eksik zorunlu alan:</span>
+                    {activeCriticalIssues.map((issue) => (
+                      <button
+                        key={issue.id}
+                        type="button"
+                        onClick={() => focusDomTarget(issue.focusFieldId, true)}
+                        className={`underline font-semibold cursor-pointer ${
+                          isDark ? 'text-amber-300 hover:text-amber-200' : 'text-amber-900 hover:text-indigo-700'
+                        }`}
+                      >
+                        {issue.message}
+                      </button>
+                    ))}
                   </div>
                 )}
               </>
             );
           })()}
 
-          {workbenchStage >= 4 && workbenchStage <= 7 && (
-            <dl
-              className={`grid gap-3 rounded-xl border p-4 text-sm sm:grid-cols-3 ${
-                isDark
-                  ? 'border-slate-800 bg-slate-900'
-                  : isGray
-                  ? 'border-slate-300 bg-white'
-                  : 'border-slate-200 bg-white'
-              }`}
-            >
-              {[
-                ['Toplam proje bedeli', results.grandTotal, 'TL'],
-                ['Ortalama brüt m² bedeli', results.grossCostPerSqM, 'TL/m²'],
-                ['Kalan malik bakiyesi', results.flatResults.reduce((sum, flat) =>
-                  sum + (flat.isContractorShare ? 0 : flat.netRemainingDebt || 0), 0), 'TL'],
-              ].map(([label, value, unit]) => (
-                <div key={String(label)}>
-                  <dt className={textMuted}>{label}</dt>
-                  <dd className={`mt-1 text-base font-bold tabular-nums ${textTitle}`}>
-                    {Number(value).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} {unit}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
           {/* 1. AŞAMA: MÜŞTERİ VE PROJE TANIMLAMA */}
           {workbenchStage === 1 && (
             <Stage1ProjectIdentity
@@ -718,7 +613,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
             />
           )}
 
-          {/* 2. AŞAMA: ARSA VE İMAR ANALİZİ (OTOPARK HARCI & MEVZUAT DENETİMİ DAHİL) */}
+          {/* 2. AŞAMA: ARSA VE İMAR ANALİZİ */}
           {workbenchStage === 2 && (
             <Stage2LandAndZoning
               params={params}
@@ -736,264 +631,144 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
               onRequestDeleteBuilding={(b) => setPendingDeleteBuilding(b)}
               onGoToStage={goToStage}
               parkingAndAuditSlot={
-                <details className={`${bgCard} rounded-2xl p-4 border sm:p-6`}>
-                  <summary className={`min-h-9 flex items-center cursor-pointer text-sm font-bold ${textTitle}`}>
-                    Otopark harcı hesabı ve İstanbul imar mevzuatı denetimi (I-43 dahil)
+                <details className={`${bgCard} rounded-2xl border overflow-hidden group`}>
+                  <summary
+                    className={`px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 cursor-pointer list-none text-sm font-bold ${textTitle} ${
+                      isDark ? 'hover:bg-slate-800/60' : 'hover:bg-slate-50/80'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <Car className={`w-4 h-4 shrink-0 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+                      <span>Otopark Harcı &amp; İmar Denetimi</span>
+                    </span>
+                    <span className={`text-xs font-mono font-semibold tabular-nums ${textMuted}`}>
+                      {params.parkingFeeMode === 'none'
+                        ? 'Kapalı'
+                        : `${params.parkingFeeMode === 'included' ? 'Teklife Dahil' : 'Teklif Harici'} · ${Math.round(
+                            results.parkingFeeActual || 0
+                          ).toLocaleString('tr-TR')} ₺`}
+                    </span>
                   </summary>
-                  <div className="mt-4 space-y-5">
-                    {/* OTOPARK HARCI HESAPLAMA MODÜLÜ */}
+                  <div className={`px-5 pb-5 pt-4 border-t space-y-5 ${isDark ? 'border-slate-800' : 'border-slate-200/80'}`}>
                     <div className="space-y-4">
-                      <div
-                        className={`flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-xl border ${
-                          isDark
-                            ? 'bg-indigo-500/10 border-indigo-500/30'
-                            : 'bg-indigo-50/50 border-indigo-200'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
-                            <Car className="w-5 h-5" />
-                          </div>
-                          <div>
-                            <h3 className={`text-sm font-bold ${textTitle}`}>
-                              Otopark Harcı Hesaplama Modülü
-                            </h3>
-                            <p className={`text-xs leading-relaxed ${textMuted}`}>
-                              Otopark Yönetmeliği esaslarına göre arsa payı, yapı yaklaşık maliyeti, bölgesel katsayı ve kentsel dönüşüm %75 yasal indirimiyle harç analizi.
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <label htmlFor="parkingFeeModeSelect" className={`text-xs font-bold whitespace-nowrap ${textTitle}`}>
-                            Teklife Etkisi:
-                          </label>
-                          <select
-                            id="parkingFeeModeSelect"
-                            value={params.parkingFeeMode || 'excluded'}
-                            onChange={(e) => onChangeParams({ parkingFeeMode: e.target.value as any })}
-                            className={`min-h-10 text-xs font-bold px-3 py-2 rounded-xl border cursor-pointer ${inputBg}`}
-                          >
-                            <option value="none">Hesaplamayı Kapat</option>
-                            <option value="excluded">Teklif Harici (İşveren Öder)</option>
-                            <option value="included">Teklife Dahil (Müteahhit Öder)</option>
-                          </select>
-                        </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <span className={`text-xs font-bold ${textTitle}`}>Otopark Harcı Modu</span>
+                        <select
+                          id="parkingFeeModeSelect"
+                          aria-label="Otopark harcı teklife etkisi"
+                          value={params.parkingFeeMode || 'excluded'}
+                          onChange={(e) => onChangeParams({ parkingFeeMode: e.target.value as any })}
+                          className={`min-h-9 text-xs font-semibold px-3 py-1.5 rounded-xl border cursor-pointer ${inputBg}`}
+                        >
+                          <option value="none">Hesaplamayı Kapat</option>
+                          <option value="excluded">Teklif Harici (İşveren Öder)</option>
+                          <option value="included">Teklife Dahil (Müteahhit Öder)</option>
+                        </select>
                       </div>
 
                       {params.parkingFeeMode !== 'none' && (
-                        <div className={`grid grid-cols-1 lg:grid-cols-12 gap-5 p-4 rounded-xl border ${innerCardBg}`}>
-                          {/* Parametre Girdileri */}
-                          <div className="lg:col-span-6 space-y-4">
-                            <h4 className={`text-xs font-bold uppercase tracking-wider ${textTitle}`}>
-                              Harcı Etkileyen Mevzuat Parametreleri
-                            </h4>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                              <div className="space-y-1">
-                                <label htmlFor="providedParkingSpacesInput" className={`text-xs font-semibold block ${textTitle}`}>
-                                  Yapılan Otopark Sayısı (Adet)
-                                </label>
-                                <input
-                                  id="providedParkingSpacesInput"
-                                  type="number"
-                                  min="0"
-                                  value={params.providedParkingSpaces !== undefined ? params.providedParkingSpaces : 0}
-                                  onChange={(e) => onChangeParams({ providedParkingSpaces: Math.max(0, parseInt(e.target.value, 10) || 0) })}
-                                  placeholder="Yapılan otopark sayısı"
-                                  className={`w-full min-h-10 text-xs font-bold font-mono tabular-nums px-3 py-2 rounded-xl border ${inputBg}`}
-                                />
-                                <span className={`text-[11px] block leading-tight ${textMuted}`}>
-                                  Parselde yapılan otopark adedi zorunlu miktarı düşürür.
-                                </span>
-                              </div>
+                        <div className={`grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 rounded-xl border ${innerCardBg}`}>
+                          <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                              <label htmlFor="providedParkingSpacesInput" className={`text-[11px] font-semibold block ${textMuted}`}>
+                                Yapılan Otopark (Adet)
+                              </label>
+                              <input
+                                id="providedParkingSpacesInput"
+                                type="number"
+                                min="0"
+                                value={params.providedParkingSpaces !== undefined ? params.providedParkingSpaces : 0}
+                                onChange={(e) => onChangeParams({ providedParkingSpaces: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                                className={`w-full min-h-9 text-xs font-bold font-mono tabular-nums px-3 py-1.5 rounded-lg border ${inputBg}`}
+                              />
+                            </div>
 
-                              <div className="space-y-1">
-                                <label htmlFor="parkingLandTaxValueInput" className={`text-xs font-semibold block ${textTitle}`}>
-                                  Emlak Vergisi Arsa m² Değeri (A)
-                                </label>
-                                <div className="relative flex items-center">
-                                  <input
-                                    id="parkingLandTaxValueInput"
-                                    type="number"
-                                    min="0"
-                                    value={params.parkingLandTaxValue !== undefined ? params.parkingLandTaxValue : 12000}
-                                    onChange={(e) => onChangeParams({ parkingLandTaxValue: Math.max(0, parseFloat(e.target.value) || 0) })}
-                                    placeholder="Emlak vergisi değeri"
-                                    className={`w-full min-h-10 text-xs font-bold font-mono tabular-nums pl-3 pr-9 py-2 rounded-xl border ${inputBg}`}
-                                  />
-                                  <span className={`absolute right-3 text-xs font-bold font-mono ${textMuted}`}>TL</span>
-                                </div>
-                                <span className={`text-[11px] block leading-tight ${textMuted}`}>
-                                  Belediye emlak vergisi arsa rayiç m² bedelidir.
-                                </span>
-                              </div>
+                            <div className="space-y-1">
+                              <label htmlFor="parkingLandTaxValueInput" className={`text-[11px] font-semibold block ${textMuted}`}>
+                                Arsa Emlak Rayiç (TL/m²)
+                              </label>
+                              <input
+                                id="parkingLandTaxValueInput"
+                                type="number"
+                                min="0"
+                                value={params.parkingLandTaxValue !== undefined ? params.parkingLandTaxValue : 12000}
+                                onChange={(e) => onChangeParams({ parkingLandTaxValue: Math.max(0, parseFloat(e.target.value) || 0) })}
+                                className={`w-full min-h-9 text-xs font-bold font-mono tabular-nums px-3 py-1.5 rounded-lg border ${inputBg}`}
+                              />
+                            </div>
 
-                              <div className="space-y-1">
-                                <label htmlFor="parkingBuildingCostValueInput" className={`text-xs font-semibold block ${textTitle}`}>
-                                  Yapı Yaklaşık Birim Maliyeti (B)
-                                </label>
-                                <div className="relative flex items-center">
-                                  <input
-                                    id="parkingBuildingCostValueInput"
-                                    type="number"
-                                    min="0"
-                                    value={params.parkingBuildingCostValue !== undefined ? params.parkingBuildingCostValue : 9000}
-                                    onChange={(e) => onChangeParams({ parkingBuildingCostValue: Math.max(0, parseFloat(e.target.value) || 0) })}
-                                    placeholder="Maliye birim değeri"
-                                    className={`w-full min-h-10 text-xs font-bold font-mono tabular-nums pl-3 pr-9 py-2 rounded-xl border ${inputBg}`}
-                                  />
-                                  <span className={`absolute right-3 text-xs font-bold font-mono ${textMuted}`}>TL</span>
-                                </div>
-                                <span className={`text-[11px] block leading-tight ${textMuted}`}>
-                                  Bakanlık tebliğindeki otopark birim yapı bedelidir.
-                                </span>
-                              </div>
+                            <div className="space-y-1">
+                              <label htmlFor="parkingBuildingCostValueInput" className={`text-[11px] font-semibold block ${textMuted}`}>
+                                Yapı Birim Maliyeti (TL)
+                              </label>
+                              <input
+                                id="parkingBuildingCostValueInput"
+                                type="number"
+                                min="0"
+                                value={params.parkingBuildingCostValue !== undefined ? params.parkingBuildingCostValue : 9000}
+                                onChange={(e) => onChangeParams({ parkingBuildingCostValue: Math.max(0, parseFloat(e.target.value) || 0) })}
+                                className={`w-full min-h-9 text-xs font-bold font-mono tabular-nums px-3 py-1.5 rounded-lg border ${inputBg}`}
+                              />
+                            </div>
 
-                              <div className="space-y-1">
-                                <label htmlFor="parkingRegionalRatioInput" className={`text-xs font-semibold block ${textTitle}`}>
-                                  Belediye Bölge Katsayısı (Y)
-                                </label>
-                                <div className="flex items-center gap-2 min-h-10">
-                                  <input
-                                    id="parkingRegionalRatioInput"
-                                    type="range"
-                                    min="60"
-                                    max="100"
-                                    step="5"
-                                    value={params.parkingRegionalRatio !== undefined ? params.parkingRegionalRatio : 80}
-                                    onChange={(e) => onChangeParams({ parkingRegionalRatio: parseInt(e.target.value, 10) })}
-                                    className="flex-1 accent-indigo-600 cursor-pointer h-1.5 bg-slate-300 rounded-lg"
-                                  />
-                                  <span
-                                    className={`text-xs font-bold font-mono tabular-nums px-2 py-1 rounded-md border min-w-[52px] text-center ${
-                                      isDark
-                                        ? 'text-indigo-300 bg-indigo-500/15 border-indigo-500/30'
-                                        : 'text-indigo-700 bg-indigo-50 border-indigo-200'
-                                    }`}
-                                  >
-                                    %{params.parkingRegionalRatio !== undefined ? params.parkingRegionalRatio : 80}
-                                  </span>
-                                </div>
-                                <span className={`text-[11px] block leading-tight ${textMuted}`}>
-                                  Belediye meclis kararı bölgesel katsayısı (%60 – %100).
-                                </span>
-                              </div>
+                            <div className="space-y-1">
+                              <label htmlFor="parkingRegionalRatioInput" className={`text-[11px] font-semibold block ${textMuted}`}>
+                                Bölge Katsayısı (%{params.parkingRegionalRatio !== undefined ? params.parkingRegionalRatio : 80})
+                              </label>
+                              <input
+                                id="parkingRegionalRatioInput"
+                                type="range"
+                                min="60"
+                                max="100"
+                                step="5"
+                                value={params.parkingRegionalRatio !== undefined ? params.parkingRegionalRatio : 80}
+                                onChange={(e) => onChangeParams({ parkingRegionalRatio: parseInt(e.target.value, 10) })}
+                                className="w-full accent-indigo-600 cursor-pointer h-9"
+                              />
                             </div>
                           </div>
 
-                          {/* Canlı Hesaplama Sonuçları */}
-                          <div
-                            className={`lg:col-span-6 rounded-xl border p-4 space-y-4 flex flex-col justify-between tabular-nums ${
-                              isDark
-                                ? 'bg-slate-900 border-slate-800'
-                                : 'bg-white border-slate-200'
-                            }`}
-                          >
-                            <div>
-                              <div
-                                className={`text-xs font-bold flex items-center justify-between border-b pb-2 mb-3 ${
-                                  isDark ? 'text-slate-100 border-slate-800' : 'text-slate-800 border-slate-100'
-                                }`}
-                              >
-                                <span>Mevzuat Özeti ve Harç Sonucu</span>
-                                {results.parkingFeeIsKentselDiscount && (
-                                  <span
-                                    className={`text-[11px] font-bold px-2 py-0.5 rounded-md border inline-flex items-center gap-1 ${
-                                      isDark
-                                        ? 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30'
-                                        : 'text-emerald-800 bg-emerald-50 border-emerald-200'
-                                    }`}
-                                  >
-                                    <ShieldCheck className="w-3.5 h-3.5" />
-                                    %75 Kentsel İndirim Aktif
-                                  </span>
-                                )}
+                          <div className={`lg:col-span-6 rounded-xl border p-3.5 space-y-3 tabular-nums ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                            <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                              <span className={textTitle}>Harç Özeti</span>
+                              {results.parkingFeeIsKentselDiscount && (
+                                <span className={`text-[11px] px-2 py-0.5 rounded-md border inline-flex items-center gap-1 ${isDark ? 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30' : 'text-emerald-800 bg-emerald-50 border-emerald-200'}`}>
+                                  <ShieldCheck className="w-3 h-3" />
+                                  %75 Kentsel İndirim
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                              <div className={`p-2 rounded-lg border ${innerCardBg}`}>
+                                <span className={`block text-[10px] ${textMuted}`}>Zorunlu</span>
+                                <strong className={`font-mono ${textTitle}`}>{results.parkingRequiredSpaces?.toLocaleString('tr-TR')}</strong>
                               </div>
-
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-4">
-                                <div className={`p-2.5 rounded-lg border space-y-0.5 ${innerCardBg}`}>
-                                  <span className={`text-[10px] font-bold uppercase ${textMuted}`}>Zorunluluk</span>
-                                  <div className={`text-xs font-black font-mono ${textTitle}`}>
-                                    {results.parkingRequiredSpaces?.toLocaleString('tr-TR')} Araç
-                                  </div>
-                                </div>
-
-                                <div className={`p-2.5 rounded-lg border space-y-0.5 ${innerCardBg}`}>
-                                  <span className={`text-[10px] font-bold uppercase ${textMuted}`}>Eksik Araç</span>
-                                  <div className={`text-xs font-black font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
-                                    {results.parkingDeficientSpaces?.toLocaleString('tr-TR')} Araç
-                                  </div>
-                                </div>
-
-                                <div className={`p-2.5 rounded-lg border space-y-0.5 ${innerCardBg}`}>
-                                  <span className={`text-[10px] font-bold uppercase ${textMuted}`}>1 Araç Bedeli</span>
-                                  <div className={`text-xs font-black font-mono ${textTitle}`}>
-                                    {results.parkingBirimBedeli?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                                  </div>
-                                </div>
-
-                                <div className={`p-2.5 rounded-lg border space-y-0.5 ${innerCardBg}`}>
-                                  <span className={`text-[10px] font-bold uppercase ${textMuted}`}>Daire Başı Pay</span>
-                                  <div className={`text-xs font-black font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
-                                    {results.parkingFeePerFlat?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                                  </div>
-                                </div>
+                              <div className={`p-2 rounded-lg border ${innerCardBg}`}>
+                                <span className={`block text-[10px] ${textMuted}`}>Eksik</span>
+                                <strong className={`font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>{results.parkingDeficientSpaces?.toLocaleString('tr-TR')}</strong>
+                              </div>
+                              <div className={`p-2 rounded-lg border ${innerCardBg}`}>
+                                <span className={`block text-[10px] ${textMuted}`}>1 Araç</span>
+                                <strong className={`font-mono ${textTitle}`}>{results.parkingBirimBedeli?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺</strong>
+                              </div>
+                              <div className={`p-2 rounded-lg border ${innerCardBg}`}>
+                                <span className={`block text-[10px] ${textMuted}`}>Daire Başı</span>
+                                <strong className={`font-mono ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>{results.parkingFeePerFlat?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺</strong>
                               </div>
                             </div>
 
-                            <div className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${innerCardBg}`}>
-                              <div>
-                                <span className={`text-[11px] font-bold uppercase block ${textMuted}`}>
-                                  Toplam Ödenecek Otopark Harcı ({results.parkingDeficientSpaces?.toLocaleString('tr-TR')} Araç)
-                                </span>
-                                <div className="flex items-baseline gap-2 mt-1">
-                                  <span className={`text-xl font-black font-mono ${textTitle}`}>
-                                    {results.parkingFeeActual?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
-                                  </span>
-                                  <span className={`text-xs font-semibold ${isDark ? 'text-indigo-300' : 'text-indigo-600'}`}>
-                                    (Daire başı: {results.parkingFeePerFlat?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL)
-                                  </span>
-                                </div>
-                                <span className={`text-[11px] block mt-0.5 ${textMuted}`}>
-                                  {results.parkingDeficientSpaces} Araç × {results.parkingBirimBedeli?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL {results.parkingFeeIsKentselDiscount ? '(%75 kentsel indirimli)' : ''}
-                                </span>
-                              </div>
-                              <div className="shrink-0">
-                                {params.parkingFeeMode === 'included' ? (
-                                  <div className="text-left sm:text-right">
-                                    <span
-                                      className={`inline-block text-xs font-bold px-2.5 py-1 rounded-lg border ${
-                                        isDark
-                                          ? 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30'
-                                          : 'text-emerald-800 bg-emerald-50 border-emerald-200'
-                                      }`}
-                                    >
-                                      Teklife Dahil Edildi
-                                    </span>
-                                    <span className={`block text-[11px] mt-1 ${textMuted}`}>Müteahhit maliyetine dahil.</span>
-                                  </div>
-                                ) : (
-                                  <div className="text-left sm:text-right">
-                                    <span
-                                      className={`inline-block text-xs font-bold px-2.5 py-1 rounded-lg border ${
-                                        isDark
-                                          ? 'text-amber-300 bg-amber-500/15 border-amber-500/30'
-                                          : 'text-amber-800 bg-amber-50 border-amber-200'
-                                      }`}
-                                    >
-                                      Teklif Harici (İşveren Öder)
-                                    </span>
-                                    <span className={`block text-[11px] mt-1 ${textMuted}`}>Malikler/işveren belediyeye öder.</span>
-                                  </div>
-                                )}
-                              </div>
+                            <div className={`pt-2 border-t flex items-baseline justify-between gap-2 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
+                              <span className={`text-xs font-semibold ${textMuted}`}>Toplam Otopark Harcı</span>
+                              <span className={`text-lg font-black font-mono ${textTitle}`}>
+                                {results.parkingFeeActual?.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺
+                              </span>
                             </div>
                           </div>
                         </div>
                       )}
                     </div>
 
-                    {/* MEVZUAT VE İMAR DENETİMİ PANELİ */}
                     <div className={`pt-4 border-t ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
                       <ZoningAuditPanel params={params} theme={theme} defaultExpanded />
                     </div>
@@ -1003,1213 +778,67 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
             />
           )}
 
-      {/* 3. AŞAMA: MİMARİ TASARIM VE YAPILANDIRMA */}
-      {workbenchStage === 3 && (() => {
-        const stage3Status = workbenchEvaluation.stages[3]?.status;
-        const archBadge =
-          stage3Status === 'completed'
-            ? {
-                label: 'Bina Planı Hazır',
-                classes: isDark
-                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                  : 'bg-emerald-50 text-emerald-700 border-emerald-200',
-                isOk: true,
-              }
-            : stage3Status === 'needs_check'
-            ? {
-                label: 'Bölüm Kontrolü Gerekli',
-                classes: isDark
-                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                  : 'bg-amber-50 text-amber-800 border-amber-200',
-                isOk: false,
-              }
-            : {
-                label: 'Kat & Daire Bekleniyor',
-                classes: isDark
-                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                  : 'bg-amber-50 text-amber-800 border-amber-200',
-                isOk: false,
-              };
+          {/* 3. AŞAMA: MİMARİ TASARIM VE YAPILANDIRMA */}
+          {workbenchStage === 3 && (
+            <Stage3Architecture
+              params={params}
+              results={results}
+              onChangeParams={onChangeParams}
+              theme={theme}
+              evaluation={workbenchEvaluation}
+              onGoToStage={goToStage}
+            />
+          )}
 
-        return (
-        <div className="space-y-5 animate-fade-in">
-          <div className={`${bgCard} rounded-2xl border p-4 sm:p-6 space-y-5`}>
-            <div className={`flex flex-wrap items-start justify-between gap-3 pb-4 border-b ${isDark ? 'border-slate-800' : isGray ? 'border-slate-300' : 'border-slate-200/80'}`}>
-              <div className="space-y-1 min-w-0">
-                <h2 className={`text-base sm:text-lg font-bold tracking-tight ${textTitle}`}>
-                  3. Mimari Tasarım ve Yapılandırma
-                </h2>
-                <p className={`text-xs leading-relaxed ${textMuted}`}>
-                  2. aşamadaki parsel ve taban oturumu sınırlarına göre kat sayısı, daire dağılımı, bodrum, çatı ve konsol çıkma kurgusunu belirleyin.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <span
-                  className={`text-xs font-semibold px-2.5 py-1 rounded-lg border flex items-center gap-1.5 ${archBadge.classes}`}
-                >
-                  {archBadge.isOk ? (
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                  ) : (
-                    <AlertTriangle className="w-3.5 h-3.5" />
-                  )}
-                  <span>{archBadge.label}</span>
-                </span>
+          {/* 4. AŞAMA: MALİK KAYIT, TAHSİS VE PAYLAŞIM (TEK ÇATI + 3 SEKME) */}
+          {workbenchStage === 4 && (
+            <div className="space-y-4 animate-fade-in">
+              <OwnersTab
+                params={params}
+                results={results}
+                onChangeParams={onChangeParams}
+                onCalculate={onCalculate}
+                requestedSubTab={stage4SubTab}
+                requestedSubTabNonce={stage4SubTabNonce}
+                landownerRegistrySlot={
+                  <Stage4LandownerRegistry
+                    params={params}
+                    onChangeParams={onChangeParams}
+                    totalConstructionArea={results.totalArea}
+                    theme={theme}
+                    embedded
+                  />
+                }
+                theme={theme}
+              />
+
+              <div
+                className={`${bgCard} rounded-2xl px-4 py-3 border flex items-center justify-between gap-3`}
+              >
                 <button
                   type="button"
-                  onClick={() => goToStage(2, 'projectBaseAreaInput')}
-                  className={`min-h-9 rounded-lg border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors cursor-pointer ${focusRingClass} ${
+                  onClick={() => goToStage(3)}
+                  className={`min-h-10 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer ${focusRingClass} ${
                     isDark
-                      ? 'border-emerald-800/70 bg-emerald-950/50 text-emerald-300 hover:bg-emerald-950'
-                      : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                      ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                   }`}
-                  title="Arsa ve taban oturumunu 2. aşamada düzenle"
                 >
-                  Taban oturumu {params.baseBuildArea.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m² · 2. aşamada düzenle
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>3. Mimari Tasarım</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => goToStage(5)}
+                  className={`min-h-10 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer shrink-0 ${focusRingClass}`}
+                >
+                  <span>5. 3D Tasarım</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
-
-            {/* PLANLANAN YENİ BİNA PARAMETRELERİ */}
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-                {/* GRUP 1: YAPI GEOMETRİSİ (6 Columns) */}
-                <div className={`md:col-span-6 p-4 rounded-xl border space-y-3.5 ${innerCardBg}`}>
-                  <div className={`flex items-center justify-between pb-2 border-b ${isDark ? 'border-slate-800' : 'border-slate-200/80'}`}>
-                    <div className="flex items-center gap-2">
-                      <Ruler className={`w-4 h-4 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
-                      <span className={`text-sm font-bold ${textTitle}`}>Kat ve yapı ölçüleri</span>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {/* Normal Kat Sayısı */}
-                    <div>
-                      <label htmlFor="minimalFloorCountInput" className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                        Kat sayısı (zemin dahil, bodrum hariç)
-                      </label>
-                      <input
-                        id="minimalFloorCountInput"
-                        type="number"
-                        min={1}
-                        max={40}
-                        value={params.floorCount || ''}
-                        onChange={(e) => {
-                          const clamped = parseClampedInteger(e.target.value, 1, 40);
-                          onChangeParams({
-                            floorCount: clamped === null ? 0 : clamped,
-                          });
-                        }}
-                        className={`w-full min-h-10 text-sm font-bold font-mono tabular-nums px-3 py-2 rounded-lg border ${inputBg} ${focusRingClass}`}
-                      />
-                      {params.floorCount > 0 && (
-                        <span className={`mt-1 block text-xs tabular-nums ${textMuted}`}>
-                          Zemin + {params.floorCount - 1} normal kat (maks. 40)
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Kat Yüksekliği */}
-                    <div>
-                      <label htmlFor="minimalFloorHeightInput" className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                        Kat yüksekliği (m)
-                      </label>
-                      <input
-                        id="minimalFloorHeightInput"
-                        type="number"
-                        step={0.05}
-                        min={2.5}
-                        max={4.5}
-                        value={params.floorHeight || 2.9}
-                        onChange={(e) => {
-                          const parsed = parseFloat(e.target.value);
-                          onChangeParams({
-                            floorHeight: Number.isFinite(parsed) ? Math.min(4.5, Math.max(2.5, parsed)) : 2.9,
-                          });
-                        }}
-                        className={`w-full min-h-10 text-sm font-bold font-mono tabular-nums px-3 py-2 rounded-lg border ${inputBg} ${focusRingClass}`}
-                      />
-                    </div>
-
-                    {/* Balkon */}
-                    <div>
-                      <label className={`flex min-h-9 items-center gap-2 text-sm font-semibold cursor-pointer ${textTitle}`}>
-                        <input
-                          type="checkbox"
-                          checked={(params.balconyDepth ?? 1.4) > 0}
-                          onChange={(e) => onChangeParams({ balconyDepth: e.target.checked ? 1.4 : 0 })}
-                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 cursor-pointer"
-                        />
-                        <span>Balkon</span>
-                        <span aria-hidden="true" className={`text-xs font-medium ${textMuted}`}>
-                          {(params.balconyDepth ?? 1.4) > 0 ? 'Açık' : 'Kapalı'}
-                        </span>
-                      </label>
-                      {(params.balconyDepth ?? 1.4) > 0 && (
-                        <input
-                          aria-label="Balkon derinliği (m)"
-                          type="number"
-                          step="0.1"
-                          min="0"
-                          max="3"
-                          value={params.balconyDepth ?? 1.4}
-                          onChange={(e) => {
-                            const val = Number(e.target.value);
-                            onChangeParams({ balconyDepth: Number.isFinite(val) ? Math.min(3, Math.max(0, val)) : 1.4 });
-                          }}
-                          className={`mt-1 w-full min-h-10 rounded-lg border px-3 py-2 text-sm font-mono tabular-nums ${inputBg} ${focusRingClass}`}
-                        />
-                      )}
-                    </div>
-
-                    {/* Asansör */}
-                    <div id="stage3ElevatorGroup" tabIndex={-1} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
-                      <label className={`flex min-h-9 items-center gap-2 text-sm font-semibold cursor-pointer ${textTitle}`}>
-                        <input
-                          type="checkbox"
-                          checked={(params.elevatorCount ?? 1) > 0}
-                          onChange={(e) => onChangeParams({ elevatorCount: e.target.checked ? 1 : 0 })}
-                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 cursor-pointer"
-                        />
-                        <span>Asansör</span>
-                        <span aria-hidden="true" className={`text-xs font-medium ${textMuted}`}>
-                          {(params.elevatorCount ?? 1) > 0 ? 'Açık' : 'Kapalı'}
-                        </span>
-                      </label>
-                      {(params.elevatorCount ?? 1) > 0 && (
-                        <select
-                          aria-label="Asansör adedi"
-                          value={params.elevatorCount ?? 1}
-                          onChange={(e) => onChangeParams({ elevatorCount: Number(e.target.value) })}
-                          className={`mt-1 w-full min-h-10 rounded-lg border px-3 py-2 text-sm font-semibold ${inputBg} ${focusRingClass}`}
-                        >
-                          <option value={1}>1 asansör</option>
-                          <option value={2}>2 asansör</option>
-                          <option value={3}>3 asansör</option>
-                        </select>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* GRUP 2: BAĞIMSIZ BÖLÜM PLANLAMA (6 Columns) */}
-                <div
-                  className={`md:col-span-6 p-4 rounded-xl border space-y-3.5 ${
-                    isDark
-                      ? 'bg-indigo-950/20 border-indigo-900/50'
-                      : 'bg-indigo-50/40 border-indigo-200/70'
-                  }`}
-                >
-                  <div className={`flex items-center gap-2 pb-2 border-b ${isDark ? 'border-indigo-900/50' : 'border-indigo-200/60'}`}>
-                    <Layout className={`w-4 h-4 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
-                    <span className={`text-sm font-bold ${textTitle}`}>Daire planı</span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch">
-                    <div className="space-y-3">
-                      {/* Katta Daire Sayısı */}
-                      <div>
-                        <label htmlFor="minimalFlatsPerFloorInput" className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                          Katta daire sayısı
-                        </label>
-                        <input
-                          id="minimalFlatsPerFloorInput"
-                          type="number"
-                          min={1}
-                          max={10}
-                          value={params.flatsPerFloor || ''}
-                          onChange={(e) => {
-                            const clamped = parseClampedInteger(e.target.value, 1, 10);
-                            onChangeParams({
-                              flatsPerFloor: clamped === null ? 0 : clamped,
-                            });
-                          }}
-                          className={`w-full min-h-10 text-sm font-bold font-mono tabular-nums px-3 py-2 rounded-lg border ${inputBg} ${focusRingClass}`}
-                        />
-                      </div>
-
-                      {/* Daire Oda Planı */}
-                      <div>
-                        <label htmlFor="minimalRoomTypeSelect" className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                          Varsayılan oda planı
-                        </label>
-                        <select
-                          id="minimalRoomTypeSelect"
-                          value={params.roomType || '3+1'}
-                          onChange={(e) => onChangeParams({ roomType: e.target.value as RoomType })}
-                          className={`w-full min-h-10 text-sm font-semibold px-3 py-2 rounded-lg border ${inputBg} ${focusRingClass}`}
-                        >
-                          <option value="1+1">1+1 Stüdyo</option>
-                          <option value="2+1">2+1 Standart</option>
-                          <option value="3+1">3+1 Geniş</option>
-                          <option value="4+1">4+1 Lüks</option>
-                          <option value="5+1">5+1 Büyük</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    {/* Toplam Bağımsız Bölüm (Display) */}
-                    <div
-                      className={`p-3.5 rounded-xl border space-y-2 flex flex-col justify-between ${
-                        isDark
-                          ? 'bg-slate-900 border-indigo-900/60'
-                          : 'bg-white border-indigo-200/80 shadow-xs'
-                      }`}
-                    >
-                      <span className={`block text-[11px] font-bold uppercase tracking-wider ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`}>
-                        Hesaplanan Toplam
-                      </span>
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className={`text-3xl font-black font-mono tabular-nums ${textTitle}`}>
-                          {results.unitBreakdown?.totalUnits || calculateFlatCount(params)}
-                        </span>
-                        <span className={`text-[11px] font-bold uppercase ${textMuted}`}>Bölüm</span>
-                      </div>
-                      <div className={`flex flex-wrap gap-1.5 pt-2 border-t text-xs font-semibold tabular-nums ${isDark ? 'border-slate-800 text-slate-300' : 'border-slate-100 text-slate-700'}`}>
-                        <span>
-                          {results.unitBreakdown ? results.unitBreakdown.residentialCount : resFloors * newFlatsPerFloor} konut
-                        </span>
-                        {(results.unitBreakdown ? results.unitBreakdown.commercialCount > 0 : newHasShop) && (
-                          <span>
-                            · {results.unitBreakdown ? results.unitBreakdown.commercialCount : newShopCount} dükkân
-                          </span>
-                        )}
-                        {results.unitBreakdown?.mansardUnitsCount ? (
-                          <span>· {results.unitBreakdown.mansardUnitsCount} mansart</span>
-                        ) : null}
-                        {(results.unitBreakdown?.basementUnitsCount ?? 0) > 0 && (
-                          <span>· {results.unitBreakdown.basementUnitsCount} bodrum</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Alt Satır: Bodrum, Zemin Kat Dükkan, Çatı ve Konsol Çıkma */}
-              <section
-                aria-labelledby="stage3-building-options"
-                className={`space-y-3 border-t pt-4 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}
-              >
-                <h3 id="stage3-building-options" className={`text-sm font-bold ${textTitle}`}>
-                  Bodrum, dükkân, çatı ve çıkma
-                </h3>
-                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                  {/* Bodrum Kat Grubu */}
-                  <div
-                    id="stage3BasementCard"
-                    tabIndex={-1}
-                    className={`p-4 rounded-xl border transition-colors space-y-3 outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                      (params.basementCount !== undefined ? params.basementCount > 0 : true)
-                        ? isDark
-                          ? 'bg-indigo-950/20 border-indigo-800/70'
-                          : 'bg-indigo-50/30 border-indigo-200'
-                        : isDark
-                        ? 'bg-slate-950/50 border-slate-800'
-                        : 'bg-slate-50 border-slate-200'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className={`flex min-h-9 flex-wrap items-center gap-2 text-sm font-semibold cursor-pointer ${textTitle}`}>
-                        <input
-                          type="checkbox"
-                          checked={(params.basementCount ?? 1) > 0}
-                          disabled={shopRequiresBasement && (params.basementCount ?? 1) > 0}
-                          onChange={(e) => onChangeParams({ basementCount: e.target.checked ? 1 : 0 })}
-                          className="w-4 h-4 text-indigo-600 rounded cursor-pointer"
-                        />
-                        <span>Bodrum kat</span>
-                        <span
-                          aria-hidden="true"
-                          className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
-                            (params.basementCount ?? 1) > 0
-                              ? isDark
-                                ? 'bg-emerald-950/70 text-emerald-300'
-                                : 'bg-emerald-50 text-emerald-800'
-                              : isDark
-                              ? 'bg-slate-800 text-slate-400'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {(params.basementCount ?? 1) > 0 ? 'Açık' : 'Kapalı'}
-                        </span>
-                      </label>
-                      {(params.basementCount !== undefined ? params.basementCount > 0 : true) && (
-                        <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${inputBg}`}>
-                          <input
-                            id="stage3BasementCountInput"
-                            aria-label="Bodrum kat sayısı"
-                            type="number"
-                            min={1}
-                            max={5}
-                            value={params.basementCount || 1}
-                            onChange={(e) => {
-                              const clamped = parseClampedInteger(e.target.value, 1, 5);
-                              onChangeParams({ basementCount: clamped ?? 1 });
-                            }}
-                            className={`w-10 text-sm font-bold font-mono tabular-nums bg-transparent outline-none ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}
-                          />
-                          <span className={`text-[11px] font-bold uppercase ${textMuted}`}>Kat</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {shopRequiresBasement && (
-                      <p className={`text-xs ${isDark ? 'text-indigo-300' : 'text-indigo-800'}`}>
-                        Dükkân konumu bodrum içeriyor. Bodrumu kapatmak için önce dükkân konumunu Zemin yapın veya dükkânı kapatın.
-                      </p>
-                    )}
-
-                    {(params.basementCount !== undefined ? params.basementCount > 0 : true) ? (
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className={`text-xs font-bold uppercase tracking-wide ${textMuted}`}>
-                            Ünite Dağılımı
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const newUnits = [...(params.basementConfig || [])];
-                              newUnits.push({ id: Date.now().toString(), type: 'commercial_shop', count: 1 });
-                              onChangeParams({ basementConfig: newUnits });
-                            }}
-                            className={`min-h-9 inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700 transition-colors cursor-pointer ${focusRingClass}`}
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>Ünite Ekle</span>
-                          </button>
-                        </div>
-
-                        <div className="space-y-2 max-h-[210px] overflow-y-auto pr-1 custom-scrollbar">
-                          {!params.basementConfig || params.basementConfig.length === 0 ? (
-                            <div
-                              className={`p-3 border border-dashed rounded-lg space-y-2 ${
-                                isDark
-                                  ? 'border-slate-700 bg-slate-900/60'
-                                  : 'border-slate-300 bg-white/70'
-                              }`}
-                            >
-                              <label htmlFor="stage3BasementPurposeSelect" className={`block text-xs font-medium ${textMuted}`}>
-                                Varsayılan bodrum kullanım amacı
-                              </label>
-                              <select
-                                id="stage3BasementPurposeSelect"
-                                value={params.basementPurpose || 'shelter_depot'}
-                                onChange={(e) => onChangeParams({ basementPurpose: e.target.value })}
-                                className={`w-full min-h-9 text-xs font-semibold px-2.5 py-1.5 rounded-lg border ${inputBg} ${focusRingClass}`}
-                              >
-                                <option value="shelter_depot">Sığınak & Depo</option>
-                                <option value="parking">Otopark</option>
-                                <option value="commercial_shop">Ticari İşyeri</option>
-                                <option value="residential">Konut (Daire)</option>
-                              </select>
-                            </div>
-                          ) : (
-                            params.basementConfig.map((unit, idx) => (
-                              <div
-                                key={unit.id}
-                                className={`border rounded-lg p-2.5 flex flex-col gap-2 ${
-                                  isDark
-                                    ? 'bg-slate-900 border-slate-700'
-                                    : 'bg-white border-indigo-200/70'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2">
-                                  <select
-                                    aria-label={`${idx + 1}. bodrum ünitesi türü`}
-                                    value={unit.type}
-                                    onChange={(e) => {
-                                      const newUnits = [...(params.basementConfig || [])];
-                                      newUnits[idx] = { ...unit, type: e.target.value as any };
-                                      onChangeParams({ basementConfig: newUnits });
-                                    }}
-                                    className={`flex-1 min-w-0 min-h-9 text-xs font-semibold px-2 rounded-md border ${inputBg} ${focusRingClass}`}
-                                  >
-                                    <option value="commercial_shop">İşyeri (B.B.)</option>
-                                    <option value="shop_storage">Zemin Dükkân Deposu (Bodrum)</option>
-                                    <option value="residential">Konut (B.B.)</option>
-                                    <option value="shelter">Sığınak</option>
-                                    <option value="parking">Otopark</option>
-                                    <option value="storage">Depo / Ortak Alan</option>
-                                  </select>
-                                  <div className="flex items-center gap-1 shrink-0">
-                                    <input
-                                      aria-label={`${idx + 1}. bodrum ünitesi adedi`}
-                                      type="number"
-                                      min={1}
-                                      max={50}
-                                      value={unit.count}
-                                      onChange={(e) => {
-                                        const newUnits = [...(params.basementConfig || [])];
-                                        const clamped = parseClampedInteger(e.target.value, 1, 50);
-                                        newUnits[idx] = { ...unit, count: clamped ?? 1 };
-                                        onChangeParams({ basementConfig: newUnits });
-                                      }}
-                                      className={`w-12 min-h-9 text-xs font-bold font-mono tabular-nums text-center rounded-md border ${inputBg} ${focusRingClass}`}
-                                    />
-                                    <span className={`text-[11px] font-semibold ${textMuted}`}>Adet</span>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    aria-label={`${idx + 1}. bodrum ünitesini kaldır`}
-                                    onClick={() => {
-                                      const newUnits = params.basementConfig?.filter((u) => u.id !== unit.id);
-                                      onChangeParams({ basementConfig: newUnits });
-                                    }}
-                                    className={`min-h-9 min-w-9 shrink-0 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${focusRingClass} ${
-                                      isDark
-                                        ? 'border-red-900/70 bg-red-950/40 text-red-300 hover:bg-red-950'
-                                        : 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
-                                    }`}
-                                  >
-                                    <X className="w-4 h-4" />
-                                  </button>
-                                </div>
-                                <input
-                                  type="text"
-                                  aria-label={`${idx + 1}. bodrum ünitesi açıklaması`}
-                                  placeholder="Açıklama (opsiyonel)..."
-                                  value={unit.description || ''}
-                                  onChange={(e) => {
-                                    const newUnits = [...(params.basementConfig || [])];
-                                    newUnits[idx] = { ...unit, description: e.target.value };
-                                    onChangeParams({ basementConfig: newUnits });
-                                  }}
-                                  className={`w-full min-h-9 text-xs px-2.5 py-1.5 rounded-md border ${inputBg} ${focusRingClass}`}
-                                />
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      </div>
-                    ) : (
-                      <p className={`text-xs ${textMuted}`}>Bodrum kat planlanmadı.</p>
-                    )}
-                  </div>
-
-                  {/* Zemin Kat Dükkan Grubu */}
-                  <div
-                    className={`p-4 rounded-xl border transition-colors space-y-3 ${
-                      !!params.hasGroundFloorShop
-                        ? isDark
-                          ? 'bg-amber-950/20 border-amber-800/60'
-                          : 'bg-amber-50/30 border-amber-200'
-                        : isDark
-                        ? 'bg-slate-950/50 border-slate-800'
-                        : 'bg-slate-50 border-slate-200'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className={`flex min-h-9 flex-wrap items-center gap-2 text-sm font-semibold cursor-pointer ${textTitle}`}>
-                        <input
-                          type="checkbox"
-                          checked={!!params.hasGroundFloorShop}
-                          onChange={(e) => {
-                            const isChecked = e.target.checked;
-                            const footprintResult = calculateFootprint(params.footprintInputMode, params);
-                            const baseArea = params.baseBuildArea || footprintResult.area || 100;
-                            const nextShopCount = isChecked ? params.shopCount || 1 : 0;
-                            const hasBasement = (params.basementCount ?? 1) > 0;
-                            const defaultShopBase = parseFloat(
-                              (baseArea / Math.max(1, nextShopCount)).toFixed(2)
-                            );
-                            const shouldDefaultLinkBasement =
-                              isChecked &&
-                              hasBasement &&
-                              params.basementLinkedToShop !== false;
-                            onChangeParams({
-                              hasGroundFloorShop: isChecked,
-                              shopCount: nextShopCount,
-                              shopArea: isChecked
-                                ? params.shopArea && params.shopArea > 0
-                                  ? params.shopArea
-                                  : defaultShopBase
-                                : params.shopArea,
-                              ...(shouldDefaultLinkBasement
-                                ? {
-                                    basementLinkedToShop: true,
-                                    shopLocation: 'both' as ShopLocation,
-                                    shopBasementAnnexArea:
-                                      params.shopBasementAnnexArea && params.shopBasementAnnexArea > 0
-                                        ? params.shopBasementAnnexArea
-                                        : defaultShopBase,
-                                  }
-                                : {}),
-                            });
-                          }}
-                          className="w-4 h-4 text-amber-600 rounded cursor-pointer"
-                        />
-                        <span>Zemin dükkân</span>
-                        <span
-                          aria-hidden="true"
-                          className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
-                            params.hasGroundFloorShop
-                              ? isDark
-                                ? 'bg-emerald-950/70 text-emerald-300'
-                                : 'bg-emerald-50 text-emerald-800'
-                              : isDark
-                              ? 'bg-slate-800 text-slate-400'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {params.hasGroundFloorShop ? 'Açık' : 'Kapalı'}
-                        </span>
-                      </label>
-                      {params.hasGroundFloorShop && (
-                        <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${inputBg}`}>
-                          <input
-                            id="stage3ShopCountInput"
-                            aria-label="Dükkân adedi"
-                            type="number"
-                            min={1}
-                            max={10}
-                            value={params.shopCount || 1}
-                            onChange={(e) => {
-                              const clamped = parseClampedInteger(e.target.value, 1, 10);
-                              onChangeParams({ shopCount: clamped ?? 1 });
-                            }}
-                            className={`w-10 text-sm font-bold font-mono tabular-nums bg-transparent outline-none ${isDark ? 'text-amber-300' : 'text-amber-800'}`}
-                          />
-                          <span className={`text-[11px] font-bold uppercase ${textMuted}`}>Adet</span>
-                        </div>
-                      )}
-                    </div>
-                    {params.hasGroundFloorShop ? (
-                      <div className="space-y-3">
-                        <div className="grid grid-cols-2 gap-2.5">
-                          <div>
-                            <label htmlFor="stage3ShopLocationSelect" className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
-                              Konum &amp; Eklenti Yapısı
-                            </label>
-                            <select
-                              id="stage3ShopLocationSelect"
-                              value={
-                                params.basementLinkedToShop === true
-                                  ? 'both'
-                                  : params.shopLocation || 'ground'
-                              }
-                              onChange={(e) => {
-                                const shopLocation = e.target.value as ShopLocation;
-                                const perShopBase = parseFloat(
-                                  ((params.baseBuildArea || 100) / Math.max(1, params.shopCount || 1)).toFixed(2)
-                                );
-                                const currentShopArea = params.shopArea || perShopBase;
-                                onChangeParams({
-                                  shopLocation,
-                                  basementLinkedToShop:
-                                    shopLocation === 'both'
-                                      ? true
-                                      : shopLocation === 'ground' && (params.basementCount ?? 1) > 0
-                                      ? false
-                                      : undefined,
-                                  basementCount:
-                                    shopLocation === 'ground'
-                                      ? params.basementCount
-                                      : Math.max(1, params.basementCount ?? 1),
-                                  ...(shopLocation === 'both'
-                                    ? {
-                                        shopArea: currentShopArea,
-                                        shopBasementAnnexArea:
-                                          params.shopBasementAnnexArea && params.shopBasementAnnexArea > 0
-                                            ? params.shopBasementAnnexArea
-                                            : perShopBase,
-                                      }
-                                    : {}),
-                                });
-                              }}
-                              className={`w-full min-h-9 text-xs font-semibold px-2.5 py-1.5 rounded-lg border ${inputBg} ${focusRingClass}`}
-                            >
-                              <option value="both">Zemin + Bodrum Eklentili (Tek Bölüm)</option>
-                              <option value="ground">Zemin Kat (Bodrum Ayrı Bölüm)</option>
-                              <option value="basement">Bodrum Kat</option>
-                            </select>
-                          </div>
-                          <div>
-                            <label htmlFor="stage3ShopHeightInput" className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
-                              Yükseklik (m)
-                            </label>
-                            <input
-                              id="stage3ShopHeightInput"
-                              type="number"
-                              step={0.1}
-                              min={2.8}
-                              max={5.5}
-                              value={params.shopHeight || 3.8}
-                              onChange={(e) => {
-                                const parsed = parseFloat(e.target.value);
-                                onChangeParams({
-                                  shopHeight: Number.isFinite(parsed) ? Math.min(5.5, Math.max(2.8, parsed)) : 3.8,
-                                });
-                              }}
-                              className={`w-full min-h-9 text-xs font-bold font-mono tabular-nums px-2.5 py-1.5 rounded-lg border ${inputBg} ${focusRingClass}`}
-                            />
-                          </div>
-                        </div>
-
-                        {(params.basementCount ?? 1) > 0 && (
-                          <div
-                            className={`rounded-lg border p-2.5 flex flex-wrap items-center justify-between gap-2 ${
-                              isDark
-                                ? 'border-slate-700/80 bg-slate-900/60'
-                                : 'border-slate-200 bg-white/80'
-                            }`}
-                          >
-                            <label className={`flex items-center gap-2 text-xs font-semibold cursor-pointer ${textTitle}`}>
-                              <input
-                                id="stage3BasementLinkedToShopToggle"
-                                type="checkbox"
-                                checked={
-                                  params.basementLinkedToShop !== undefined
-                                    ? params.basementLinkedToShop
-                                    : params.shopLocation === 'both' ||
-                                      Boolean(params.basementConfig?.some((u) => u.type === 'shop_storage'))
-                                }
-                                onChange={(e) => {
-                                  const linked = e.target.checked;
-                                  const perShopBase = parseFloat(
-                                    ((params.baseBuildArea || 100) / Math.max(1, params.shopCount || 1)).toFixed(2)
-                                  );
-                                  onChangeParams({
-                                    basementLinkedToShop: linked,
-                                    shopLocation: linked ? 'both' : 'ground',
-                                    ...(linked
-                                      ? {
-                                          shopArea: params.shopArea || perShopBase,
-                                          shopBasementAnnexArea:
-                                            params.shopBasementAnnexArea && params.shopBasementAnnexArea > 0
-                                              ? params.shopBasementAnnexArea
-                                              : perShopBase,
-                                        }
-                                      : {
-                                          basementPurpose:
-                                            params.basementPurpose === 'residential'
-                                              ? 'residential'
-                                              : 'commercial_shop',
-                                          basementShopCount: Math.max(1, params.basementShopCount || 1),
-                                        }),
-                                  });
-                                }}
-                                className="w-4 h-4 text-indigo-600 rounded cursor-pointer"
-                              />
-                              <span>Bodrum dükkâna bağlı (eklenti)</span>
-                            </label>
-                            <span className={`text-[11px] ${textMuted}`}>
-                              {params.basementLinkedToShop !== undefined
-                                ? params.basementLinkedToShop
-                                  ? 'Ayrı bölüm sayılmaz · Brüt alan dükkâna eklenir'
-                                  : 'Bodrum ayrı bağımsız bölüm olarak sayılır'
-                                : params.shopLocation === 'both'
-                                ? 'Ayrı bölüm sayılmaz · Brüt alan dükkâna eklenir'
-                                : 'Bağlı değil'}
-                            </span>
-                          </div>
-                        )}
-
-                        {(() => {
-                          const hasBasementAnnex =
-                            (params.basementCount ?? 1) > 0 &&
-                            (params.basementLinkedToShop === true ||
-                              (params.basementLinkedToShop === undefined &&
-                                (params.shopLocation === 'both' ||
-                                  Boolean(params.basementConfig?.some((u) => u.type === 'shop_storage')))));
-                          const defaultGroundShopArea = parseFloat(
-                            ((params.baseBuildArea || 100) / Math.max(1, params.shopCount || 1)).toFixed(2)
-                          );
-                          const groundShopAreaVal = params.shopArea || defaultGroundShopArea;
-                          const annexShopAreaVal = hasBasementAnnex
-                            ? params.shopBasementAnnexArea && params.shopBasementAnnexArea > 0
-                              ? params.shopBasementAnnexArea
-                              : defaultGroundShopArea
-                            : 0;
-                          const totalCombinedShopArea = parseFloat(
-                            (groundShopAreaVal + annexShopAreaVal).toFixed(2)
-                          );
-
-                          return (
-                            <div className={`space-y-2.5 pt-2.5 border-t ${isDark ? 'border-amber-900/40' : 'border-amber-200/70'}`}>
-                              <div className="flex items-center justify-between gap-2">
-                                <div>
-                                  <label htmlFor="stage3ShopAreaInput" className={`text-xs font-semibold block ${textTitle}`}>
-                                    {hasBasementAnnex ? 'Zemin kat dükkân alanı (brüt m²)' : 'Ortalama dükkân (brüt m²)'}
-                                  </label>
-                                  <span className={`text-[11px] font-medium font-mono tabular-nums block ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
-                                    Tahmini net: ~{Math.round(calculateUnitAreaBreakdown({ area: totalCombinedShopArea, flatType: 'shop' }).netArea)} m²
-                                  </span>
-                                </div>
-                                <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${inputBg}`}>
-                                  <input
-                                    id="stage3ShopAreaInput"
-                                    type="number"
-                                    step={0.1}
-                                    min={10}
-                                    max={2000}
-                                    value={groundShopAreaVal}
-                                    onChange={(e) => {
-                                      const parsed = parseFloat(e.target.value);
-                                      onChangeParams({
-                                        shopArea: Number.isFinite(parsed) ? Math.min(2000, Math.max(10, parsed)) : defaultGroundShopArea,
-                                      });
-                                    }}
-                                    className={`w-16 text-sm font-bold font-mono tabular-nums bg-transparent outline-none ${isDark ? 'text-amber-300' : 'text-amber-800'}`}
-                                  />
-                                  <span className={`text-[11px] font-bold ${textMuted}`}>m²</span>
-                                </div>
-                              </div>
-
-                              {hasBasementAnnex && (
-                                <>
-                                  <div className="flex items-center justify-between gap-2">
-                                    <div>
-                                      <label
-                                        htmlFor="stage3ShopBasementAnnexAreaInput"
-                                        className={`text-xs font-semibold block ${textTitle}`}
-                                      >
-                                        Bodrum kat eklenti / depo alanı (brüt m²)
-                                      </label>
-                                      <span className={`text-[11px] block ${textMuted}`}>
-                                        Zemin dükkâna bağlı eklenti (ayrı bağımsız bölüm sayılmaz)
-                                      </span>
-                                    </div>
-                                    <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${inputBg}`}>
-                                      <input
-                                        id="stage3ShopBasementAnnexAreaInput"
-                                        type="number"
-                                        step={0.1}
-                                        min={5}
-                                        max={2000}
-                                        value={annexShopAreaVal}
-                                        onChange={(e) => {
-                                          const parsed = parseFloat(e.target.value);
-                                          onChangeParams({
-                                            shopBasementAnnexArea: Number.isFinite(parsed)
-                                              ? Math.min(2000, Math.max(5, parsed))
-                                              : defaultGroundShopArea,
-                                          });
-                                        }}
-                                        className={`w-16 text-sm font-bold font-mono tabular-nums bg-transparent outline-none ${isDark ? 'text-amber-300' : 'text-amber-800'}`}
-                                      />
-                                      <span className={`text-[11px] font-bold ${textMuted}`}>m²</span>
-                                    </div>
-                                  </div>
-
-                                  <div
-                                    className={`rounded-lg border px-2.5 py-2 text-[11px] font-semibold tabular-nums ${
-                                      isDark
-                                        ? 'border-indigo-500/30 bg-indigo-500/10 text-indigo-200'
-                                        : 'border-indigo-200 bg-indigo-50/70 text-indigo-900'
-                                    }`}
-                                  >
-                                    Tek Bağımsız Bölüm: Zemin {groundShopAreaVal} m² + Bodrum Eklenti {annexShopAreaVal} m² = Toplam {totalCombinedShopArea} m²
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    ) : (
-                      <p className={`text-xs ${textMuted}`}>Zemin katta konut daireleri planlandı.</p>
-                    )}
-                  </div>
-
-                  {/* Çatı Tipi Grubu */}
-                  <div className={`p-4 rounded-xl border space-y-3 ${innerCardBg}`}>
-                    <div className={`text-sm font-bold flex items-center gap-2 ${textTitle}`}>
-                      <Home className={`w-4 h-4 ${isDark ? 'text-slate-400' : 'text-slate-600'}`} />
-                      <span>Çatı ve çatı arası</span>
-                    </div>
-                    <div className="space-y-2.5">
-                      <div>
-                        <label htmlFor="stage3RoofTypeSelect" className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
-                          Çatı formu
-                        </label>
-                        <select
-                          id="stage3RoofTypeSelect"
-                          value={params.roofType || 'gable'}
-                          onChange={(e) => onChangeParams({ roofType: e.target.value as any })}
-                          className={`w-full min-h-10 text-xs font-semibold px-3 py-2 rounded-lg border ${inputBg} ${focusRingClass}`}
-                        >
-                          <option value="gable">Kırma Çatı</option>
-                          <option value="flat">Teras Çatı (Düz)</option>
-                          <option value="mansard">Mansart Çatı</option>
-                          <option value="duplex">Çatı Dubleksi</option>
-                        </select>
-                      </div>
-                      {(params.roofType === 'mansard' || params.roofType === 'duplex') && (
-                        <div>
-                          <label htmlFor="stage3RoofAtticSelect" className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
-                            Çatı arası kullanım şekli
-                          </label>
-                          <select
-                            id="stage3RoofAtticSelect"
-                            value={params.roofAtticType || (params.roofType === 'mansard' ? 'independent' : 'duplex_unified')}
-                            onChange={(e) => onChangeParams({ roofAtticType: e.target.value as any })}
-                            className={`w-full min-h-10 text-xs font-semibold px-3 py-2 rounded-lg border ${inputBg} ${focusRingClass}`}
-                          >
-                            <option value="duplex_unified">Alt katla birleşik (dubleks piyes)</option>
-                            <option value="independent">Bağımsız ayrı daire</option>
-                          </select>
-                        </div>
-                      )}
-                      {(params.roofType === 'mansard' || params.roofAtticType === 'independent') && (
-                        <p
-                          className={`rounded-lg border px-2.5 py-2 text-[11px] leading-relaxed ${
-                            isDark
-                              ? 'border-amber-800/60 bg-amber-950/30 text-amber-200'
-                              : 'border-amber-200 bg-amber-50 text-amber-900'
-                          }`}
-                        >
-                          İstanbul uyarısı: Çatı arasında bağımsız bölüm tanımlayan İBB 2025 plan notu Şubat 2026 yargı kararıyla iptal edilmiştir. Ruhsat güvenliği için alt katla birleşik dubleks önerilir.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Konsol Çıkma Grubu */}
-                  <div
-                    id="stage3CantileverCard"
-                    tabIndex={-1}
-                    className={`p-4 rounded-xl border transition-colors space-y-3 outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                      !!params.hasCantilever
-                        ? isDark
-                          ? 'bg-emerald-950/20 border-emerald-800/60'
-                          : 'bg-emerald-50/30 border-emerald-200'
-                        : isDark
-                        ? 'bg-slate-950/50 border-slate-800'
-                        : 'bg-slate-50 border-slate-200'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className={`flex min-h-9 flex-wrap items-center gap-2 text-sm font-semibold cursor-pointer ${textTitle}`}>
-                        <input
-                          type="checkbox"
-                          checked={!!params.hasCantilever}
-                          onChange={(e) =>
-                            onChangeParams({
-                              ...params,
-                              hasCantilever: e.target.checked,
-                              cantileverDepth: e.target.checked ? params.cantileverDepth || 1.2 : 0,
-                            })
-                          }
-                          className="w-4 h-4 text-emerald-600 rounded cursor-pointer"
-                        />
-                        <span>Konsol çıkma</span>
-                        <span
-                          aria-hidden="true"
-                          className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
-                            params.hasCantilever
-                              ? isDark
-                                ? 'bg-emerald-950/70 text-emerald-300'
-                                : 'bg-emerald-50 text-emerald-800'
-                              : isDark
-                              ? 'bg-slate-800 text-slate-400'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {params.hasCantilever ? 'Açık' : 'Kapalı'}
-                        </span>
-                      </label>
-                      {params.hasCantilever && params.cantileverDirection !== 'custom' && (
-                        <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${inputBg}`}>
-                          <input
-                            type="number"
-                            step={0.1}
-                            min={0.2}
-                            max={3.0}
-                            aria-label="Genel çıkma derinliği (m)"
-                            value={params.cantileverDepth || 1.2}
-                            onChange={(e) => {
-                              const parsed = parseFloat(e.target.value);
-                              onChangeParams({
-                                ...params,
-                                cantileverDepth: Number.isFinite(parsed) ? Math.min(3, Math.max(0.2, parsed)) : 1.2,
-                              });
-                            }}
-                            className={`w-12 text-sm font-bold font-mono tabular-nums bg-transparent outline-none ${isDark ? 'text-emerald-300' : 'text-emerald-800'}`}
-                          />
-                          <span className={`text-[11px] font-bold ${textMuted}`}>m</span>
-                        </div>
-                      )}
-                    </div>
-                    {params.hasCantilever ? (
-                      <div className="space-y-2.5">
-                        <label className={`block text-xs font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                          Çıkma yapılacak cepheler
-                          <select
-                            value={params.cantileverDirection === 'open_facades' ? 'all' : params.cantileverDirection || 'front_back'}
-                            onChange={(e) =>
-                              onChangeParams({
-                                cantileverDirection: e.target.value as ProjectParams['cantileverDirection'],
-                                facadeCantilevers:
-                                  e.target.value === 'custom'
-                                    ? cantileverInfo.facades.map((facade) => facade.cantileverDepth)
-                                    : [],
-                              })
-                            }
-                            className={`mt-1 w-full min-h-10 rounded-lg border px-3 py-2 text-xs font-semibold ${inputBg} ${focusRingClass}`}
-                          >
-                            <option value="all">Uygun tüm cepheler</option>
-                            <option value="front">Ön cephe</option>
-                            <option value="front_back">Ön ve arka cephe</option>
-                            <option value="custom">Cepheye göre ayrı ölçü</option>
-                          </select>
-                        </label>
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          {cantileverInfo.facades.map((facade) => (
-                            <label
-                              key={facade.index}
-                              className={`rounded-lg border p-2.5 text-xs ${
-                                isDark
-                                  ? 'border-slate-700 bg-slate-900 text-slate-200'
-                                  : 'border-slate-200 bg-white text-slate-800'
-                              }`}
-                            >
-                              <span className="block font-semibold">{facade.name}</span>
-                              {params.cantileverDirection === 'custom' && !facade.isBlind ? (
-                                <input
-                                  aria-label={`${facade.name} çıkma derinliği (m)`}
-                                  type="number"
-                                  min="0"
-                                  max="3"
-                                  step="0.1"
-                                  value={facade.cantileverDepth}
-                                  onChange={(e) => {
-                                    const depth = Math.min(3, Math.max(0, Number(e.target.value)));
-                                    onChangeParams({
-                                      facadeCantilevers: cantileverInfo.facades.map((item) =>
-                                        item.index === facade.index ? depth : item.cantileverDepth
-                                      ),
-                                    });
-                                  }}
-                                  className={`mt-1 w-full min-h-9 rounded-md border px-2 py-1 font-mono tabular-nums ${inputBg} ${focusRingClass}`}
-                                />
-                              ) : (
-                                <span className={`mt-1 block tabular-nums ${textMuted}`}>
-                                  {facade.isBlind
-                                    ? 'Kör / bitişik cephe'
-                                    : `${facade.cantileverDepth.toLocaleString('tr-TR')} m`}
-                                </span>
-                              )}
-                            </label>
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <p className={`text-xs ${textMuted}`}>Üst katlarda çıkma tanımlanmadı.</p>
-                    )}
-                  </div>
-                </div>
-              </section>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              goToStage(5);
-              setOpenFacadeEditorOnStage4(true);
-            }}
-            className={`min-h-10 inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors cursor-pointer ${focusRingClass} ${
-              isDark
-                ? 'border-indigo-800/70 bg-slate-900 text-indigo-300 hover:bg-indigo-950/50'
-                : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
-            }`}
-          >
-            <span>3D’de cephe ve girişi düzenle</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-
-          {/* Kat Dağılımı & Paylaşım Köprü Özeti (Tek Merkez: 4. Aşama) */}
-          <section
-            aria-labelledby="floor-distribution-bridge-title"
-            className={`${bgCard} rounded-2xl border p-4 sm:p-5 space-y-3`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-0.5 min-w-0">
-                <h2 id="floor-distribution-bridge-title" className={`text-sm sm:text-base font-bold ${textTitle}`}>
-                  Kat Dağılımı, Bina Şeması ve Malik Paylaşımı
-                </h2>
-                <p className={`text-xs tabular-nums ${textMuted}`}>
-                  {distributionUnits.length} bağımsız bölüm · {contractorUnitCount} Müteahhit · {distributionUnits.length - contractorUnitCount} Malik — Kat bazlı paylaşım, bina şeması (PNG/PDF) ve malik tahsisi 4. Aşama&apos;da tek merkezden yönetilir.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => goToStage(4, 'stage3FlatsMatrixSection')}
-                className={`min-h-10 inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-bold text-white transition-colors cursor-pointer shrink-0 ${focusRingClass}`}
-              >
-                <span>4. Aşamada Kat Dağılımı &amp; Paylaşımı Yönet</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-            {groupedFlats.length > 0 && (
-              <div className="flex flex-wrap gap-2 pt-1">
-                {groupedFlats.map(([floor, floorFlats]) => {
-                  const floorNumber = Number(floor);
-                  const floorLabel =
-                    floorNumber === 0
-                      ? 'Zemin Kat'
-                      : floorNumber < 0
-                      ? `${Math.abs(floorNumber)}. Bodrum`
-                      : `${floorNumber}. Kat`;
-                  const floorArea = floorFlats.reduce((sum, flat) => sum + (flat.area || 0), 0);
-                  return (
-                    <span
-                      key={floor}
-                      className={`text-xs font-semibold tabular-nums px-2.5 py-1 rounded-lg border ${
-                        isDark
-                          ? 'border-slate-800 bg-slate-950/60 text-slate-300'
-                          : 'border-slate-200 bg-slate-50 text-slate-700'
-                      }`}
-                    >
-                      {floorLabel}: {floorFlats.length} bölüm · {floorArea.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} m²
-                    </span>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Karşı Taraf Perspektifi: Planlanan Fiziksel Bina Özeti */}
-          <section
-            aria-labelledby="stage2-arch-recipient-preview-heading"
-            className={`${bgCard} rounded-2xl p-5 sm:p-6 border space-y-4`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <FileCheck2
-                  className={`w-4 h-4 ${isDark ? 'text-indigo-300' : 'text-indigo-600'}`}
-                />
-                <h3
-                  id="stage2-arch-recipient-preview-heading"
-                  className={`text-sm font-bold ${textTitle}`}
-                >
-                  Karşı Taraf Çıktı Özeti (Malik &amp; Müşteri Görünümü)
-                </h3>
-              </div>
-              <span className={`text-xs flex items-center gap-1 ${textMuted}`}>
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                <span>Yalnızca planlanan fiziksel yapı kapsamı gösterilir</span>
-              </span>
-            </div>
-
-            <dl
-              className={`divide-y rounded-xl border ${innerCardBg} ${
-                isDark
-                  ? 'divide-slate-800'
-                  : isGray
-                  ? 'divide-slate-300'
-                  : 'divide-slate-200/80'
-              }`}
-            >
-              <div className="px-4 py-3 grid grid-cols-1 sm:grid-cols-[200px_1fr] gap-1 sm:gap-4 text-xs">
-                <dt className={`font-semibold ${textMuted}`}>Planlanan Kat Kurgusu</dt>
-                <dd className={`font-semibold tabular-nums ${textTitle}`}>
-                  {architecturalPreview.floorSummaryLabel} · ~{architecturalPreview.plannedTotalArea.toLocaleString('tr-TR')} m² toplam inşaat alanı
-                </dd>
-              </div>
-              <div className="px-4 py-3 grid grid-cols-1 sm:grid-cols-[200px_1fr] gap-1 sm:gap-4 text-xs">
-                <dt className={`font-semibold ${textMuted}`}>Bağımsız Bölüm Öngörüsü</dt>
-                <dd className={`font-medium tabular-nums ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                  {architecturalPreview.totalUnits} Bağımsız Bölüm ({architecturalPreview.konutCount} Konut
-                  {architecturalPreview.shopCount + architecturalPreview.basementShopCount > 0
-                    ? ` + ${architecturalPreview.shopCount + architecturalPreview.basementShopCount} Ticari`
-                    : ''}
-                  )
-                </dd>
-              </div>
-              <div className="px-4 py-3 grid grid-cols-1 sm:grid-cols-[200px_1fr] gap-1 sm:gap-4 text-xs">
-                <dt className={`font-semibold ${textMuted}`}>Tipoloji ve Fiziksel Kapsam</dt>
-                <dd className={`leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                  {architecturalPreview.physicalScopeText}
-                </dd>
-              </div>
-            </dl>
-          </section>
-
-          {/* Aşama Alt Geçiş Çubuğu */}
-          <div
-            className={`${bgCard} rounded-2xl px-5 py-3.5 border flex flex-wrap items-center justify-between gap-3`}
-          >
-            <button
-              type="button"
-              onClick={() => goToStage(2)}
-              className={`min-h-10 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer ${focusRingClass} ${
-                isDark
-                  ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                  : isGray
-                  ? 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>2. Aşama: Arsa ve İmar Analizi</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => goToStage(4)}
-              className={`min-h-10 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer shrink-0 ${focusRingClass}`}
-            >
-              <span>4. Aşama: Malik Kayıt &amp; Tahsis</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-        );
-      })()}
-
-      {/* 4. AŞAMA: MALİK KAYIT DEFTERİ, TAHSİS VE PAYLAŞIM */}
-      {workbenchStage === 4 && (
-        <div className="space-y-5 animate-fade-in">
-          <Stage4LandownerRegistry
-            params={params}
-            onChangeParams={onChangeParams}
-            totalConstructionArea={results.totalArea}
-            theme={theme}
-          />
-
-          <OwnersTab
-            params={params}
-            results={results}
-            onChangeParams={onChangeParams}
-            onCalculate={onCalculate}
-            onNavigateToUnits={() => goToStage(3)}
-            onNavigateToCost={() => goToStage(7)}
-            onNavigateToOffer={() => goToStage(8, undefined, { stage8SubView: 'offer' })}
-            onNavigateToPricing={() => goToStage(7, 'stage2OfferUnitPriceInput', { stage6SubView: 'cost' })}
-            onNavigateToLandowners={() => focusDomTarget('stage1LandownersSection', true)}
-            theme={theme}
-          />
-
-          <div
-            className={`${bgCard} rounded-2xl px-5 py-3.5 border flex flex-wrap items-center justify-between gap-3`}
-          >
-            <button
-              type="button"
-              onClick={() => goToStage(3)}
-              className={`min-h-10 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer ${focusRingClass} ${
-                isDark
-                  ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                  : isGray
-                  ? 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>3. Aşama: Mimari Tasarım</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => goToStage(5)}
-              className={`min-h-10 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer shrink-0 ${focusRingClass}`}
-            >
-              <span>5. Aşama: 3D Tasarım</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
+          )}
 
       {/* 5. AŞAMA: 3D TASARIM VE GÖRSELLEŞTİRME (2. ve 3. Aşamayla Tek Kaynaktan Senkronize) */}
       {workbenchStage === 5 && (
@@ -3508,20 +2137,6 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
               }
             />
           ))}
-        </div>
-
-        {/* Sağ Bölüm: Canlı Karar Özeti ve Tıklanabilir Kontroller */}
-        <div className="2xl:sticky 2xl:top-24">
-          <WorkbenchLiveSummary
-            params={params}
-            results={results}
-            theme={theme}
-            activeStage={workbenchStage}
-            isProjectSaved={isProjectSaved}
-            evaluation={workbenchEvaluation}
-            onSelectStage={goToStage}
-          />
-        </div>
       </div>
 
       <ConfirmModal
