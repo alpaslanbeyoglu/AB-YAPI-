@@ -89,14 +89,14 @@ export const PrintAndPdfButtons: React.FC<PrintAndPdfButtonsProps> = ({
             type="button"
             onClick={handlePreviewClick}
             disabled={disabled}
-            className={`min-h-10 flex items-center gap-2 px-3.5 py-2 border rounded-xl text-xs font-semibold shadow-xs whitespace-nowrap transition-colors active:scale-95 cursor-pointer ${
+            className={`min-h-9 flex items-center gap-1.5 px-3 py-1.5 border rounded-xl text-xs font-semibold whitespace-nowrap transition-colors active:scale-95 cursor-pointer ${
               isDark
-                ? 'bg-indigo-950/60 hover:bg-indigo-900/70 text-indigo-200 border-indigo-700'
-                : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                ? 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
+                : 'bg-white hover:bg-stone-50 text-zinc-800 border-stone-200'
             }`}
             title="Çıktıyı önizleyin ve evrakta yer alacak bölümleri seçin"
           >
-            <Eye className="w-4 h-4 shrink-0" />
+            <Eye className="w-3.5 h-3.5 shrink-0" />
             <span>{previewLabel}</span>
             {hasCustomFilter && (
               <span className="font-mono tabular-nums text-[10px] opacity-80">
@@ -111,13 +111,17 @@ export const PrintAndPdfButtons: React.FC<PrintAndPdfButtonsProps> = ({
           type="button"
           onClick={() => handlePdfClick()}
           disabled={isExportingPdf || disabled}
-          className="min-h-10 flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-xs whitespace-nowrap transition-colors disabled:opacity-50 active:scale-95 cursor-pointer"
+          className={`min-h-9 flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors disabled:opacity-50 active:scale-95 cursor-pointer ${
+            isDark
+              ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+              : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+          }`}
           title="Önizleme ile birebir aynı A4 PDF belgesini indirin"
         >
           {isExportingPdf ? (
-            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
           ) : (
-            <FileDown className="w-4 h-4 shrink-0" />
+            <FileDown className="w-3.5 h-3.5 shrink-0" />
           )}
           <span>{isExportingPdf ? 'PDF Hazırlanıyor...' : pdfLabel}</span>
         </button>
@@ -127,16 +131,16 @@ export const PrintAndPdfButtons: React.FC<PrintAndPdfButtonsProps> = ({
           type="button"
           onClick={() => handlePrintClick()}
           disabled={disabled}
-          className={`min-h-10 flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap transition-colors active:scale-95 cursor-pointer ${
+          className={`min-h-9 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition-colors active:scale-95 cursor-pointer ${
             isDark
               ? 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
               : isGray
-              ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 border-slate-300'
-              : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+              ? 'bg-stone-100 hover:bg-stone-200 text-zinc-800 border-stone-300'
+              : 'bg-stone-50 hover:bg-stone-100 text-zinc-700 border-stone-200'
           }`}
           title="Önizleme ile birebir aynı çıktıyı yazıcıya gönderin"
         >
-          <Printer className="w-4 h-4 shrink-0" />
+          <Printer className="w-3.5 h-3.5 shrink-0" />
           <span>{printLabel}</span>
         </button>
 

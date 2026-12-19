@@ -191,64 +191,66 @@ export const BuildingModelTab: React.FC<BuildingModelTabProps> = ({
     }
   };
 
-  // 3-theme design tokens
+  // 3-theme architectural design tokens
   const cardBg = isDark
-    ? 'bg-slate-900 border-slate-800 shadow-sm'
+    ? 'bg-slate-900 border-slate-800'
     : isGray
-      ? 'bg-slate-100 border-slate-300 shadow-sm'
-      : 'bg-white border-slate-200 shadow-sm';
+      ? 'bg-white border-stone-300'
+      : 'bg-white border-stone-200/90 arch-card';
   const subCardBg = isDark
-    ? 'bg-slate-950/70 border-slate-800 text-slate-100'
+    ? 'bg-slate-950/60 border-slate-800 text-slate-100'
     : isGray
-      ? 'bg-white/95 border-slate-300 text-slate-800'
-      : 'bg-slate-50 border-slate-200 text-slate-800';
+      ? 'bg-stone-50 border-stone-300 text-zinc-800'
+      : 'bg-stone-50/75 border-stone-200/80 text-zinc-800';
   const sectionBg = isDark
     ? 'bg-slate-950/60 border-slate-800 text-slate-200'
     : isGray
-      ? 'bg-white border-slate-300 text-slate-800'
-      : 'bg-white border-slate-200 text-slate-800';
-  const borderSubtle = isDark ? 'border-slate-800' : isGray ? 'border-slate-300' : 'border-slate-200';
-  const textMuted = isDark ? 'text-slate-400' : 'text-slate-500';
-  const textTitle = isDark ? 'text-slate-100' : 'text-slate-900';
-  const labelText = isDark ? 'text-slate-300' : 'text-slate-700';
-  const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500';
-  const appearanceSelectClass = `mt-1 block min-h-10 w-full rounded-lg border px-2.5 text-sm font-medium ${focusRing} ${
+      ? 'bg-stone-50 border-stone-300 text-zinc-800'
+      : 'bg-stone-50/60 border-stone-200/80 text-zinc-800';
+  const borderSubtle = isDark ? 'border-slate-800' : isGray ? 'border-stone-300' : 'border-stone-200/80';
+  const textMuted = isDark ? 'text-slate-400' : 'text-stone-500';
+  const textTitle = isDark ? 'text-slate-100' : 'text-zinc-900';
+  const labelText = isDark ? 'text-slate-300' : 'text-zinc-700';
+  const focusRing = isDark
+    ? 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400'
+    : 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900';
+  const appearanceSelectClass = `mt-1 block min-h-9 w-full rounded-xl border px-2.5 text-xs font-semibold ${focusRing} ${
     isDark
-      ? 'border-slate-700 bg-slate-900 text-slate-100'
-      : 'border-slate-300 bg-white text-slate-900'
+      ? 'border-slate-700 bg-slate-950 text-slate-100'
+      : 'border-stone-300 bg-white text-zinc-900'
   }`;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 animate-fade-in">
       {facadeEditorOpen && (
         <dialog
           ref={facadeDialog}
           onClose={() => setFacadeEditorOpen(false)}
           aria-labelledby="facade-editor-title"
-          className={`m-auto h-[95dvh] max-h-none w-[min(96vw,90rem)] max-w-none overflow-hidden rounded-xl border shadow-xl backdrop:bg-slate-900/60 ${
+          className={`m-auto h-[95dvh] max-h-none w-[min(96vw,90rem)] max-w-none overflow-hidden rounded-2xl border shadow-xl backdrop:bg-zinc-950/65 ${
             isDark
               ? 'border-slate-700 bg-slate-900 text-slate-100'
               : isGray
-                ? 'border-slate-300 bg-slate-100 text-slate-900'
-                : 'border-slate-200 bg-white text-slate-900'
+                ? 'border-stone-300 bg-stone-100 text-zinc-900'
+                : 'border-stone-200 bg-white text-zinc-900'
           }`}
         >
           <div className="flex h-full min-h-0 flex-col">
-            <header className={`flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2.5 sm:px-4 ${borderSubtle}`}>
+            <header className={`flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3 ${borderSubtle}`}>
               <h2 id="facade-editor-title" className="text-sm font-bold sm:text-base">
-                Cephe ve giriş düzenleme
+                Cephe ve Giriş Düzenleme
               </h2>
               <button
                 type="button"
                 autoFocus
                 onClick={() => facadeDialog.current?.close()}
-                className={`min-h-9 rounded-lg border px-3 py-1.5 text-sm font-semibold transition-colors cursor-pointer ${focusRing} ${
+                className={`min-h-9 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${focusRing} ${
                   isDark
                     ? 'border-slate-700 bg-slate-800 text-slate-100 hover:bg-slate-700'
-                    : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
+                    : 'border-stone-300 bg-white text-zinc-800 hover:bg-stone-50'
                 }`}
               >
-                Düzenlemeyi kapat
+                Kapat
               </button>
             </header>
             <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,2fr)_minmax(0,3fr)] gap-2 p-2 sm:gap-3 sm:p-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
@@ -268,7 +270,7 @@ export const BuildingModelTab: React.FC<BuildingModelTabProps> = ({
                 role="region"
                 aria-label="Cephe ve giriş ayarları"
                 tabIndex={0}
-                className={`min-h-0 min-w-0 overflow-y-auto overscroll-contain rounded-lg border p-2 sm:p-3 ${borderSubtle} ${
+                className={`min-h-0 min-w-0 overflow-y-auto overscroll-contain rounded-xl border p-2 sm:p-3 ${borderSubtle} ${
                   isDark ? 'bg-slate-950/60' : 'bg-white'
                 }`}
               >
@@ -291,7 +293,7 @@ export const BuildingModelTab: React.FC<BuildingModelTabProps> = ({
         <div
           role="status"
           aria-live="polite"
-          className={`p-4 rounded-2xl border text-xs flex items-center justify-between shadow-sm animate-fade-in ${
+          className={`p-3.5 rounded-2xl border text-xs flex items-center justify-between animate-fade-in ${
             isDark
               ? 'bg-emerald-950/60 border-emerald-800 text-emerald-200'
               : 'bg-emerald-50 border-emerald-300 text-emerald-800'
@@ -304,71 +306,132 @@ export const BuildingModelTab: React.FC<BuildingModelTabProps> = ({
         </div>
       )}
 
-      {/* Main Content Layout: Stacked Layout (3D Visualizer Top, Input Cards Below) */}
-      <div className="space-y-6">
-        {/* TOP SECTION: 3D Model Canvas */}
-        <div className="space-y-4">
-          <div className={`border rounded-2xl p-3 sm:p-4 ${cardBg}`}>
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h2 className={`text-sm font-bold ${textTitle}`}>3D Mimari Model Önizleme</h2>
-                <p className={`text-xs ${textMuted}`}>
-                  2. ve 3. aşama verileriyle anlık senkronize kütle, cephe ve kat görünümü
-                </p>
-              </div>
-              {/* Teknik Düzenleme vs Müşteri Sunumu */}
-              <div role="group" aria-label="3D görüntüleme modu" className={`flex items-center p-1 rounded-xl border ${subCardBg}`}>
-                <button
-                  type="button"
-                  aria-pressed={!presentationMode}
-                  onClick={() => setPresentationMode(false)}
-                  className={`min-h-9 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${focusRing} ${
-                    !presentationMode
-                      ? isDark
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : 'bg-slate-900 text-white shadow-xs'
-                      : isDark
-                        ? 'text-slate-300 hover:text-white'
-                        : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Sliders className="w-3.5 h-3.5" />
-                  <span>Teknik Düzenleme</span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={presentationMode}
-                  onClick={() => setPresentationMode(true)}
-                  className={`min-h-9 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${focusRing} ${
-                    presentationMode
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : isDark
-                        ? 'text-slate-300 hover:text-white'
-                        : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>Müşteri Sunumu</span>
-                </button>
-              </div>
-            </div>
+      {/* Ana 3D Mimari Stüdyo Kartı */}
+      <div className={`border rounded-2xl p-4 sm:p-5 space-y-4 ${cardBg}`}>
+        <div className={`flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b ${borderSubtle}`}>
+          <div className="min-w-0">
+            <h2 className={`text-base sm:text-lg font-bold tracking-tight ${textTitle}`}>
+              5. 3D Tasarım ve Görselleştirme
+            </h2>
+            <p className={`text-xs ${textMuted}`}>
+              Arsa, kat, çıkma ve çatı verileriyle anlık senkronize 3D kütle ve cephe önizlemesi
+            </p>
+          </div>
 
-            <div className="space-y-3">
-              <div className={facadeEditorOpen ? 'hidden' : 'block'}>
-                <ThreeBuildingView
-                  params={modelParams}
-                  theme={theme}
-                  presentationMode={presentationMode}
-                  sceneAppearance={{ lightingMode, showStreetNames, onLightingChange: setLightingMode }}
-                  projectName={effectiveProjectName}
-                  projectAddress={effectiveProjectAddress}
-                  landArea={effectiveLandArea}
-                  onAttachToOffer={handleAttachSnapshotToOffer}
-                  surfaceRotation={modelParams.surfaceRotation || 0}
-                  buildingRotation={modelParams.surfaceRotation || 0}
-                  onUpdateColors={(colors) => updateParams(colors)}
-                  onUpdateFacadeStyle={(styleId) => {
-                    const style = FACADE_STYLES.find((option) => option.id === styleId);
+          <div className="flex flex-wrap items-center gap-2">
+            {!presentationMode && (
+              <button
+                type="button"
+                onClick={() => setFacadeEditorOpen(true)}
+                className={`min-h-9 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${focusRing} ${
+                  isDark
+                    ? 'border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100'
+                    : 'border-stone-300 bg-white hover:bg-stone-50 text-zinc-800'
+                }`}
+              >
+                Cephe &amp; Giriş Düzenle
+              </button>
+            )}
+
+            {/* Teknik Düzenleme vs Müşteri Sunumu */}
+            <div role="group" aria-label="3D görüntüleme modu" className={`flex items-center p-1 rounded-xl border ${subCardBg}`}>
+              <button
+                type="button"
+                aria-pressed={!presentationMode}
+                onClick={() => setPresentationMode(false)}
+                className={`min-h-8 flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${focusRing} ${
+                  !presentationMode
+                    ? isDark
+                      ? 'bg-zinc-100 text-zinc-950 shadow-2xs'
+                      : 'bg-zinc-900 text-white shadow-2xs'
+                    : isDark
+                      ? 'text-slate-400 hover:text-white'
+                      : 'text-stone-600 hover:text-zinc-950'
+                }`}
+              >
+                <Sliders className="w-3.5 h-3.5" />
+                <span>Teknik</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={presentationMode}
+                onClick={() => setPresentationMode(true)}
+                className={`min-h-8 flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${focusRing} ${
+                  presentationMode
+                    ? isDark
+                      ? 'bg-amber-400 text-zinc-950 shadow-2xs'
+                      : 'bg-zinc-900 text-white shadow-2xs'
+                    : isDark
+                      ? 'text-slate-400 hover:text-white'
+                      : 'text-stone-600 hover:text-zinc-950'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>Sunum</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className={facadeEditorOpen ? 'hidden' : 'block'}>
+          <ThreeBuildingView
+            params={modelParams}
+            theme={theme}
+            presentationMode={presentationMode}
+            sceneAppearance={{ lightingMode, showStreetNames, onLightingChange: setLightingMode }}
+            projectName={effectiveProjectName}
+            projectAddress={effectiveProjectAddress}
+            landArea={effectiveLandArea}
+            onAttachToOffer={handleAttachSnapshotToOffer}
+            surfaceRotation={modelParams.surfaceRotation || 0}
+            buildingRotation={modelParams.surfaceRotation || 0}
+            onUpdateColors={(colors) => updateParams(colors)}
+            onUpdateFacadeStyle={(styleId) => {
+              const style = FACADE_STYLES.find((option) => option.id === styleId);
+              if (style) {
+                updateParams({
+                  facadeStyle: style.id,
+                  wallColor: style.wallColorHex,
+                  accentColor: style.accentColorHex,
+                  wallPattern: style.wallPattern,
+                });
+              }
+            }}
+            onUpdateBuildingRotation={(rot) => updateParams({ surfaceRotation: rot, buildingRotation: rot })}
+          />
+        </div>
+
+        {/* Kompakt Teknik Metrik Şeridi */}
+        <dl className={`flex flex-wrap gap-x-5 gap-y-1.5 rounded-xl border px-3.5 py-2.5 text-xs ${subCardBg}`}>
+          {[
+            ['Kat', modelParams.floorCount],
+            ['Taban', `${metrics.footprintArea.toFixed(1)} m²`],
+            ['Toplam İnşaat', `${metrics.totalBuiltArea.toFixed(1)} m²`],
+            ['Yükseklik', `${metrics.totalHeight.toFixed(1)} m`],
+            ['Daire Net', `~${metrics.flatNetArea.toFixed(1)} m²`],
+            ['Çekirdek', `${metrics.coreArea.toFixed(1)} m²`],
+            ['Bölüm', totalUnitCount],
+          ].map(([label, value]) => (
+            <div key={String(label)} className="flex items-baseline gap-1.5">
+              <dt className={textMuted}>{label}:</dt>
+              <dd className={`font-mono font-bold tabular-nums ${textTitle}`}>{value}</dd>
+            </div>
+          ))}
+        </dl>
+
+        {/* Tek Birleşik Görünüm & Cephe Malzeme Kontrol Paneli */}
+        <div className={`rounded-2xl border p-4 grid grid-cols-1 lg:grid-cols-12 gap-5 ${sectionBg}`}>
+          {/* Sol: Cephe Tarzı, Doku ve Renk Paleti */}
+          <section aria-label="Dış görünüm" className="lg:col-span-7 space-y-3">
+            <h3 className={`text-xs font-bold uppercase tracking-wider ${textMuted}`}>Cephe Malzemesi &amp; Renk Paleti</h3>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <label className={`min-w-0 text-xs font-semibold ${labelText}`}>
+                Cephe tarzı
+                <select
+                  className={appearanceSelectClass}
+                  value={modelParams.facadeStyle || 'modern'}
+                  onChange={(event) => {
+                    const style = FACADE_STYLES.find((option) => option.id === event.currentTarget.value);
                     if (style) {
                       updateParams({
                         facadeStyle: style.id,
@@ -378,347 +441,262 @@ export const BuildingModelTab: React.FC<BuildingModelTabProps> = ({
                       });
                     }
                   }}
-                  onUpdateBuildingRotation={(rot) => updateParams({ surfaceRotation: rot, buildingRotation: rot })}
-                />
-              </div>
-              {!presentationMode && (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setFacadeEditorOpen(true)}
-                    className={`min-h-10 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 transition-colors cursor-pointer ${focusRing}`}
-                  >
-                    Cephe ve girişi düzenle
-                  </button>
-                </div>
-              )}
-
-              <section aria-label="Dış görünüm" className={`space-y-3 rounded-xl border p-3 sm:p-4 ${sectionBg}`}>
-                <h3 className={`text-sm font-bold ${textTitle}`}>Dış görünüm</h3>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <label className={`min-w-0 text-xs font-semibold ${labelText}`}>
-                    Cephe tarzı
-                    <select
-                      className={appearanceSelectClass}
-                      value={modelParams.facadeStyle || 'modern'}
-                      onChange={(event) => {
-                        const style = FACADE_STYLES.find((option) => option.id === event.currentTarget.value);
-                        if (style) {
-                          updateParams({
-                            facadeStyle: style.id,
-                            wallColor: style.wallColorHex,
-                            accentColor: style.accentColorHex,
-                            wallPattern: style.wallPattern,
-                          });
-                        }
-                      }}
-                    >
-                      {FACADE_STYLES.map((style) => (
-                        <option key={style.id} value={style.id}>
-                          {style.title}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {([
-                    ['wallPattern', 'Cephe dokusu', modelParams.wallPattern ?? getFacadeStyleConfig(modelParams.facadeStyle || 'modern').wallPattern, WALL_PATTERN_OPTIONS],
-                    ['roofPattern', 'Çatı dokusu', modelParams.roofPattern || 'tiles', ROOF_PATTERN_OPTIONS],
-                    ['materialFinish', 'Yüzey bitişi', modelParams.materialFinish || 'satin', MATERIAL_FINISH_OPTIONS],
-                  ] as const).map(([field, label, value, options]) => (
-                    <label key={field} className={`min-w-0 text-xs font-semibold ${labelText}`}>
-                      {label}
-                      <select
-                        className={appearanceSelectClass}
-                        value={value}
-                        onChange={(event) => {
-                          const option = options.find((item) => item.id === event.currentTarget.value);
-                          if (option) updateParams({ [field]: option.id });
-                        }}
-                      >
-                        {options.map((option) => (
-                          <option key={option.id} value={option.id}>
-                            {option.title}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                >
+                  {FACADE_STYLES.map((style) => (
+                    <option key={style.id} value={style.id}>
+                      {style.title}
+                    </option>
                   ))}
-                </div>
-                <div className={`grid gap-3 border-t pt-3 sm:grid-cols-[minmax(8rem,1fr)_3fr] ${borderSubtle}`}>
-                  <label className={`min-w-0 text-xs font-semibold ${labelText}`}>
-                    Renk paleti
-                    <select
-                      className={appearanceSelectClass}
-                      value={
-                        APPEARANCE_PALETTES.find(
-                          (palette) =>
-                            palette.wall === modelParams.wallColor &&
-                            palette.roof === modelParams.roofColor &&
-                            palette.accent === modelParams.accentColor &&
-                            palette.frame === modelParams.frameColor
-                        )?.label || ''
-                      }
-                      onChange={(event) => {
-                        const palette = APPEARANCE_PALETTES.find((item) => item.label === event.currentTarget.value);
-                        if (palette) {
-                          updateParams({
-                            wallColor: palette.wall,
-                            roofColor: palette.roof,
-                            accentColor: palette.accent,
-                            frameColor: palette.frame,
-                          });
-                        }
-                      }}
-                    >
-                      <option value="" disabled>
-                        Özel renkler
+                </select>
+              </label>
+              {([
+                ['wallPattern', 'Cephe dokusu', modelParams.wallPattern ?? getFacadeStyleConfig(modelParams.facadeStyle || 'modern').wallPattern, WALL_PATTERN_OPTIONS],
+                ['roofPattern', 'Çatı dokusu', modelParams.roofPattern || 'tiles', ROOF_PATTERN_OPTIONS],
+                ['materialFinish', 'Yüzey bitişi', modelParams.materialFinish || 'satin', MATERIAL_FINISH_OPTIONS],
+              ] as const).map(([field, label, value, options]) => (
+                <label key={field} className={`min-w-0 text-xs font-semibold ${labelText}`}>
+                  {label}
+                  <select
+                    className={appearanceSelectClass}
+                    value={value}
+                    onChange={(event) => {
+                      const option = options.find((item) => item.id === event.currentTarget.value);
+                      if (option) updateParams({ [field]: option.id });
+                    }}
+                  >
+                    {options.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.title}
                       </option>
-                      {APPEARANCE_PALETTES.map((palette) => (
-                        <option key={palette.label}>{palette.label}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <div className="grid grid-cols-4 gap-2">
-                    {([
-                      ['wallColor', 'Duvar', '#f1f5f9', WALL_COLOR_PRESETS],
-                      ['roofColor', 'Çatı', '#b91c1c', ROOF_COLOR_PRESETS],
-                      ['accentColor', 'Söve', '#b5734c', ACCENT_COLOR_PRESETS],
-                      ['frameColor', 'Doğrama', '#18181b', FRAME_COLOR_PRESETS],
-                    ] as const).map(([field, label, fallback, presets]) => (
-                      <label key={field} className={`min-w-0 text-xs font-semibold ${labelText}`}>
-                        {label}
-                        <input
-                          type="color"
-                          list={`appearance-${field}`}
-                          value={modelParams[field] || fallback}
-                          onChange={(event) => updateParams({ [field]: event.currentTarget.value })}
-                          className={`mt-1 block h-10 w-full cursor-pointer rounded-lg border p-1 ${focusRing} ${
-                            isDark ? 'border-slate-700 bg-slate-900' : 'border-slate-300 bg-white'
-                          }`}
-                        />
-                        <datalist id={`appearance-${field}`}>
-                          {presets.map((preset) => (
-                            <option key={preset.id} value={preset.hex} label={preset.name} />
-                          ))}
-                        </datalist>
-                      </label>
                     ))}
-                  </div>
-                </div>
-              </section>
+                  </select>
+                </label>
+              ))}
             </div>
 
-            <dl className={`mt-3 flex flex-wrap gap-x-5 gap-y-2 rounded-xl border px-3.5 py-2.5 text-xs ${subCardBg}`}>
-              {[
-                ['Kat', modelParams.floorCount],
-                ['Taban', `${metrics.footprintArea.toFixed(2)} m²`],
-                ['Toplam inşaat', `${metrics.totalBuiltArea.toFixed(2)} m²`],
-                ['Bina yüksekliği', `${metrics.totalHeight.toFixed(2)} m`],
-                ['Daire net alanı', `~${metrics.flatNetArea.toFixed(2)} m²`],
-                ['Merdiven ve asansör', `${metrics.coreArea.toFixed(2)} m²`],
-                ['Bölüm', totalUnitCount],
-              ].map(([label, value]) => (
-                <div key={String(label)} className="flex flex-wrap items-baseline gap-1.5">
-                  <dt className={textMuted}>{label}</dt>
-                  <dd className={`font-semibold tabular-nums ${textTitle}`}>{value}</dd>
-                </div>
-              ))}
-            </dl>
-
-            <section aria-labelledby="model-view-settings" className={`mt-3 space-y-3 rounded-xl border p-4 ${sectionBg}`}>
-              <h3 id="model-view-settings" className={`text-sm font-bold ${textTitle}`}>
-                Görünüm ve sunum
-              </h3>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className={`text-xs font-semibold ${labelText}`}>
-                  Model görünümü
-                  <select
-                    className={appearanceSelectClass}
-                    value={modelParams.interiorCutMode || 'solid'}
-                    onChange={(event) =>
+            <div className={`grid gap-2.5 border-t pt-3 sm:grid-cols-[minmax(8rem,1fr)_2.5fr] ${borderSubtle}`}>
+              <label className={`min-w-0 text-xs font-semibold ${labelText}`}>
+                Hazır palet
+                <select
+                  className={appearanceSelectClass}
+                  value={
+                    APPEARANCE_PALETTES.find(
+                      (palette) =>
+                        palette.wall === modelParams.wallColor &&
+                        palette.roof === modelParams.roofColor &&
+                        palette.accent === modelParams.accentColor &&
+                        palette.frame === modelParams.frameColor
+                    )?.label || ''
+                  }
+                  onChange={(event) => {
+                    const palette = APPEARANCE_PALETTES.find((item) => item.label === event.currentTarget.value);
+                    if (palette) {
                       updateParams({
-                        interiorCutMode: event.currentTarget.value as BuildingModelParams['interiorCutMode'],
-                      })
+                        wallColor: palette.wall,
+                        roofColor: palette.roof,
+                        accentColor: palette.accent,
+                        frameColor: palette.frame,
+                      });
                     }
-                  >
-                    <option value="solid">Dış görünüm</option>
-                    <option value="xray">Şeffaf iç görünüm</option>
-                    <option value="cutaway">Açık kesit</option>
-                  </select>
-                </label>
-                <label className={`text-xs font-semibold ${labelText}`}>
-                  Işık
-                  <select
-                    className={appearanceSelectClass}
-                    value={lightingMode}
-                    onChange={(event) => setLightingMode(event.currentTarget.value as typeof lightingMode)}
-                  >
-                    <option value="day">Gündüz</option>
-                    <option value="sunset">Gün batımı</option>
-                    <option value="night">Gece</option>
-                  </select>
-                </label>
+                  }}
+                >
+                  <option value="" disabled>
+                    Özel renkler
+                  </option>
+                  {APPEARANCE_PALETTES.map((palette) => (
+                    <option key={palette.label}>{palette.label}</option>
+                  ))}
+                </select>
+              </label>
+              <div className="grid grid-cols-4 gap-2">
+                {([
+                  ['wallColor', 'Duvar', '#f1f5f9', WALL_COLOR_PRESETS],
+                  ['roofColor', 'Çatı', '#b91c1c', ROOF_COLOR_PRESETS],
+                  ['accentColor', 'Söve', '#b5734c', ACCENT_COLOR_PRESETS],
+                  ['frameColor', 'Doğrama', '#18181b', FRAME_COLOR_PRESETS],
+                ] as const).map(([field, label, fallback, presets]) => (
+                  <label key={field} className={`min-w-0 text-xs font-semibold ${labelText}`}>
+                    {label}
+                    <input
+                      type="color"
+                      list={`appearance-${field}`}
+                      value={modelParams[field] || fallback}
+                      onChange={(event) => updateParams({ [field]: event.currentTarget.value })}
+                      className={`mt-1 block h-9 w-full cursor-pointer rounded-xl border p-1 ${focusRing} ${
+                        isDark ? 'border-slate-700 bg-slate-950' : 'border-stone-300 bg-white'
+                      }`}
+                    />
+                    <datalist id={`appearance-${field}`}>
+                      {presets.map((preset) => (
+                        <option key={preset.id} value={preset.hex} label={preset.name} />
+                      ))}
+                    </datalist>
+                  </label>
+                ))}
               </div>
-              <div className={`flex flex-wrap gap-x-5 gap-y-2 text-sm ${labelText}`}>
-                <label className="min-h-9 flex items-center gap-2 cursor-pointer">
+            </div>
+          </section>
+
+          {/* Sağ: Kamera Kesit Modu, Işık ve Katmanlar */}
+          <section
+            aria-labelledby="model-view-settings"
+            className={`lg:col-span-5 space-y-3 lg:pl-5 lg:border-l ${borderSubtle}`}
+          >
+            <h3 id="model-view-settings" className={`text-xs font-bold uppercase tracking-wider ${textMuted}`}>
+              Kesit, Işık &amp; Sahne Katmanları
+            </h3>
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className={`text-xs font-semibold ${labelText}`}>
+                Model görünümü
+                <select
+                  className={appearanceSelectClass}
+                  value={modelParams.interiorCutMode || 'solid'}
+                  onChange={(event) =>
+                    updateParams({
+                      interiorCutMode: event.currentTarget.value as BuildingModelParams['interiorCutMode'],
+                    })
+                  }
+                >
+                  <option value="solid">Dış görünüm</option>
+                  <option value="xray">Şeffaf iç görünüm</option>
+                  <option value="cutaway">Açık kesit</option>
+                </select>
+              </label>
+              <label className={`text-xs font-semibold ${labelText}`}>
+                Işık
+                <select
+                  className={appearanceSelectClass}
+                  value={lightingMode}
+                  onChange={(event) => setLightingMode(event.currentTarget.value as typeof lightingMode)}
+                >
+                  <option value="day">Gündüz</option>
+                  <option value="sunset">Gün batımı</option>
+                  <option value="night">Gece</option>
+                </select>
+              </label>
+            </div>
+            <div className={`space-y-1.5 pt-1 text-xs font-medium ${labelText}`}>
+              <label className="flex items-center gap-2 cursor-pointer py-0.5">
+                <input
+                  type="checkbox"
+                  checked={showStreetNames}
+                  onChange={(event) => setShowStreetNames(event.currentTarget.checked)}
+                  className={`h-4 w-4 rounded ${isDark ? 'accent-amber-400' : 'accent-zinc-900'}`}
+                />
+                <span>Sokak adlarını göster</span>
+              </label>
+              {modelParams.interiorCutMode && modelParams.interiorCutMode !== 'solid' && (
+                <label className="flex items-center gap-2 cursor-pointer py-0.5">
                   <input
                     type="checkbox"
-                    checked={showStreetNames}
-                    onChange={(event) => setShowStreetNames(event.currentTarget.checked)}
-                    className="h-4 w-4 rounded accent-indigo-600"
+                    checked={modelParams.showFurniture ?? true}
+                    onChange={(event) => updateParams({ showFurniture: event.currentTarget.checked })}
+                    className={`h-4 w-4 rounded ${isDark ? 'accent-amber-400' : 'accent-zinc-900'}`}
                   />
-                  <span>Sokak adlarını göster</span>
+                  <span>Mobilyaları göster</span>
                 </label>
-                {modelParams.interiorCutMode && modelParams.interiorCutMode !== 'solid' && (
-                  <label className="min-h-9 flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={modelParams.showFurniture ?? true}
-                      onChange={(event) => updateParams({ showFurniture: event.currentTarget.checked })}
-                      className="h-4 w-4 rounded accent-indigo-600"
-                    />
-                    <span>Mobilyaları göster</span>
-                  </label>
-                )}
-                {!presentationMode && modelParams.projectModel === 'contractorShare' && (
-                  <label className="min-h-9 flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={!!modelParams.showContractorShare3D}
-                      onChange={(event) => updateParams({ showContractorShare3D: event.currentTarget.checked })}
-                      className="h-4 w-4 rounded accent-indigo-600"
-                    />
-                    <span>Malik ve müteahhit paylarını renklendir</span>
-                  </label>
-                )}
-              </div>
-            </section>
-
-            {/* Honest Model Data Source & Assumptions Banner */}
-            {!presentationMode && (
-              <div
-                className={`mt-3 px-3.5 py-2.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
-                  footprintExceedsLand
-                    ? isDark
-                      ? 'bg-red-950/40 border-red-800 text-red-200'
-                      : 'bg-red-50 border-red-200 text-red-900'
-                    : isProportionalFootprint || effectiveLandArea <= 0
-                      ? isDark
-                        ? 'bg-amber-950/40 border-amber-800/70 text-amber-200'
-                        : 'bg-amber-50/70 border-amber-200 text-amber-900'
-                      : subCardBg
-                }`}
-              >
-                <div className="flex items-start sm:items-center gap-2">
-                  {footprintExceedsLand ? (
-                    <AlertTriangle className={`w-4 h-4 shrink-0 mt-0.5 sm:mt-0 ${isDark ? 'text-red-400' : 'text-red-600'}`} />
-                  ) : (
-                    <Info className={`w-4 h-4 shrink-0 mt-0.5 sm:mt-0 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
-                  )}
-                  <div className="leading-relaxed">
-                    <span className="font-bold">Model Veri Kaynağı: </span>
-                    <span className="tabular-nums">
-                      Taban oturumu ({Math.round(metrics.footprintArea)} m²), {modelParams.floorCount} kat ve{' '}
-                      {effectiveLandArea > 0 ? `${Math.round(effectiveLandArea)} m² arsa` : 'arsa girilmemiş'} verisi proje formundan alınır.
-                    </span>
-                    {isProportionalFootprint && (
-                      <span className="ml-1 font-medium tabular-nums">
-                        Ön/yan cephe ölçüleri ({effectiveFootprint.effectiveWidth.toFixed(1)}m × {effectiveFootprint.effectiveDepth.toFixed(1)}m) taban alanından orantılı türetilmiştir (varsayılan oran).
-                      </span>
-                    )}
-                    {footprintExceedsLand && (
-                      <span className={`ml-1 font-bold ${isDark ? 'text-red-300' : 'text-red-700'}`}>
-                        Uyarı: Bina taban alanı arsa alanını aşıyor!
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
+              )}
+              {!presentationMode && modelParams.projectModel === 'contractorShare' && (
+                <label className="flex items-center gap-2 cursor-pointer py-0.5">
+                  <input
+                    type="checkbox"
+                    checked={!!modelParams.showContractorShare3D}
+                    onChange={(event) => updateParams({ showContractorShare3D: event.currentTarget.checked })}
+                    className={`h-4 w-4 rounded ${isDark ? 'accent-amber-400' : 'accent-zinc-900'}`}
+                  />
+                  <span>Malik ve müteahhit paylarını renklendir</span>
+                </label>
+              )}
+            </div>
+          </section>
         </div>
 
+        {/* Model Veri Kaynağı Bandı */}
         {!presentationMode && (
-          <details className={`rounded-xl border p-4 ${cardBg}`}>
-            <summary className={`cursor-pointer text-sm font-bold ${textTitle} ${focusRing} rounded-md`}>
-              Model ve imar mevzuatı denetimi
-            </summary>
-            <div className="mt-3">
-              <ZoningAuditPanel params={zoningAuditParams} theme={theme} defaultExpanded />
+          <div
+            className={`px-3.5 py-2.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+              footprintExceedsLand
+                ? isDark
+                  ? 'bg-red-950/40 border-red-800 text-red-200'
+                  : 'bg-red-50 border-red-200 text-red-900'
+                : subCardBg
+            }`}
+          >
+            <div className="flex items-start sm:items-center gap-2">
+              {footprintExceedsLand ? (
+                <AlertTriangle className={`w-4 h-4 shrink-0 mt-0.5 sm:mt-0 ${isDark ? 'text-red-400' : 'text-red-600'}`} />
+              ) : (
+                <Info className={`w-4 h-4 shrink-0 mt-0.5 sm:mt-0 ${isDark ? 'text-amber-400' : 'text-zinc-600'}`} />
+              )}
+              <div className="leading-relaxed">
+                <span className="font-bold">Veri Kaynağı: </span>
+                <span className="tabular-nums">
+                  {Math.round(metrics.footprintArea)} m² taban, {modelParams.floorCount} kat,{' '}
+                  {effectiveLandArea > 0 ? `${Math.round(effectiveLandArea)} m² arsa` : 'arsa girilmemiş'}.
+                </span>
+                {isProportionalFootprint && (
+                  <span className={`ml-1 tabular-nums ${textMuted}`}>
+                    ({effectiveFootprint.effectiveWidth.toFixed(1)}m × {effectiveFootprint.effectiveDepth.toFixed(1)}m orantılı oturum)
+                  </span>
+                )}
+                {footprintExceedsLand && (
+                  <span className={`ml-1 font-bold ${isDark ? 'text-red-300' : 'text-red-700'}`}>
+                    Bina taban alanı arsa alanını aşıyor!
+                  </span>
+                )}
+              </div>
             </div>
-          </details>
+          </div>
         )}
+      </div>
 
-        {/* Workflow Adım Geçiş Butonları */}
-        <div className={`pt-4 border-t flex flex-wrap items-center justify-between gap-3 ${borderSubtle}`}>
-          <div className="flex flex-wrap items-center gap-2">
-            {onNavigateToArchitecture && (
+      {!presentationMode && (
+        <details className={`rounded-2xl border p-4 ${cardBg}`}>
+          <summary className={`cursor-pointer text-xs sm:text-sm font-bold ${textTitle} ${focusRing} rounded-md`}>
+            Model ve İmar Mevzuatı Denetimi
+          </summary>
+          <div className="mt-3">
+            <ZoningAuditPanel params={zoningAuditParams} theme={theme} defaultExpanded />
+          </div>
+        </details>
+      )}
+
+      {/* Standart Alt Geçiş Çubuğu */}
+      {(onNavigateToOwners || onNavigateToArchitecture || onNavigateToSpecification) && (
+        <div className={`${cardBg} rounded-2xl px-4 py-3 border flex items-center justify-between gap-3`}>
+          <div>
+            {(onNavigateToOwners || onNavigateToArchitecture) && (
               <button
                 type="button"
-                onClick={onNavigateToArchitecture}
-                className={`min-h-10 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${focusRing} ${
+                onClick={onNavigateToOwners || onNavigateToArchitecture}
+                className={`min-h-10 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${focusRing} ${
                   isDark
-                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
+                    ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    : 'border-stone-200 bg-white text-zinc-700 hover:bg-stone-50'
                 }`}
               >
-                ← 3. Aşama: Mimari Tasarım
-              </button>
-            )}
-            {onNavigateToSetup && (
-              <button
-                type="button"
-                onClick={onNavigateToSetup}
-                className={`min-h-10 px-4 py-2 font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors cursor-pointer ${focusRing} ${
-                  isDark
-                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
-                }`}
-              >
-                <span>← 2. Aşama: Arsa ve İmar</span>
+                ← {onNavigateToOwners ? '4. Malik & Paylaşım' : '3. Mimari Tasarım'}
               </button>
             )}
           </div>
-          <div className="flex items-center gap-2.5 ml-auto flex-wrap">
-            {onNavigateToOwners && (
-              <button
-                type="button"
-                onClick={onNavigateToOwners}
-                className={`min-h-10 px-3.5 py-2 border font-bold rounded-xl flex items-center gap-1.5 text-xs transition-colors cursor-pointer ${focusRing} ${
-                  isDark
-                    ? 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700'
-                    : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
-                }`}
-              >
-                <span>4. Aşama: Malik Paylaşımı</span>
-              </button>
-            )}
-            {onNavigateToOffer && (
-              <button
-                type="button"
-                onClick={onNavigateToOffer}
-                className={`min-h-10 px-3.5 py-2 border font-bold rounded-xl flex items-center gap-1.5 text-xs transition-colors cursor-pointer ${focusRing} ${
-                  isDark
-                    ? 'bg-slate-900 hover:bg-slate-800 text-indigo-300 border-indigo-800'
-                    : 'bg-white hover:bg-indigo-50 text-indigo-700 border-indigo-200'
-                }`}
-              >
-                <span>8. Aşama: Teklif & Sözleşme</span>
-              </button>
-            )}
+          <div className="flex items-center gap-2">
             {onNavigateToSpecification && (
               <button
                 type="button"
                 onClick={onNavigateToSpecification}
-                className={`min-h-10 px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-sm flex items-center gap-2 text-xs sm:text-sm transition-colors cursor-pointer ${focusRing}`}
+                className={`min-h-10 px-4 py-2 font-bold rounded-xl flex items-center gap-2 text-xs transition-colors cursor-pointer ${focusRing} ${
+                  isDark
+                    ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+                    : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+                }`}
               >
-                <span>6. Aşama: Teknik Şartname & Metraj</span>
-                <ArrowRight className="w-4 h-4" />
+                <span>6. Teknik Şartname</span>
+                <ArrowRight className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

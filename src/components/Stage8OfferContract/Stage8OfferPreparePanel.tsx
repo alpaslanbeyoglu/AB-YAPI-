@@ -70,27 +70,27 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
   const surfaceCls = isDark
     ? 'bg-slate-900 border-slate-800 text-slate-100'
     : isGray
-    ? 'bg-slate-50 border-slate-300 text-slate-900'
-    : 'bg-white border-slate-200 text-slate-900';
+    ? 'bg-white border-stone-300 text-zinc-900'
+    : 'bg-white border-stone-200/90 text-zinc-900 arch-card';
 
   const subSurfaceCls = isDark
     ? 'bg-slate-950/60 border-slate-800'
     : isGray
-    ? 'bg-slate-100 border-slate-300'
-    : 'bg-slate-50 border-slate-200';
+    ? 'bg-stone-100 border-stone-300'
+    : 'bg-stone-50/75 border-stone-200/80';
 
-  const dividerCls = isDark ? 'border-slate-800' : isGray ? 'border-slate-300' : 'border-slate-200';
-  const headingCls = isDark ? 'text-slate-100' : 'text-slate-900';
-  const mutedCls = isDark ? 'text-slate-400' : 'text-slate-500';
-  const labelCls = isDark ? 'text-slate-300' : 'text-slate-700';
+  const dividerCls = isDark ? 'border-slate-800' : isGray ? 'border-stone-300' : 'border-stone-200/80';
+  const headingCls = isDark ? 'text-slate-100' : 'text-zinc-900';
+  const mutedCls = isDark ? 'text-slate-400' : 'text-stone-500';
+  const labelCls = isDark ? 'text-slate-300' : 'text-zinc-700';
 
   const inputCls = isDark
-    ? 'bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-indigo-500'
-    : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-indigo-500';
+    ? 'bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-amber-400'
+    : 'bg-white border-stone-300 text-zinc-900 placeholder:text-stone-400 focus:border-zinc-900';
 
   const linkBtnCls = isDark
-    ? 'text-indigo-300 hover:text-indigo-200'
-    : 'text-indigo-700 hover:text-indigo-900';
+    ? 'text-amber-300 hover:text-amber-200'
+    : 'text-zinc-800 hover:text-zinc-950 underline';
 
   const isContractorShare = params.projectModel === 'contractorShare';
   const flatResults = results.flatResults || [];
@@ -286,12 +286,14 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
                     key={opt.id}
                     type="button"
                     onClick={() => onUpdateParam('paymentPlanType', opt.id)}
-                    className={`min-h-10 px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`min-h-10 px-3 rounded-xl border text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                       active
-                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        ? isDark
+                          ? 'bg-amber-400 text-zinc-950 border-amber-400'
+                          : 'bg-zinc-900 text-white border-zinc-900'
                         : isDark
                         ? 'bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500'
-                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                        : 'bg-white border-stone-300 text-zinc-700 hover:bg-stone-50'
                     }`}
                   >
                     {opt.label}
@@ -339,7 +341,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
                         onChange={(e) =>
                           onUpdateParam(field, Math.max(0, Math.min(100, Number(e.target.value) || 0)))
                         }
-                        className={`w-full min-h-10 rounded-lg border px-2 text-xs font-mono tabular-nums text-center focus:outline-none ${inputCls}`}
+                        className={`w-full min-h-10 rounded-xl border px-2 text-xs font-mono tabular-nums text-center focus:outline-none ${inputCls}`}
                       />
                     </div>
                   ))}
@@ -360,7 +362,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
                     onChange={(e) =>
                       onUpdateParam('installmentCount', Math.max(1, Math.min(120, Number(e.target.value) || 12)))
                     }
-                    className={`w-28 min-h-10 rounded-lg border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
+                    className={`w-28 min-h-10 rounded-xl border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
                   />
                   <span className={`text-xs ${mutedCls}`}>
                     {paymentPlanType === 'hybrid'
@@ -383,7 +385,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
               onChange={(e) =>
                 onUpdateParam('transformationStatus', e.target.value as ProjectParams['transformationStatus'])
               }
-              className={`w-full min-h-10 rounded-lg border px-3 text-xs font-medium focus:outline-none ${inputCls}`}
+              className={`w-full min-h-10 rounded-xl border px-3 text-xs font-medium focus:outline-none ${inputCls}`}
             >
               <option value="none">Öz Kaynaklı / Devlet Desteksiz Yapım</option>
               <option value="currentSupport">Yarısı Bizden (Hibe + Düşük Faizli Kredi)</option>
@@ -397,7 +399,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
                   type="checkbox"
                   checked={params.showInflationGuaranteeNotice !== false}
                   onChange={(e) => onUpdateParam('showInflationGuaranteeNotice', e.target.checked)}
-                  className="size-4 rounded border-slate-400 text-indigo-600 focus:ring-indigo-500"
+                  className={`size-4 rounded ${isDark ? 'accent-amber-400' : 'accent-zinc-900'}`}
                 />
                 <span className={labelCls}>Müşteri teklifinde Sabit Fiyat ve Vade Güvencesi notunu göster</span>
               </label>
@@ -408,14 +410,14 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
                     aria-label="Sabit fiyat güvencesi başlığı"
                     value={params.customInflationNoticeTitle ?? DEFAULT_INFLATION_NOTICE_TITLE}
                     onChange={(e) => onUpdateParam('customInflationNoticeTitle', e.target.value)}
-                    className={`w-full min-h-9 rounded-lg border px-3 text-xs font-medium focus:outline-none ${inputCls}`}
+                    className={`w-full min-h-9 rounded-xl border px-3 text-xs font-medium focus:outline-none ${inputCls}`}
                   />
                   <textarea
                     rows={2}
                     aria-label="Sabit fiyat güvencesi açıklama metni"
                     value={params.customInflationNoticeText ?? DEFAULT_INFLATION_NOTICE_TEXT}
                     onChange={(e) => onUpdateParam('customInflationNoticeText', e.target.value)}
-                    className={`w-full rounded-lg border px-3 py-2 text-xs focus:outline-none ${inputCls}`}
+                    className={`w-full rounded-xl border px-3 py-2 text-xs focus:outline-none ${inputCls}`}
                   />
                 </div>
               )}
@@ -428,7 +430,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
       <section className={`rounded-2xl border p-5 sm:p-6 space-y-4 ${surfaceCls}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className={`text-sm font-semibold ${headingCls}`}>
+            <h3 className={`text-sm font-bold ${headingCls}`}>
               Teklif Görselleri ve 3D Model Ekleri ({uploadedImages.length}/6)
             </h3>
             <p className={`text-xs mt-0.5 ${mutedCls}`}>
@@ -442,10 +444,10 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
                 type="button"
                 onClick={onAttach3DPreview}
                 disabled={is3DAlreadyAttached || uploadedImages.length >= 6}
-                className={`min-h-10 inline-flex items-center gap-2 rounded-lg border px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                className={`min-h-9 inline-flex items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                   isDark
-                    ? 'border-indigo-700 bg-indigo-950/60 text-indigo-200 hover:bg-indigo-900/60'
-                    : 'border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
+                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                    : 'border-stone-300 bg-stone-50 text-zinc-900 hover:bg-stone-100'
                 }`}
               >
                 <Layers className="size-4 shrink-0" />
@@ -454,12 +456,12 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
             )}
 
             <label
-              className={`min-h-10 inline-flex items-center gap-2 rounded-lg border px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              className={`min-h-9 inline-flex items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 uploadedImages.length >= 6 ? 'opacity-50 pointer-events-none' : ''
               } ${
                 isDark
                   ? 'border-slate-700 bg-slate-800 text-slate-100 hover:bg-slate-700'
-                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                  : 'border-stone-300 bg-white text-zinc-800 hover:bg-stone-50'
               }`}
             >
               <Upload className="size-4 shrink-0" />
@@ -498,7 +500,9 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
             }}
             className={`rounded-xl border border-dashed p-6 text-center transition-colors ${
               dragActive
-                ? 'border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/20'
+                ? isDark
+                  ? 'border-amber-400 bg-amber-400/10'
+                  : 'border-zinc-900 bg-stone-50'
                 : dividerCls
             }`}
           >
@@ -514,7 +518,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {uploadedImages.map((img) => (
               <div key={img.id} className={`rounded-xl border overflow-hidden ${subSurfaceCls}`}>
-                <div className="aspect-[16/10] bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div className={`aspect-[16/10] overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-stone-200'}`}>
                   <img
                     src={img.url}
                     alt={img.caption || img.name}
@@ -529,13 +533,15 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
                     onChange={(e) => onUpdateImageCaption(img.id, e.target.value)}
                     aria-label="Görsel açıklaması"
                     placeholder="Görsel başlığı..."
-                    className={`flex-1 min-w-0 min-h-9 rounded-md border px-2.5 text-xs focus:outline-none ${inputCls}`}
+                    className={`flex-1 min-w-0 min-h-9 rounded-lg border px-2.5 text-xs focus:outline-none ${inputCls}`}
                   />
                   <button
                     type="button"
                     onClick={() => onRemoveImage(img.id)}
                     aria-label="Görseli kaldır"
-                    className="min-h-9 min-w-9 grid place-items-center rounded-md text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer shrink-0"
+                    className={`min-h-9 min-w-9 grid place-items-center rounded-lg text-rose-600 cursor-pointer shrink-0 ${
+                      isDark ? 'hover:bg-rose-950/40' : 'hover:bg-rose-50'
+                    }`}
                   >
                     <Trash2 className="size-4" />
                   </button>
@@ -549,7 +555,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
       {/* 4. Sunum Sayfası, Müşteri Notları ve Teklif Ek Maddeleri */}
       <section className={`rounded-2xl border p-5 sm:p-6 space-y-5 ${surfaceCls}`}>
         <div>
-          <h3 className={`text-sm font-semibold ${headingCls}`}>
+          <h3 className={`text-sm font-bold ${headingCls}`}>
             Sunum Sayfası ve Teklif Ek Maddeleri
           </h3>
           <p className={`text-xs mt-0.5 ${mutedCls}`}>
@@ -563,7 +569,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
               type="checkbox"
               checked={params.showIntroPresentation !== false}
               onChange={(e) => onUpdateParam('showIntroPresentation', e.target.checked)}
-              className="size-4 rounded border-slate-400 text-indigo-600 focus:ring-indigo-500"
+              className={`size-4 rounded ${isDark ? 'accent-amber-400' : 'accent-zinc-900'}`}
             />
             <span className={labelCls}>Sunum ve Önsöz Sayfası Dahil Et</span>
           </label>
@@ -572,7 +578,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
               type="checkbox"
               checked={params.showCompanyHistory !== false}
               onChange={(e) => onUpdateParam('showCompanyHistory', e.target.checked)}
-              className="size-4 rounded border-slate-400 text-indigo-600 focus:ring-indigo-500"
+              className={`size-4 rounded ${isDark ? 'accent-amber-400' : 'accent-zinc-900'}`}
             />
             <span className={labelCls}>Kurumsal Profil ve Referanslar Sayfası Dahil Et</span>
           </label>
@@ -588,7 +594,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
               rows={3}
               value={params.introExplanation ?? DEFAULT_INTRO_TEXT}
               onChange={(e) => onUpdateParam('introExplanation', e.target.value)}
-              className={`w-full rounded-lg border px-3 py-2 text-xs leading-relaxed focus:outline-none ${inputCls}`}
+              className={`w-full rounded-xl border px-3 py-2 text-xs leading-relaxed focus:outline-none ${inputCls}`}
             />
           </div>
         )}
@@ -611,13 +617,15 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
                     value={clause}
                     onChange={(e) => handleUpdateClause(idx, e.target.value)}
                     aria-label={`${idx + 1}. teklif ek maddesi`}
-                    className={`flex-1 min-h-10 rounded-lg border px-3 text-xs focus:outline-none ${inputCls}`}
+                    className={`flex-1 min-h-10 rounded-xl border px-3 text-xs focus:outline-none ${inputCls}`}
                   />
                   <button
                     type="button"
                     onClick={() => handleRemoveClause(idx)}
                     aria-label={`${idx + 1}. maddeyi sil`}
-                    className="min-h-10 min-w-10 grid place-items-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer shrink-0"
+                    className={`min-h-10 min-w-10 grid place-items-center rounded-xl text-rose-600 cursor-pointer shrink-0 ${
+                      isDark ? 'hover:bg-rose-950/40' : 'hover:bg-rose-50'
+                    }`}
                   >
                     <Trash2 className="size-4" />
                   </button>
@@ -639,13 +647,17 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
               }}
               placeholder="Örn: Daire giriş kapıları 1. sınıf monoblok kilitli çelik kapı olacaktır..."
               aria-label="Yeni teklif ek maddesi"
-              className={`flex-1 min-h-10 rounded-lg border px-3 text-xs focus:outline-none ${inputCls}`}
+              className={`flex-1 min-h-10 rounded-xl border px-3 text-xs focus:outline-none ${inputCls}`}
             />
             <button
               type="button"
               onClick={handleAddClause}
               disabled={!newClauseText.trim()}
-              className="min-h-10 inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 px-4 text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              className={`min-h-10 inline-flex items-center justify-center gap-1.5 rounded-xl disabled:opacity-40 px-4 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                isDark
+                  ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+                  : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+              }`}
             >
               <Plus className="size-4" />
               <span>Madde Ekle</span>
@@ -657,7 +669,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
       {/* 5. Zorunlu Gider Kapsamı, Marka Tercihleri ve Belge Bölüm Görünürlüğü */}
       <section className={`rounded-2xl border p-5 sm:p-6 space-y-5 ${surfaceCls}`}>
         <div>
-          <h3 className={`text-sm font-semibold ${headingCls}`}>
+          <h3 className={`text-sm font-bold ${headingCls}`}>
             Zorunlu Gider Kapsamı, Marka Listesi ve Belge Bölümleri
           </h3>
           <p className={`text-xs mt-0.5 ${mutedCls}`}>
@@ -682,7 +694,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
               return (
                 <div
                   key={item.id}
-                  className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${subSurfaceCls}`}
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${subSurfaceCls}`}
                 >
                   <label htmlFor={`scope_${item.id}`} className={`font-medium truncate ${labelCls}`}>
                     {item.label}
@@ -704,7 +716,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
                         });
                       }
                     }}
-                    className={`min-h-8 rounded-md border px-2 text-xs font-medium shrink-0 focus:outline-none ${inputCls}`}
+                    className={`min-h-8 rounded-lg border px-2 text-xs font-medium shrink-0 focus:outline-none ${inputCls}`}
                   >
                     <option value="unspecified">Belirtilmedi</option>
                     <option value="included">Teklife Dahil</option>
@@ -723,7 +735,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
               type="checkbox"
               checked={params.showProjectBrands === true}
               onChange={(e) => onUpdateParam('showProjectBrands', e.target.checked)}
-              className="size-4 rounded border-slate-400 text-indigo-600 focus:ring-indigo-500"
+              className={`size-4 rounded ${isDark ? 'accent-amber-400' : 'accent-zinc-900'}`}
             />
             <span className={labelCls}>Teklif belgesinde projeye özel marka ve malzeme listesini göster</span>
           </label>
@@ -734,7 +746,7 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
               value={params.projectBrandsText || ''}
               onChange={(e) => onUpdateParam('projectBrandsText', e.target.value)}
               placeholder="Örn: Asansör: Kone/Schindler, PVC Doğrama: Rehau/Winsa, Bataryalar: Artema/E.C.A., Vitrifiye: VitrA..."
-              className={`w-full rounded-lg border px-3 py-2 text-xs focus:outline-none ${inputCls}`}
+              className={`w-full rounded-xl border px-3 py-2 text-xs focus:outline-none ${inputCls}`}
             />
           )}
         </div>
@@ -756,12 +768,12 @@ export const Stage8OfferPreparePanel: React.FC<Stage8OfferPreparePanelProps> = (
                 ['showContractorSignature', '9. Yetkili İmza ve Kaşe Protokolü'],
               ] as const
             ).map(([field, lbl]) => (
-              <label key={field} className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 cursor-pointer ${subSurfaceCls}`}>
+              <label key={field} className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 cursor-pointer ${subSurfaceCls}`}>
                 <input
                   type="checkbox"
                   checked={params[field] !== false}
                   onChange={(e) => onUpdateParam(field, e.target.checked)}
-                  className="size-4 rounded border-slate-400 text-indigo-600 focus:ring-indigo-500"
+                  className={`size-4 rounded ${isDark ? 'accent-amber-400' : 'accent-zinc-900'}`}
                 />
                 <span className={labelCls}>{lbl}</span>
               </label>

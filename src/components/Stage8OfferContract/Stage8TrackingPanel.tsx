@@ -53,17 +53,17 @@ export const Stage8TrackingPanel: React.FC<Stage8TrackingPanelProps> = ({
   const surfaceCls = isDark
     ? 'bg-slate-900 border-slate-800 text-slate-100'
     : isGray
-    ? 'bg-slate-50 border-slate-300 text-slate-900'
-    : 'bg-white border-slate-200 text-slate-900';
+    ? 'bg-white border-stone-300 text-zinc-900'
+    : 'bg-white border-stone-200/90 text-zinc-900 arch-card';
 
-  const dividerCls = isDark ? 'border-slate-800' : isGray ? 'border-slate-300' : 'border-slate-200';
-  const headingCls = isDark ? 'text-slate-100' : 'text-slate-900';
-  const mutedCls = isDark ? 'text-slate-400' : 'text-slate-500';
-  const labelCls = isDark ? 'text-slate-300' : 'text-slate-700';
+  const dividerCls = isDark ? 'border-slate-800' : isGray ? 'border-stone-300' : 'border-stone-200/80';
+  const headingCls = isDark ? 'text-slate-100' : 'text-zinc-900';
+  const mutedCls = isDark ? 'text-slate-400' : 'text-stone-500';
+  const labelCls = isDark ? 'text-slate-300' : 'text-zinc-700';
 
   const inputCls = isDark
-    ? 'bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-indigo-500'
-    : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-indigo-500';
+    ? 'bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-amber-400'
+    : 'bg-white border-stone-300 text-zinc-900 placeholder:text-stone-400 focus:border-zinc-900';
 
   const versions = offerMeta.versions || [];
   const statusHistory = offerMeta.statusHistory || [];
@@ -74,11 +74,11 @@ export const Stage8TrackingPanel: React.FC<Stage8TrackingPanelProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       {/* Sol Sütun: Durum ve Geçerlilik */}
       <section className={`lg:col-span-5 rounded-2xl border p-5 sm:p-6 space-y-5 ${surfaceCls}`}>
         <div>
-          <h3 className={`text-sm font-semibold ${headingCls}`}>Teklif Durumu ve Geçerlilik</h3>
+          <h3 className={`text-sm font-bold ${headingCls}`}>Teklif Durumu ve Geçerlilik</h3>
           <p className={`text-xs mt-0.5 ${mutedCls}`}>
             Müşteri görüşme aşamasını ve teklifin geçerlilik tarihini yönetin.
           </p>
@@ -113,7 +113,7 @@ export const Stage8TrackingPanel: React.FC<Stage8TrackingPanelProps> = ({
 
         {/* Geçerlilik Süresi */}
         <div>
-          <label htmlFor="stage8ValidityDays" className={`block text-xs font-medium mb-1.5 ${labelCls}`}>
+          <label htmlFor="stage8ValidityDays" className={`block text-xs font-semibold mb-1.5 ${labelCls}`}>
             Teklif Geçerlilik Süresi (Gün)
           </label>
           <div className="flex items-center gap-2">
@@ -126,7 +126,7 @@ export const Stage8TrackingPanel: React.FC<Stage8TrackingPanelProps> = ({
               onChange={(e) =>
                 onChangeValidityDays(Math.max(1, Math.min(365, Number(e.target.value) || 30)))
               }
-              className={`w-28 min-h-10 rounded-lg border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
+              className={`w-28 min-h-10 rounded-xl border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
             />
             <div className="flex items-center gap-1.5">
               {[15, 30, 45, 60].map((d) => (
@@ -134,12 +134,14 @@ export const Stage8TrackingPanel: React.FC<Stage8TrackingPanelProps> = ({
                   key={d}
                   type="button"
                   onClick={() => onChangeValidityDays(d)}
-                  className={`min-h-9 px-2.5 rounded-lg border text-xs font-mono tabular-nums cursor-pointer transition-colors ${
+                  className={`min-h-9 px-2.5 rounded-xl border text-xs font-mono tabular-nums font-semibold cursor-pointer transition-colors ${
                     offerMeta.validityDays === d
-                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      ? isDark
+                        ? 'bg-zinc-100 text-zinc-950 border-zinc-100'
+                        : 'bg-zinc-900 text-white border-zinc-900'
                       : isDark
                       ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
-                      : 'border-slate-300 text-slate-600 hover:bg-slate-50'
+                      : 'border-stone-300 text-zinc-600 hover:bg-stone-50'
                   }`}
                 >
                   {d}g
@@ -151,7 +153,7 @@ export const Stage8TrackingPanel: React.FC<Stage8TrackingPanelProps> = ({
 
         {/* Durum Seçimi */}
         <div className="space-y-2">
-          <span className={`block text-xs font-medium ${labelCls}`}>Teklif Yaşam Döngüsü Durumu</span>
+          <span className={`block text-xs font-semibold ${labelCls}`}>Teklif Yaşam Döngüsü Durumu</span>
           <div className="grid grid-cols-2 gap-2">
             {OFFER_STATUS_OPTIONS.map((opt) => {
               const active = currentStatus === opt.value;
@@ -160,12 +162,14 @@ export const Stage8TrackingPanel: React.FC<Stage8TrackingPanelProps> = ({
                   key={opt.value}
                   type="button"
                   onClick={() => onChangeStatus(opt.value)}
-                  className={`min-h-10 px-3 rounded-lg border text-xs font-semibold text-left whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`min-h-10 px-3 rounded-xl border text-xs font-semibold text-left whitespace-nowrap transition-colors cursor-pointer ${
                     active
-                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      ? isDark
+                        ? 'bg-amber-400 text-zinc-950 border-amber-400'
+                        : 'bg-zinc-900 text-white border-zinc-900'
                       : isDark
                       ? 'bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500'
-                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                      : 'bg-white border-stone-300 text-zinc-700 hover:bg-stone-50'
                   }`}
                 >
                   {opt.label}
@@ -174,7 +178,7 @@ export const Stage8TrackingPanel: React.FC<Stage8TrackingPanelProps> = ({
             })}
           </div>
           {statusFeedback && (
-            <p role="status" className="text-xs font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+            <p role="status" className={`text-xs font-medium flex items-center gap-1.5 ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
               <CheckCircle2 className="size-3.5 shrink-0" />
               <span>{statusFeedback}</span>
             </p>
@@ -186,7 +190,11 @@ export const Stage8TrackingPanel: React.FC<Stage8TrackingPanelProps> = ({
           <button
             type="button"
             onClick={onSaveOffer}
-            className="flex-1 min-h-10 inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-4 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
+            className={`flex-1 min-h-10 inline-flex items-center justify-center gap-2 rounded-xl px-4 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+              isDark
+                ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+                : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+            }`}
           >
             <Save className="size-4 shrink-0" />
             <span>Teklifi Arşive Kaydet</span>
@@ -195,10 +203,10 @@ export const Stage8TrackingPanel: React.FC<Stage8TrackingPanelProps> = ({
             <button
               type="button"
               onClick={onNavigateToSurec}
-              className={`min-h-10 inline-flex items-center justify-center rounded-lg border px-4 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+              className={`min-h-10 inline-flex items-center justify-center rounded-xl border px-4 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                 isDark
                   ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                  : 'border-stone-300 bg-white text-zinc-800 hover:bg-stone-50'
               }`}
             >
               Şantiye Yönetimine Geç
@@ -208,12 +216,12 @@ export const Stage8TrackingPanel: React.FC<Stage8TrackingPanelProps> = ({
       </section>
 
       {/* Sağ Sütun: Sürüm Geçmişi, Durum Geçmişi ve Firma İçi Notlar */}
-      <div className="lg:col-span-7 space-y-6">
+      <div className="lg:col-span-7 space-y-5">
         {/* Teklif Sürümleri */}
         <section className={`rounded-2xl border p-5 sm:p-6 space-y-4 ${surfaceCls}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className={`text-sm font-semibold ${headingCls}`}>
+              <h3 className={`text-sm font-bold ${headingCls}`}>
                 Teklif Sürümleri ({versions.length})
               </h3>
               <p className={`text-xs mt-0.5 ${mutedCls}`}>
@@ -235,12 +243,16 @@ export const Stage8TrackingPanel: React.FC<Stage8TrackingPanelProps> = ({
               }}
               placeholder="Revizyon notu (örn: Malik toplantısı sonrası taksit planı güncellendi)..."
               aria-label="Yeni sürüm açıklama notu"
-              className={`flex-1 min-h-10 rounded-lg border px-3 text-xs focus:outline-none ${inputCls}`}
+              className={`flex-1 min-h-10 rounded-xl border px-3 text-xs focus:outline-none ${inputCls}`}
             />
             <button
               type="button"
               onClick={handleSaveSnapshot}
-              className="min-h-10 inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-4 text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              className={`min-h-10 inline-flex items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                isDark
+                  ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+                  : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+              }`}
             >
               <Plus className="size-4" />
               <span>Yeni Sürüm Kaydet</span>
@@ -248,7 +260,7 @@ export const Stage8TrackingPanel: React.FC<Stage8TrackingPanelProps> = ({
           </div>
 
           {versionSavedNotice && (
-            <p role="status" className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+            <p role="status" className={`text-xs font-medium ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
               {versionSavedNotice}
             </p>
           )}

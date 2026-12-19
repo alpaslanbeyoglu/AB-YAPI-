@@ -396,12 +396,12 @@ export const Stage8OfferContractWorkspace: React.FC<Stage8OfferContractWorkspace
   const headerCardCls = isDark
     ? 'bg-slate-900 border-slate-800 text-slate-100'
     : isGray
-    ? 'bg-slate-50 border-slate-300 text-slate-900'
-    : 'bg-white border-slate-200 text-slate-900';
+    ? 'bg-white border-stone-300 text-zinc-900'
+    : 'bg-white border-stone-200/90 text-zinc-900 arch-card';
 
-  const dividerCls = isDark ? 'border-slate-800' : isGray ? 'border-slate-300' : 'border-slate-200';
-  const headingCls = isDark ? 'text-slate-100' : 'text-slate-900';
-  const mutedCls = isDark ? 'text-slate-400' : 'text-slate-500';
+  const dividerCls = isDark ? 'border-slate-800' : isGray ? 'border-stone-300' : 'border-stone-200/80';
+  const headingCls = isDark ? 'text-slate-100' : 'text-zinc-900';
+  const mutedCls = isDark ? 'text-slate-400' : 'text-stone-500';
 
   const criticalIssues = useMemo(
     () => (evaluation?.issues || []).filter((i) => i.severity === 'critical'),
@@ -419,13 +419,13 @@ export const Stage8OfferContractWorkspace: React.FC<Stage8OfferContractWorkspace
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 animate-fade-in">
       {/* Tek Satırlık Üst Komut Çubuğu + 4 Düz Sekme */}
       <header className={`rounded-2xl border overflow-hidden ${headerCardCls}`}>
         <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0 flex-1">
             <h2 className={`text-base sm:text-lg font-bold tracking-tight truncate ${headingCls}`}>
-              {params.projectName?.trim() || params.projectAddress?.trim() || 'Teklif ve Sözleşme Merkezi'}
+              8. Teklif ve Sözleşme · {params.projectName?.trim() || params.projectAddress?.trim() || 'Proje Merkezi'}
             </h2>
             <div className={`mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs ${mutedCls}`}>
               <span className="font-mono tabular-nums font-medium">{effectiveOfferMeta.proposalNumber}</span>
@@ -444,15 +444,15 @@ export const Stage8OfferContractWorkspace: React.FC<Stage8OfferContractWorkspace
             <button
               type="button"
               onClick={handleSaveOfferClick}
-              className={`min-h-10 inline-flex items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              className={`min-h-9 inline-flex items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 saveNotice
                   ? 'bg-emerald-600 text-white border-emerald-600'
                   : isDark
                   ? 'border-slate-700 bg-slate-800 text-slate-100 hover:bg-slate-700'
-                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                  : 'border-stone-300 bg-white text-zinc-800 hover:bg-stone-50'
               }`}
             >
-              {saveNotice ? <CheckCircle2 className="size-4" /> : <Save className="size-4" />}
+              {saveNotice ? <CheckCircle2 className="size-3.5" /> : <Save className="size-3.5" />}
               <span>{saveNotice ? 'Kaydedildi' : 'Teklifi Kaydet'}</span>
             </button>
 
@@ -463,9 +463,13 @@ export const Stage8OfferContractWorkspace: React.FC<Stage8OfferContractWorkspace
                 else setOutputDocKind('offer');
                 setActiveTab('output');
               }}
-              className="min-h-10 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              className={`min-h-9 inline-flex items-center gap-1.5 rounded-xl px-4 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                isDark
+                  ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+                  : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+              }`}
             >
-              <Printer className="size-4" />
+              <Printer className="size-3.5" />
               <span>Çıktı &amp; Paylaş</span>
             </button>
 
@@ -473,13 +477,13 @@ export const Stage8OfferContractWorkspace: React.FC<Stage8OfferContractWorkspace
               <button
                 type="button"
                 onClick={onNavigateToSurec}
-                className={`min-h-10 inline-flex items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                className={`min-h-9 inline-flex items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   isDark
-                    ? 'border-emerald-800 bg-emerald-950/50 text-emerald-300 hover:bg-emerald-950'
-                    : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                    ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    : 'border-stone-200 bg-stone-50 text-zinc-800 hover:bg-stone-100'
                 }`}
               >
-                <span>Şantiye Yönetimi</span>
+                <span>9. Şantiye</span>
                 <ArrowRight className="size-3.5" />
               </button>
             )}
@@ -489,7 +493,7 @@ export const Stage8OfferContractWorkspace: React.FC<Stage8OfferContractWorkspace
         {/* 4 Tek Katmanlı Ana Sekme */}
         <nav
           aria-label="8. Aşama Teklif ve Sözleşme sekmeleri"
-          className={`px-3 sm:px-5 border-t flex items-center gap-1 overflow-x-auto ${dividerCls}`}
+          className={`px-3 sm:px-5 border-t flex items-center gap-1 overflow-x-auto no-scrollbar ${dividerCls}`}
         >
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -501,17 +505,17 @@ export const Stage8OfferContractWorkspace: React.FC<Stage8OfferContractWorkspace
                 role="tab"
                 aria-selected={active}
                 onClick={() => setActiveTab(tab.id)}
-                className={`relative min-h-11 px-3.5 inline-flex items-center gap-2 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors border-b-2 ${
+                className={`relative min-h-10 px-3.5 inline-flex items-center gap-2 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors border-b-2 -mb-px ${
                   active
                     ? isDark
-                      ? 'border-indigo-400 text-indigo-300'
-                      : 'border-indigo-600 text-indigo-700'
+                      ? 'border-amber-400 text-amber-300'
+                      : 'border-zinc-900 text-zinc-950'
                     : isDark
                     ? 'border-transparent text-slate-400 hover:text-slate-200'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                    : 'border-transparent text-stone-500 hover:text-zinc-900'
                 }`}
               >
-                <Icon className="size-4 shrink-0" />
+                <Icon className="size-3.5 shrink-0" />
                 <span>{tab.label}</span>
               </button>
             );

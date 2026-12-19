@@ -89,16 +89,16 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
   const surfaceCls = isDark
     ? 'bg-slate-900 border-slate-800 text-slate-100'
     : isGray
-    ? 'bg-slate-50 border-slate-300 text-slate-900'
-    : 'bg-white border-slate-200 text-slate-900';
+    ? 'bg-white border-stone-300 text-zinc-900'
+    : 'bg-white border-stone-200/90 text-zinc-900 arch-card';
 
-  const dividerCls = isDark ? 'border-slate-800' : isGray ? 'border-slate-300' : 'border-slate-200';
-  const headingCls = isDark ? 'text-slate-100' : 'text-slate-900';
-  const mutedCls = isDark ? 'text-slate-400' : 'text-slate-500';
-  const canvasBg = isDark ? 'bg-slate-950' : isGray ? 'bg-slate-300/60' : 'bg-slate-200/70';
+  const dividerCls = isDark ? 'border-slate-800' : isGray ? 'border-stone-300' : 'border-stone-200/80';
+  const headingCls = isDark ? 'text-slate-100' : 'text-zinc-900';
+  const mutedCls = isDark ? 'text-slate-400' : 'text-stone-500';
+  const canvasBg = isDark ? 'bg-slate-950' : isGray ? 'bg-stone-200/70' : 'bg-stone-100/90';
   const inputCls = isDark
-    ? 'bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-indigo-500'
-    : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-indigo-500';
+    ? 'bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-amber-400'
+    : 'bg-white border-stone-300 text-zinc-900 placeholder:text-stone-400 focus:border-zinc-900';
 
   const currentHtml = activeDocument === 'offer' ? offerHtml : contractHtml;
   const currentTitle = activeDocument === 'offer' ? offerTitle : contractTitle;
@@ -269,7 +269,7 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
               role="group"
               aria-label="Çıktı belgesi seçimi"
               className={`inline-flex items-center p-1 rounded-xl border ${
-                isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'
+                isDark ? 'bg-slate-950 border-slate-800' : 'bg-stone-100 border-stone-200'
               }`}
             >
               {[
@@ -282,12 +282,14 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
                     key={docBtn.id}
                     type="button"
                     onClick={() => onChangeDocument(docBtn.id)}
-                    className={`min-h-9 px-3.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    className={`min-h-8 px-3.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                       active
-                        ? 'bg-indigo-600 text-white'
+                        ? isDark
+                          ? 'bg-zinc-100 text-zinc-950 shadow-2xs'
+                          : 'bg-zinc-900 text-white shadow-2xs'
                         : isDark
-                        ? 'text-slate-300 hover:text-white'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'text-slate-400 hover:text-white'
+                        : 'text-stone-600 hover:text-zinc-950'
                     }`}
                   >
                     {docBtn.label}
@@ -297,7 +299,7 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
             </div>
 
             <span className={`text-xs font-mono tabular-nums ${mutedCls}`}>
-              A4 Dikey (14/12/16mm) · {estimatedPages} Sayfa · {includedCount}/{sections.length} bölüm
+              A4 Dikey · {estimatedPages} Sayfa · {includedCount}/{sections.length} bölüm
             </span>
           </div>
 
@@ -309,8 +311,8 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
               className={`min-h-9 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                 manualZoom === null
                   ? isDark
-                    ? 'bg-indigo-950/70 text-indigo-300'
-                    : 'bg-indigo-50 text-indigo-700'
+                    ? 'bg-slate-800 text-amber-300'
+                    : 'bg-stone-200/80 text-zinc-900'
                   : mutedCls
               }`}
             >
@@ -321,7 +323,9 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
               aria-label="Uzaklaştır"
               disabled={zoom <= Math.min(32, fitZoom)}
               onClick={() => setManualZoom(Math.max(Math.min(32, fitZoom), zoom - 15))}
-              className="min-h-9 min-w-9 grid place-items-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+              className={`min-h-9 min-w-9 grid place-items-center rounded-lg disabled:opacity-40 cursor-pointer ${
+                isDark ? 'hover:bg-slate-800' : 'hover:bg-stone-100'
+              }`}
             >
               <ZoomOut className="size-4" />
             </button>
@@ -333,20 +337,22 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
               aria-label="Yakınlaştır"
               disabled={zoom >= 130}
               onClick={() => setManualZoom(Math.min(130, zoom + 15))}
-              className="min-h-9 min-w-9 grid place-items-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+              className={`min-h-9 min-w-9 grid place-items-center rounded-lg disabled:opacity-40 cursor-pointer ${
+                isDark ? 'hover:bg-slate-800' : 'hover:bg-stone-100'
+              }`}
             >
               <ZoomIn className="size-4" />
             </button>
 
-            <div className={`w-px h-5 mx-1 ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`} />
+            <div className={`w-px h-5 mx-1 ${isDark ? 'bg-slate-800' : 'bg-stone-200'}`} />
 
             <button
               type="button"
               onClick={() => setIsFullModalOpen(true)}
-              className={`min-h-9 inline-flex items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+              className={`min-h-9 inline-flex items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                 isDark
                   ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                  : 'border-stone-300 bg-white text-zinc-800 hover:bg-stone-50'
               }`}
             >
               <Maximize2 className="size-3.5" />
@@ -369,10 +375,10 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
                   onPrintDocument(activeDocument, filteredHtml);
                 }
               }}
-              className={`min-h-9 inline-flex items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
+              className={`min-h-9 inline-flex items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
                 isDark
                   ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                  : 'border-stone-300 bg-white text-zinc-800 hover:bg-stone-50'
               }`}
             >
               <Printer className="size-3.5" />
@@ -388,7 +394,11 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
                   ? 'Resmi sözleşme PDF çıktısı için tüm hak sahiplerinin T.C. Kimlik No ve telefon bilgisi zorunludur.'
                   : undefined
               }
-              className="min-h-9 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed px-3.5 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
+              className={`min-h-9 inline-flex items-center gap-1.5 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed px-3.5 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                isDark
+                  ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+                  : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+              }`}
             >
               {isExporting ? (
                 <Loader2 className="size-3.5 animate-spin" />
@@ -411,7 +421,7 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
           >
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
               <span className="inline-flex items-center gap-1.5">
-                <AlertCircle className="size-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                <AlertCircle className={`size-4 shrink-0 ${isDark ? 'text-rose-400' : 'text-rose-600'}`} />
                 <span>
                   Resmi Sözleşme çıktısı için tüm hak sahiplerinin T.C. Kimlik No ve telefon bilgisi zorunludur ({contractContactValidation.issues.length} eksik kayıt).
                 </span>
@@ -436,7 +446,7 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
         )}
 
         {exportError && (
-          <p role="alert" className="px-5 py-2 text-xs font-semibold text-rose-600 bg-rose-50 dark:bg-rose-950/40">
+          <p role="alert" className={`px-5 py-2 text-xs font-semibold ${isDark ? 'text-rose-300 bg-rose-950/40' : 'text-rose-600 bg-rose-50'}`}>
             PDF oluşturulamadı. Lütfen tekrar deneyin.
           </p>
         )}
@@ -446,12 +456,12 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
           <aside
             aria-label="Evrakta yer alacak bölümler"
             className={`w-full lg:w-72 xl:w-80 shrink-0 border-b lg:border-b-0 lg:border-r flex flex-col max-h-64 lg:max-h-none ${dividerCls} ${
-              isDark ? 'bg-slate-900/90' : isGray ? 'bg-slate-100/80' : 'bg-slate-50/70'
+              isDark ? 'bg-slate-900/90' : isGray ? 'bg-stone-100/80' : 'bg-stone-50/70'
             }`}
           >
             <div className={`px-4 py-3 border-b flex items-center justify-between gap-2 ${dividerCls}`}>
               <div>
-                <h3 className={`text-xs font-semibold ${headingCls}`}>Evrak Bölüm Seçimi</h3>
+                <h3 className={`text-xs font-bold ${headingCls}`}>Evrak Bölüm Seçimi</h3>
                 <p className={`text-[11px] ${mutedCls}`}>Önizleme, yazıcı ve PDF birebir eşleşir</p>
               </div>
               <div className="flex items-center gap-1">
@@ -459,7 +469,9 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
                   type="button"
                   onClick={handleSelectAll}
                   disabled={activeHiddenSet.size === 0}
-                  className="min-h-8 inline-flex items-center gap-1 px-2 rounded-md text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                  className={`min-h-8 inline-flex items-center gap-1 px-2 rounded-md text-[11px] font-semibold disabled:opacity-40 cursor-pointer ${
+                    isDark ? 'text-amber-300 hover:bg-slate-800' : 'text-zinc-800 hover:bg-stone-100'
+                  }`}
                 >
                   <CheckSquare className="size-3.5" />
                   <span>Tümü</span>
@@ -469,7 +481,9 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
                     type="button"
                     onClick={handleResetDefaults}
                     title="Varsayılana dön"
-                    className="min-h-8 w-8 grid place-items-center rounded-md hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                    className={`min-h-8 w-8 grid place-items-center rounded-md cursor-pointer ${
+                      isDark ? 'hover:bg-slate-800' : 'hover:bg-stone-200/70'
+                    }`}
                   >
                     <RotateCcw className="size-3.5" />
                   </button>
@@ -484,16 +498,16 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
                 return (
                   <label
                     key={section.id}
-                    className={`flex items-start gap-2.5 rounded-lg px-2.5 py-2 text-xs border transition-colors ${
+                    className={`flex items-start gap-2.5 rounded-xl px-2.5 py-2 text-xs border transition-colors ${
                       isLocked ? 'cursor-not-allowed' : 'cursor-pointer'
                     } ${
                       isIncluded
                         ? isDark
                           ? 'bg-slate-800/80 border-slate-700 text-slate-100'
-                          : 'bg-white border-slate-200 text-slate-800'
+                          : 'bg-white border-stone-200 text-zinc-800'
                         : isDark
                         ? 'border-transparent text-slate-500 hover:bg-slate-800/40'
-                        : 'border-transparent text-slate-400 hover:bg-white/60'
+                        : 'border-transparent text-stone-400 hover:bg-white/60'
                     }`}
                   >
                     <input
@@ -501,7 +515,9 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
                       checked={isIncluded}
                       disabled={isLocked}
                       onChange={() => toggleSection(section)}
-                      className="mt-0.5 size-4 shrink-0 rounded border-slate-400 text-indigo-600 focus:ring-indigo-500 disabled:opacity-60"
+                      className={`mt-0.5 size-4 shrink-0 rounded disabled:opacity-60 ${
+                        isDark ? 'accent-amber-400' : 'accent-zinc-900'
+                      }`}
                     />
                     <span className="min-w-0 flex-1 leading-snug">
                       <span className="font-medium block">{section.label}</span>
@@ -518,7 +534,7 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
           {/* Canlı A4 Önizleme Tuvali */}
           <div ref={viewportRef} className={`flex-1 min-w-0 overflow-auto p-4 sm:p-6 ${canvasBg}`}>
             <div
-              className="relative mx-auto bg-white shadow-md border border-slate-300/80"
+              className="relative mx-auto bg-white shadow-md border border-stone-300/80"
               style={{
                 width: pageWidth * scale,
                 height: contentHeight * scale,
@@ -540,10 +556,10 @@ export const Stage8OutputHubPanel: React.FC<Stage8OutputHubPanelProps> = ({
                 <div
                   key={idx}
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-0 right-0 border-t border-dashed border-indigo-500/70 flex justify-end"
+                  className="pointer-events-none absolute left-0 right-0 border-t border-dashed border-zinc-700/60 flex justify-end"
                   style={{ top: marker.top * scale }}
                 >
-                  <span className="bg-indigo-600 text-white text-[9px] font-mono tabular-nums font-semibold px-1.5 py-0.5 rounded-bl">
+                  <span className="bg-zinc-900 text-white text-[9px] font-mono tabular-nums font-semibold px-1.5 py-0.5 rounded-bl">
                     Sayfa {idx + 2}{marker.usesRepeatingHeader ? ' · Antet' : ''}
                   </span>
                 </div>

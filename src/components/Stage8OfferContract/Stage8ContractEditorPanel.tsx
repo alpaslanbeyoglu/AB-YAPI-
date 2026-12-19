@@ -64,23 +64,23 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
   const surfaceCls = isDark
     ? 'bg-slate-900 border-slate-800 text-slate-100'
     : isGray
-    ? 'bg-slate-50 border-slate-300 text-slate-900'
-    : 'bg-white border-slate-200 text-slate-900';
+    ? 'bg-white border-stone-300 text-zinc-900'
+    : 'bg-white border-stone-200/90 text-zinc-900 arch-card';
 
   const subSurfaceCls = isDark
     ? 'bg-slate-950/60 border-slate-800'
     : isGray
-    ? 'bg-slate-100 border-slate-300'
-    : 'bg-slate-50 border-slate-200';
+    ? 'bg-stone-100 border-stone-300'
+    : 'bg-stone-50/75 border-stone-200/80';
 
-  const dividerCls = isDark ? 'border-slate-800' : isGray ? 'border-slate-300' : 'border-slate-200';
-  const headingCls = isDark ? 'text-slate-100' : 'text-slate-900';
-  const mutedCls = isDark ? 'text-slate-400' : 'text-slate-500';
-  const labelCls = isDark ? 'text-slate-300' : 'text-slate-700';
+  const dividerCls = isDark ? 'border-slate-800' : isGray ? 'border-stone-300' : 'border-stone-200/80';
+  const headingCls = isDark ? 'text-slate-100' : 'text-zinc-900';
+  const mutedCls = isDark ? 'text-slate-400' : 'text-stone-500';
+  const labelCls = isDark ? 'text-slate-300' : 'text-zinc-700';
 
   const inputCls = isDark
-    ? 'bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-indigo-500'
-    : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-indigo-500';
+    ? 'bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-amber-400'
+    : 'bg-white border-stone-300 text-zinc-900 placeholder:text-stone-400 focus:border-zinc-900';
 
   const model = useMemo(
     () => buildContractDocumentModel(params, results, profile),
@@ -244,7 +244,11 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                     ? 'Resmi sözleşme çıktısı için tüm hak sahiplerinin T.C. Kimlik No ve telefon bilgisi zorunludur.'
                     : undefined
                 }
-                className="min-h-9 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed px-3.5 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
+                className={`min-h-9 inline-flex items-center gap-1.5 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed px-3.5 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                  isDark
+                    ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+                    : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+                }`}
               >
                 <FileDown className="size-3.5" />
                 <span>Sözleşme A4 / PDF</span>
@@ -265,7 +269,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold">
-                <AlertCircle className="size-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                <AlertCircle className={`size-4 shrink-0 ${isDark ? 'text-rose-400' : 'text-rose-600'}`} />
                 <span>
                   Resmi Sözleşme için Hak Sahiplerinin T.C. Kimlik No ve Telefon Bilgisi Zorunludur
                 </span>
@@ -308,7 +312,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
               onChange={(e) =>
                 patchConfig({ evacuationDays: Math.max(7, Math.min(180, Number(e.target.value) || 30)) })
               }
-              className={`w-full min-h-10 rounded-lg border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
+              className={`w-full min-h-10 rounded-xl border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
             />
           </div>
 
@@ -322,7 +326,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
               onChange={(e) =>
                 patchConfig({ delayPenaltyMode: e.target.value as ContractDelayPenaltyMode })
               }
-              className={`w-full min-h-10 rounded-lg border px-3 text-xs font-medium focus:outline-none ${inputCls}`}
+              className={`w-full min-h-10 rounded-xl border px-3 text-xs font-medium focus:outline-none ${inputCls}`}
             >
               <option value="market_rent">Bölge Emsal Rayiç Kira Bedeli</option>
               <option value="fixed_monthly">Sabit Aylık Tutar (TL / Bölüm)</option>
@@ -345,7 +349,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                   patchConfig({ delayPenaltyAmount: Math.max(0, Number(e.target.value) || 0) })
                 }
                 placeholder="Örn: 30000"
-                className={`w-full min-h-10 rounded-lg border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
+                className={`w-full min-h-10 rounded-xl border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
               />
             </div>
           ) : (
@@ -358,7 +362,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                 type="text"
                 readOnly
                 value={`${results.finalMonths} Ay (Ruhsat sonrası)`}
-                className={`w-full min-h-10 rounded-lg border px-3 text-xs font-mono tabular-nums opacity-80 ${subSurfaceCls}`}
+                className={`w-full min-h-10 rounded-xl border px-3 text-xs font-mono tabular-nums opacity-80 ${subSurfaceCls}`}
               />
             </div>
           )}
@@ -373,7 +377,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
               value={cfg.authorizedCourt}
               onChange={(e) => patchConfig({ authorizedCourt: e.target.value })}
               placeholder="Örn: İstanbul Anadolu"
-              className={`w-full min-h-10 rounded-lg border px-3 text-xs focus:outline-none ${inputCls}`}
+              className={`w-full min-h-10 rounded-xl border px-3 text-xs focus:outline-none ${inputCls}`}
             />
           </div>
         </div>
@@ -400,7 +404,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                       warrantyStructureYears: Math.max(5, Math.min(50, Number(e.target.value) || 20)),
                     })
                   }
-                  className={`w-full min-h-10 rounded-lg border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
+                  className={`w-full min-h-10 rounded-xl border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
                 />
               </div>
               <div>
@@ -418,7 +422,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                       warrantyFinishYears: Math.max(1, Math.min(20, Number(e.target.value) || 5)),
                     })
                   }
-                  className={`w-full min-h-10 rounded-lg border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
+                  className={`w-full min-h-10 rounded-xl border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
                 />
               </div>
               <div>
@@ -436,7 +440,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                       warrantyMechanicalYears: Math.max(1, Math.min(10, Number(e.target.value) || 2)),
                     })
                   }
-                  className={`w-full min-h-10 rounded-lg border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
+                  className={`w-full min-h-10 rounded-xl border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
                 />
               </div>
             </div>
@@ -471,7 +475,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                       max={100}
                       value={cfg.deedTransferStages[idx]}
                       onChange={(e) => handleDeedStageChange(idx, Number(e.target.value))}
-                      className={`w-full min-h-10 rounded-lg border px-2 text-xs font-mono tabular-nums text-center focus:outline-none ${inputCls}`}
+                      className={`w-full min-h-10 rounded-xl border px-2 text-xs font-mono tabular-nums text-center focus:outline-none ${inputCls}`}
                     />
                   </div>
                 ))}
@@ -480,7 +484,9 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                 <button
                   type="button"
                   onClick={() => patchConfig({ deedTransferStages: [...DEFAULT_DEED_TRANSFER_STAGES] })}
-                  className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                  className={`text-[11px] font-semibold hover:underline cursor-pointer ${
+                    isDark ? 'text-amber-300' : 'text-zinc-900'
+                  }`}
                 >
                   Standart %20 / %30 / %25 / %15 / %10 oranlarını uygula
                 </button>
@@ -507,7 +513,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                         paymentGraceDays: Math.max(5, Math.min(90, Number(e.target.value) || 15)),
                       })
                     }
-                    className={`w-full min-h-10 rounded-lg border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
+                    className={`w-full min-h-10 rounded-xl border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
                   />
                 </div>
                 <div>
@@ -525,7 +531,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                         workStopDays: Math.max(10, Math.min(120, Number(e.target.value) || 30)),
                       })
                     }
-                    className={`w-full min-h-10 rounded-lg border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
+                    className={`w-full min-h-10 rounded-xl border px-3 text-xs font-mono tabular-nums focus:outline-none ${inputCls}`}
                   />
                 </div>
               </div>
@@ -538,7 +544,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
       <section className={`rounded-2xl border p-5 sm:p-6 space-y-5 ${surfaceCls}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className={`text-sm font-semibold ${headingCls}`}>
+            <h3 className={`text-sm font-bold ${headingCls}`}>
               Sözleşme Maddeleri ve Özel Hükümler ({enabledCount} aktif madde)
             </h3>
             <p className={`text-xs mt-0.5 ${mutedCls}`}>
@@ -559,7 +565,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                   ? subSurfaceCls
                   : isDark
                   ? 'border-slate-800/70 opacity-55 hover:opacity-80'
-                  : 'border-slate-200/70 opacity-60 hover:opacity-90'
+                  : 'border-stone-200/70 opacity-60 hover:opacity-90'
               }`}
             >
               <input
@@ -567,7 +573,9 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                 checked={art.enabled}
                 disabled={art.required}
                 onChange={() => handleToggleArticle(art.id, art.required)}
-                className="mt-0.5 size-4 shrink-0 rounded border-slate-400 text-indigo-600 focus:ring-indigo-500 disabled:opacity-60"
+                className={`mt-0.5 size-4 shrink-0 rounded disabled:opacity-60 ${
+                  isDark ? 'accent-amber-400' : 'accent-zinc-900'
+                }`}
               />
               <span className="min-w-0 flex-1">
                 <span className={`font-semibold block leading-snug ${headingCls}`}>
@@ -608,13 +616,15 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                       onChange={(e) => handleUpdateCustomClause(clause.id, 'title', e.target.value)}
                       aria-label={`${idx + 1}. özel madde başlığı`}
                       placeholder="Özel madde başlığı"
-                      className={`flex-1 min-h-9 rounded-lg border px-3 text-xs font-semibold focus:outline-none ${inputCls}`}
+                      className={`flex-1 min-h-9 rounded-xl border px-3 text-xs font-semibold focus:outline-none ${inputCls}`}
                     />
                     <button
                       type="button"
                       onClick={() => handleDeleteCustomClause(clause.id)}
                       aria-label="Özel maddeyi sil"
-                      className="min-h-9 min-w-9 grid place-items-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer shrink-0"
+                      className={`min-h-9 min-w-9 grid place-items-center rounded-xl text-rose-600 cursor-pointer shrink-0 ${
+                        isDark ? 'hover:bg-rose-950/40' : 'hover:bg-rose-50'
+                      }`}
                     >
                       <Trash2 className="size-4" />
                     </button>
@@ -625,7 +635,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                     onChange={(e) => handleUpdateCustomClause(clause.id, 'body', e.target.value)}
                     aria-label={`${idx + 1}. özel madde metni`}
                     placeholder="Özel madde hükümleri..."
-                    className={`w-full rounded-lg border px-3 py-2 text-xs leading-relaxed focus:outline-none ${inputCls}`}
+                    className={`w-full rounded-xl border px-3 py-2 text-xs leading-relaxed focus:outline-none ${inputCls}`}
                   />
                 </div>
               ))}
@@ -640,7 +650,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
               onChange={(e) => setNewClauseTitle(e.target.value)}
               placeholder="Yeni özel madde başlığı (örn: Kombi ve Asansör Marka Taahhüdü)"
               aria-label="Yeni özel madde başlığı"
-              className={`w-full min-h-10 rounded-lg border px-3 text-xs font-medium focus:outline-none ${inputCls}`}
+              className={`w-full min-h-10 rounded-xl border px-3 text-xs font-medium focus:outline-none ${inputCls}`}
             />
             <textarea
               rows={2}
@@ -648,14 +658,18 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
               onChange={(e) => setNewClauseBody(e.target.value)}
               placeholder="Madde metnini yazın (örn: Tüm dairelerde Vaillant yoğuşmalı kombi ve 60x120 porselen seramik kullanılacaktır...)"
               aria-label="Yeni özel madde içeriği"
-              className={`w-full rounded-lg border px-3 py-2 text-xs leading-relaxed focus:outline-none ${inputCls}`}
+              className={`w-full rounded-xl border px-3 py-2 text-xs leading-relaxed focus:outline-none ${inputCls}`}
             />
             <div className="flex justify-end">
               <button
                 type="button"
                 onClick={handleAddCustomClause}
                 disabled={!newClauseTitle.trim() && !newClauseBody.trim()}
-                className="min-h-10 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 px-4 text-xs font-semibold text-white whitespace-nowrap cursor-pointer transition-colors"
+                className={`min-h-10 inline-flex items-center gap-1.5 rounded-xl disabled:opacity-40 px-4 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                  isDark
+                    ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+                    : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+                }`}
               >
                 <Plus className="size-4" />
                 <span>Özel Madde Ekle</span>
@@ -683,7 +697,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                 rows={2}
                 value={params.customContractNotes}
                 onChange={(e) => onUpdateParam('customContractNotes', e.target.value)}
-                className={`w-full rounded-lg border px-3 py-2 text-xs focus:outline-none ${inputCls}`}
+                className={`w-full rounded-xl border px-3 py-2 text-xs focus:outline-none ${inputCls}`}
               />
             </div>
           )}
@@ -696,7 +710,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
         <div className={`px-5 py-3.5 border-b flex flex-wrap items-center justify-between gap-3 ${dividerCls}`}>
           <div className="relative flex-1 min-w-[220px] max-w-md">
             <Search
-              className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+              className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"
               aria-hidden="true"
             />
             <input
@@ -705,14 +719,14 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
               onChange={(e) => setSearchQuery(e.target.value)}
               aria-label="Sözleşme metni içinde ara"
               placeholder="Sözleşme içinde ara (gecikme, garanti, hakediş, malik)..."
-              className={`w-full min-h-10 text-xs pl-9 pr-9 rounded-lg border focus:outline-none ${inputCls}`}
+              className={`w-full min-h-10 text-xs pl-9 pr-9 rounded-xl border focus:outline-none ${inputCls}`}
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Aramayı temizle"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-zinc-600 cursor-pointer"
               >
                 <X className="size-3.5" />
               </button>
@@ -728,14 +742,14 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                 ? 'Sözleşme metnini kopyalamak için tüm hak sahiplerinin T.C. Kimlik No ve telefon bilgisi tamamlanmalıdır.'
                 : undefined
             }
-            className={`min-h-10 inline-flex items-center gap-2 rounded-lg border px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
+            className={`min-h-9 inline-flex items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
               copyFeedback === 'copied'
                 ? 'bg-emerald-600 text-white border-emerald-600'
                 : copyFeedback === 'error'
                 ? 'bg-rose-600 text-white border-rose-600'
                 : isDark
                 ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                : 'border-stone-300 bg-white text-zinc-800 hover:bg-stone-50'
             }`}
           >
             {copyFeedback === 'copied' ? (
@@ -770,7 +784,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
           {model.sections.map((sec) => (
             <div key={sec.id} className="space-y-4">
               <h3 className={`text-xs font-bold uppercase tracking-wide pb-1.5 border-b ${dividerCls} ${
-                isDark ? 'text-indigo-300' : 'text-indigo-800'
+                isDark ? 'text-amber-300' : 'text-zinc-950'
               }`}>
                 {highlightText(sec.title)}
               </h3>
@@ -781,12 +795,12 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                       {highlightText(`MADDE ${art.articleNumber}: ${art.title}`)}
                     </h4>
                     {art.paragraphs.map((p, idx) => (
-                      <p key={idx} className={isDark ? 'text-slate-300' : 'text-slate-700'}>
+                      <p key={idx} className={isDark ? 'text-slate-300' : 'text-zinc-700'}>
                         {highlightText(p)}
                       </p>
                     ))}
                     {art.bullets && art.bullets.length > 0 && (
-                      <ul className={`list-disc pl-5 space-y-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                      <ul className={`list-disc pl-5 space-y-1 ${isDark ? 'text-slate-300' : 'text-zinc-700'}`}>
                         {art.bullets.map((b, idx) => (
                           <li key={idx}>
                             {b.lead && <strong className={headingCls}>{highlightText(b.lead)} </strong>}
@@ -805,7 +819,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
           <div className="space-y-3 pt-2">
             <div className={`flex flex-wrap items-center justify-between gap-3 pb-1.5 border-b ${dividerCls}`}>
               <h3 className={`text-xs font-bold uppercase tracking-wide ${
-                isDark ? 'text-indigo-300' : 'text-indigo-800'
+                isDark ? 'text-amber-300' : 'text-zinc-950'
               }`}>
                 EK-1: HAK SAHİPLERİ VE BAĞIMSIZ BÖLÜM DAĞILIM LİSTESİ
               </h3>
@@ -863,7 +877,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
             ) : (
               <div className={`overflow-x-auto rounded-xl border ${dividerCls}`}>
                 <table className="w-full text-left text-xs border-collapse">
-                  <thead className={isDark ? 'bg-slate-950 text-slate-300' : 'bg-slate-50 text-slate-700'}>
+                  <thead className={isDark ? 'bg-slate-950 text-slate-300' : 'bg-stone-50 text-zinc-700'}>
                     <tr>
                       <th className={`px-3 py-2.5 font-semibold border-b ${dividerCls}`}>Bölüm &amp; Kat</th>
                       <th className={`px-3 py-2.5 font-semibold border-b ${dividerCls}`}>Hak Sahibi</th>
@@ -876,11 +890,11 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                       <th className={`px-3 py-2.5 font-semibold border-b text-right ${dividerCls}`}>Net Kalan</th>
                     </tr>
                   </thead>
-                  <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-200'}`}>
+                  <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-stone-200'}`}>
                     {model.annexRows.map((row) => (
                       <tr
                         key={row.flatId}
-                        className={isDark ? 'hover:bg-slate-800/40' : 'hover:bg-slate-50'}
+                        className={isDark ? 'hover:bg-slate-800/40' : 'hover:bg-stone-50'}
                       >
                         <td className="px-3 py-2.5">
                           <div className={`font-semibold ${headingCls}`}>{highlightText(row.unitTitle)}</div>
@@ -888,11 +902,11 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                         </td>
                         <td className={`px-3 py-2.5 ${headingCls}`}>{highlightText(row.ownerName)}</td>
                         <td className="px-3 py-2.5 font-mono tabular-nums">
-                          <div className={!row.hasValidTc ? 'text-rose-600 dark:text-rose-400 font-semibold' : mutedCls}>
+                          <div className={!row.hasValidTc ? `${isDark ? 'text-rose-400' : 'text-rose-600'} font-semibold` : mutedCls}>
                             {highlightText(row.ownerTc)}
                             {!row.hasValidTc && !row.isContractorShare && ' (Eksik)'}
                           </div>
-                          <div className={`text-[11px] ${!row.hasValidPhone ? 'text-rose-600 dark:text-rose-400 font-semibold' : mutedCls}`}>
+                          <div className={`text-[11px] ${!row.hasValidPhone ? `${isDark ? 'text-rose-400' : 'text-rose-600'} font-semibold` : mutedCls}`}>
                             {highlightText(row.ownerPhone)}
                             {!row.hasValidPhone && !row.isContractorShare && ' (Eksik)'}
                           </div>
@@ -900,7 +914,7 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                         <td className="px-3 py-2.5">
                           <span>{row.unitTypeLabel}</span>
                           {row.multiFloorLabel && (
-                            <span className="block text-[10px] text-indigo-600 dark:text-indigo-400 font-medium">
+                            <span className={`block text-[10px] font-medium ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
                               {row.multiFloorLabel}
                             </span>
                           )}
@@ -910,10 +924,10 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
                         <td className="px-3 py-2.5 font-mono tabular-nums text-right font-medium">
                           {fmtTL(row.grossPay)}
                         </td>
-                        <td className="px-3 py-2.5 font-mono tabular-nums text-right text-emerald-700 dark:text-emerald-400">
+                        <td className={`px-3 py-2.5 font-mono tabular-nums text-right ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
                           <div>{row.totalDeductions > 0 ? `-${fmtTL(row.totalDeductions)}` : '0 TL'}</div>
                           {row.grantBlockedByOwnerLimit && (
-                            <div className="text-[10px] font-sans text-amber-700 dark:text-amber-300">
+                            <div className={`text-[10px] font-sans ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
                               6306 Tek Hibe: No {row.grantUsedOnFlatId}&apos;de
                             </div>
                           )}
