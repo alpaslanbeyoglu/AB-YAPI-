@@ -127,33 +127,33 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   const cardBg = isDark
     ? 'bg-slate-900 border-slate-800 text-slate-100'
     : isGray
-    ? 'bg-slate-100 border-slate-300'
-    : 'bg-white border-slate-200';
+    ? 'bg-stone-100 border-stone-300'
+    : 'bg-white border-stone-200/90 arch-card';
   const innerCardBg = isDark
     ? 'bg-slate-950/70 border-slate-800 text-slate-100'
     : isGray
-    ? 'bg-white border-slate-300'
-    : 'bg-slate-50/80 border-slate-200/80';
+    ? 'bg-white border-stone-300'
+    : 'bg-stone-50/75 border-stone-200/80';
   const accordionHeaderBg = isDark
     ? 'bg-slate-900/90 hover:bg-slate-800/80 border-slate-800 text-slate-100'
-    : 'bg-slate-50 hover:bg-slate-100 border-slate-200/60 text-slate-800';
+    : 'bg-stone-50/80 hover:bg-stone-100/80 border-stone-200/80 text-zinc-800';
   const accordionStaticHeaderBg = isDark
     ? 'bg-slate-900/90 border-slate-800 text-slate-100'
-    : 'bg-slate-50 border-slate-200/60 text-slate-800';
-  const titleText = isDark ? 'text-slate-100' : 'text-slate-800';
-  const strongText = isDark ? 'text-white' : 'text-slate-900';
-  const mutedText = isDark ? 'text-slate-400' : 'text-slate-500';
-  const labelColor = isDark ? 'text-slate-300 font-semibold' : 'text-slate-700 font-semibold';
+    : 'bg-stone-50/80 border-stone-200/80 text-zinc-800';
+  const titleText = isDark ? 'text-slate-100' : 'text-zinc-900';
+  const strongText = isDark ? 'text-white' : 'text-zinc-950';
+  const mutedText = isDark ? 'text-slate-400' : 'text-stone-500';
+  const labelColor = isDark ? 'text-slate-300 font-semibold' : 'text-zinc-700 font-semibold';
   const inputBg = isDark
-    ? 'bg-slate-950 text-slate-100 border-slate-700 focus:border-indigo-400 placeholder:text-slate-500'
+    ? 'bg-slate-950 text-slate-100 border-slate-700 focus:border-amber-400 placeholder:text-slate-500'
     : isGray
-    ? 'bg-white text-slate-900 border-slate-300 focus:border-indigo-500'
-    : 'bg-white text-slate-900 border-slate-200 focus:border-indigo-500';
+    ? 'bg-white text-zinc-900 border-stone-300 focus:border-zinc-900'
+    : 'bg-white text-zinc-900 border-stone-300 focus:border-zinc-900';
   const tableHeadBg = isDark
     ? 'bg-slate-900 text-slate-300 border-slate-800'
-    : 'bg-slate-100 text-slate-700 border-slate-200';
-  const tableWrapperBorder = isDark ? 'border-slate-800' : 'border-slate-200';
-  const tableDivide = isDark ? 'divide-slate-800' : 'divide-slate-100';
+    : 'bg-stone-100/80 text-zinc-700 border-stone-200';
+  const tableWrapperBorder = isDark ? 'border-slate-800' : 'border-stone-200';
+  const tableDivide = isDark ? 'divide-slate-800' : 'divide-stone-200/70';
 
   // Local state for bulk down payment and selected flat detail
   const [bulkDownPayment, setBulkDownPayment] = useState<number>(0);
@@ -1892,8 +1892,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
 
   return (
     <div className="space-y-4 animate-fade-in print:p-0">
-      {/* Tek Merkezli 4. Aşama Başlık, Kompakt Özet ve 3 Sekmeli Gezinme */}
-      <div className={`rounded-2xl border ${cardBg} shadow-xs overflow-hidden`}>
+      {/* Tek Merkezli 4. Aşama Başlık, Kompakt Özet, Dağılım Barı ve 3 Sekmeli Gezinme */}
+      <div className={`rounded-2xl border ${cardBg} overflow-hidden`}>
         <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 flex-wrap min-w-0">
             <h2 className={`text-base sm:text-lg font-bold tracking-tight ${strongText}`}>
@@ -1902,8 +1902,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             <span
               className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
                 isDark
-                  ? 'bg-slate-800 text-slate-300 border-slate-700'
-                  : 'bg-slate-100 text-slate-700 border-slate-200'
+                  ? 'bg-slate-800 text-amber-300 border-slate-700'
+                  : 'bg-stone-100 text-zinc-700 border-stone-200'
               }`}
             >
               {params.projectModel === 'contractorShare'
@@ -1923,24 +1923,24 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
               className={`min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-xs rounded-xl border transition-colors cursor-pointer ${
                 isDark
                   ? 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                  : 'bg-white hover:bg-stone-50 text-zinc-700 border-stone-200'
               }`}
               title="Excel / CSV İndir"
             >
-              <Download className="w-3.5 h-3.5 text-emerald-500" />
+              <Download className="w-3.5 h-3.5 text-emerald-600" />
               <span>Excel</span>
             </button>
             <button
               type="button"
               onClick={() => handleOpenReport()}
-              className={`min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-xs rounded-xl border transition-colors cursor-pointer ${
+              className={`min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 font-bold text-xs rounded-xl transition-colors cursor-pointer ${
                 isDark
-                  ? 'bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 border-indigo-500/35'
-                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                  ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+                  : 'bg-zinc-900 hover:bg-zinc-800 text-white'
               }`}
               title="Resmi A4 Malik Raporu"
             >
-              <Printer className="w-3.5 h-3.5 text-indigo-500" />
+              <Printer className="w-3.5 h-3.5" />
               <span>A4 Rapor</span>
             </button>
           </div>
@@ -1951,7 +1951,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           className={`grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x border-t text-xs tabular-nums ${
             isDark
               ? 'border-slate-800 divide-slate-800 bg-slate-950/40'
-              : 'border-slate-200/80 divide-slate-200/80 bg-slate-50/50'
+              : 'border-stone-200/80 divide-stone-200/80 bg-stone-50/60'
           }`}
         >
           <div className="px-4 py-2.5 flex items-center justify-between gap-2">
@@ -1983,7 +1983,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
 
           <div className="px-4 py-2.5 flex items-center justify-between gap-2">
             <span className={mutedText}>Müteahhit</span>
-            <span className={`font-mono font-bold ${isDark ? 'text-indigo-400' : 'text-indigo-700'}`}>
+            <span className={`font-mono font-bold ${strongText}`}>
               {shareAudit.contractorUnitsCount} BB · %{shareAudit.actualContractorSharePct.toFixed(0)}
             </span>
           </div>
@@ -1996,18 +1996,92 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           </div>
         </div>
 
+        {/* Görsel Bölüm Dağılım Barı (Arsa Malikleri / Müteahhit / Atanmamış) */}
+        {(() => {
+          const totalUnits = Math.max(1, params.flats.length);
+          const assignedOwnersCount = Math.max(0, shareAudit.ownerUnitsCount - shareAudit.unassignedCount);
+          const contractorCount = Math.max(0, shareAudit.contractorUnitsCount);
+          const unassignedCount = Math.max(0, shareAudit.unassignedCount);
+          const ownerPct = (assignedOwnersCount / totalUnits) * 100;
+          const contractorPct = (contractorCount / totalUnits) * 100;
+          const unassignedPct = (unassignedCount / totalUnits) * 100;
+          return (
+            <div
+              className={`px-4 py-2.5 border-t space-y-1.5 ${
+                isDark ? 'border-slate-800 bg-slate-900/50' : 'border-stone-200/80 bg-white'
+              }`}
+            >
+              <div
+                className={`h-2 w-full rounded-full overflow-hidden flex ${
+                  isDark ? 'bg-slate-800' : 'bg-stone-200/80'
+                }`}
+                role="img"
+                aria-label={`Bölüm dağılımı: ${assignedOwnersCount} malik, ${contractorCount} müteahhit, ${unassignedCount} atanmamış`}
+              >
+                {ownerPct > 0 && (
+                  <div
+                    style={{ width: `${ownerPct}%` }}
+                    className={`${isDark ? 'bg-emerald-500' : 'bg-emerald-600'} transition-all duration-300`}
+                    title={`Arsa Malikleri: ${assignedOwnersCount} BB`}
+                  />
+                )}
+                {contractorPct > 0 && (
+                  <div
+                    style={{ width: `${contractorPct}%` }}
+                    className={`${isDark ? 'bg-zinc-200' : 'bg-zinc-900'} transition-all duration-300`}
+                    title={`Müteahhit Payı: ${contractorCount} BB`}
+                  />
+                )}
+                {unassignedPct > 0 && (
+                  <div
+                    style={{ width: `${unassignedPct}%` }}
+                    className="bg-amber-400 transition-all duration-300"
+                    title={`Atanmamış: ${unassignedCount} BB`}
+                  />
+                )}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className={`w-2 h-2 rounded-full ${isDark ? 'bg-emerald-500' : 'bg-emerald-600'}`} />
+                    <span className={mutedText}>Malik:</span>
+                    <strong className={`font-mono ${strongText}`}>{assignedOwnersCount}</strong>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className={`w-2 h-2 rounded-full ${isDark ? 'bg-zinc-200' : 'bg-zinc-900'}`} />
+                    <span className={mutedText}>Müteahhit:</span>
+                    <strong className={`font-mono ${strongText}`}>{contractorCount}</strong>
+                  </span>
+                  {unassignedCount > 0 && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-amber-400" />
+                      <span className={mutedText}>Atanmamış:</span>
+                      <strong className={`font-mono ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                        {unassignedCount}
+                      </strong>
+                    </span>
+                  )}
+                </div>
+                <span className={`font-mono font-semibold ${mutedText}`}>
+                  Toplam {params.flats.length} Bağımsız Bölüm
+                </span>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Kritik Uyarı Şeridi (Yalnızca Sorun Varsa) */}
         {(shareAudit.unassignedCount > 0 ||
           shareAudit.shareTotalMismatch ||
           (params.projectModel === 'contractorShare' && Math.abs(shareAudit.contractorTargetDeviation) > 5) ||
           allocationNotice) && (
-          <div className={`px-4 py-2.5 border-t space-y-2 ${isDark ? 'border-slate-800' : 'border-slate-200/80'}`}>
+          <div className={`px-4 py-2.5 border-t space-y-2 ${isDark ? 'border-slate-800' : 'border-stone-200/80'}`}>
             {allocationNotice && (
               <div
                 className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${
                   isDark
-                    ? 'bg-indigo-500/15 border-indigo-500/30 text-indigo-200'
-                    : 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                    ? 'bg-amber-500/15 border-amber-500/30 text-amber-200'
+                    : 'bg-stone-100 border-stone-300 text-zinc-900'
                 }`}
               >
                 <span className="font-semibold">{allocationNotice}</span>
@@ -2078,7 +2152,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           role="tablist"
           aria-label="Malik ve paylaşım bölümleri"
           className={`px-4 pt-2 border-t flex items-center gap-1 overflow-x-auto no-scrollbar ${
-            isDark ? 'border-slate-800 bg-slate-900' : 'border-slate-200/80 bg-white'
+            isDark ? 'border-slate-800 bg-slate-900' : 'border-stone-200/80 bg-white'
           }`}
         >
           {(
@@ -2101,11 +2175,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                 className={`px-3.5 py-2.5 text-xs font-bold border-b-2 transition-colors inline-flex items-center gap-2 cursor-pointer whitespace-nowrap -mb-px ${
                   isActive
                     ? isDark
-                      ? 'border-indigo-400 text-indigo-300'
-                      : 'border-indigo-600 text-indigo-700'
+                      ? 'border-amber-400 text-amber-300'
+                      : 'border-zinc-900 text-zinc-950'
                     : isDark
                     ? 'border-transparent text-slate-400 hover:text-slate-200'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                    : 'border-transparent text-stone-500 hover:text-zinc-800'
                 }`}
               >
                 <span>{tab.label}</span>
@@ -2114,11 +2188,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                     className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums ${
                       isActive
                         ? isDark
-                          ? 'bg-indigo-500/20 text-indigo-200'
-                          : 'bg-indigo-50 text-indigo-700'
+                          ? 'bg-amber-400/20 text-amber-200'
+                          : 'bg-zinc-900 text-white'
                         : isDark
                         ? 'bg-slate-800 text-slate-400'
-                        : 'bg-slate-100 text-slate-600'
+                        : 'bg-stone-100 text-stone-600'
                     }`}
                   >
                     {tab.count}
@@ -3413,31 +3487,33 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           <div
             id="stage3FlatsMatrixSection"
             tabIndex={-1}
-            className={`order-1 rounded-2xl border ${cardBg} shadow-xs overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-indigo-500`}
+            className={`order-1 rounded-2xl border ${cardBg} overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-zinc-900`}
           >
         <div className={`w-full px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border-b ${accordionStaticHeaderBg}`}>
           <div className="flex items-center gap-2 flex-wrap">
-            <UserCheck className={`w-4 h-4 shrink-0 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+            <UserCheck className={`w-4 h-4 shrink-0 ${isDark ? 'text-amber-400' : 'text-amber-700'}`} />
             <span className={`text-sm font-bold ${titleText}`}>
               Bölüm Tahsis &amp; Kat Dağılımı
             </span>
-            <span className="text-slate-400" aria-hidden="true">·</span>
+            <span className="text-stone-400" aria-hidden="true">·</span>
             <span className={`text-xs font-mono tabular-nums ${mutedText}`}>
               {params.flats.length} BB · {ownerFlats.length} Malik · {contractorFlats.length} Müteahhit
             </span>
           </div>
 
           {/* Görünüm Modu Değiştirici */}
-          <div className={`flex items-center p-1 border rounded-xl ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-slate-200'}`}>
+          <div className={`flex items-center p-1 border rounded-xl ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-white border-stone-200'}`}>
             <button
               type="button"
               onClick={() => setViewMode('table')}
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 viewMode === 'table'
-                  ? 'bg-indigo-600 text-white'
+                  ? isDark
+                    ? 'bg-zinc-100 text-zinc-950'
+                    : 'bg-zinc-900 text-white'
                   : isDark
                   ? 'text-slate-300 hover:text-white hover:bg-slate-800'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  : 'text-zinc-600 hover:text-zinc-950 hover:bg-stone-50'
               }`}
             >
               <TableIcon className="w-3.5 h-3.5" />
@@ -3448,10 +3524,12 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
               onClick={() => setViewMode('grid')}
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 viewMode === 'grid'
-                  ? 'bg-indigo-600 text-white'
+                  ? isDark
+                    ? 'bg-zinc-100 text-zinc-950'
+                    : 'bg-zinc-900 text-white'
                   : isDark
                   ? 'text-slate-300 hover:text-white hover:bg-slate-800'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  : 'text-zinc-600 hover:text-zinc-950 hover:bg-stone-50'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -3462,10 +3540,12 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
               onClick={() => setViewMode('schematic')}
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 viewMode === 'schematic'
-                  ? 'bg-indigo-600 text-white'
+                  ? isDark
+                    ? 'bg-zinc-100 text-zinc-950'
+                    : 'bg-zinc-900 text-white'
                   : isDark
                   ? 'text-slate-300 hover:text-white hover:bg-slate-800'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  : 'text-zinc-600 hover:text-zinc-950 hover:bg-stone-50'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />

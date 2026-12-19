@@ -634,27 +634,31 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
                         sidebarOpen ? 'gap-2.5 px-3 min-h-[38px] justify-start' : 'justify-center px-0 h-10'
                       } py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap overflow-hidden group cursor-pointer relative ${focusRingClass} ${
                         isActive
-                          ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/20'
+                          ? isDark
+                            ? 'bg-zinc-100 text-zinc-950 shadow-xs'
+                            : 'bg-zinc-900 text-white shadow-xs'
                           : isTabLocked
                           ? isDark
                             ? 'text-slate-400 opacity-75 hover:text-slate-200 hover:bg-slate-800/70'
                             : isGray
                             ? 'text-slate-600 opacity-75 hover:text-slate-900 hover:bg-slate-200/70'
-                            : 'text-slate-500 opacity-75 hover:text-slate-800 hover:bg-slate-100/80'
+                            : 'text-slate-500 opacity-75 hover:text-slate-800 hover:bg-stone-100/80'
                           : isDark
                           ? 'text-slate-300 hover:text-white hover:bg-slate-800'
                           : isGray
                           ? 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/80'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90'
+                          : 'text-slate-600 hover:text-zinc-900 hover:bg-stone-100/90'
                       }`}
                     >
                       <Icon
                         className={`w-4 h-4 shrink-0 transition-colors ${
                           isActive
-                            ? 'text-white'
+                            ? isDark
+                              ? 'text-zinc-950'
+                              : 'text-amber-400'
                             : isDark
                             ? 'text-slate-400 group-hover:text-slate-100'
-                            : 'text-slate-500 group-hover:text-slate-800'
+                            : 'text-slate-500 group-hover:text-zinc-900'
                         }`}
                       />
                       {sidebarOpen && (
@@ -678,7 +682,9 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
                         <span
                           className={`text-xs font-mono tabular-nums font-semibold shrink-0 ${
                             isActive
-                              ? 'text-indigo-100'
+                              ? isDark
+                                ? 'text-zinc-700'
+                                : 'text-zinc-300'
                               : isDark
                               ? 'text-slate-400'
                               : 'text-slate-500'
@@ -692,12 +698,12 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
                           aria-hidden="true"
                           className={`absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-md text-[10px] font-mono tabular-nums font-bold flex items-center justify-center leading-none ${
                             isActive
-                              ? 'bg-white text-indigo-700'
+                              ? 'bg-amber-400 text-zinc-950'
                               : isDark
                               ? 'bg-slate-700 text-slate-100'
                               : isGray
                               ? 'bg-slate-700 text-white'
-                              : 'bg-slate-800 text-white'
+                              : 'bg-zinc-800 text-white'
                           }`}
                         >
                           {archiveProjectCount > 99 ? '99+' : archiveProjectCount}
@@ -721,7 +727,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
                             ? 'border-slate-700'
                             : isGray
                             ? 'border-slate-300'
-                            : 'border-indigo-200/80'
+                            : 'border-stone-300/90'
                         }`}
                       >
                         {tab.subTabs.map((sub) => {
@@ -748,17 +754,17 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
                               className={`w-full text-left min-h-[36px] py-2 px-2.5 rounded-lg text-xs tabular-nums font-medium transition-colors flex items-center justify-between gap-2 cursor-pointer ${focusRingClass} ${
                                 isSubActive
                                   ? isDark
-                                    ? 'bg-indigo-500/20 text-indigo-200 font-semibold ring-1 ring-indigo-500/40'
-                                    : 'bg-indigo-50 text-indigo-700 font-semibold ring-1 ring-indigo-200/70'
+                                    ? 'bg-amber-500/15 text-amber-200 font-semibold ring-1 ring-amber-500/40'
+                                    : 'bg-stone-100 text-zinc-950 font-semibold ring-1 ring-stone-300/90'
                                   : isSubLocked
                                   ? isDark
                                     ? 'text-slate-500 opacity-75 hover:text-slate-300 hover:bg-slate-800/60'
-                                    : 'text-slate-500 opacity-75 hover:text-slate-800 hover:bg-slate-100/70'
+                                    : 'text-slate-500 opacity-75 hover:text-slate-800 hover:bg-stone-100/70'
                                   : isDark
                                   ? 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'
                                   : isGray
                                   ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70'
-                                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                                  : 'text-slate-600 hover:text-zinc-900 hover:bg-stone-100/80'
                               }`}
                             >
                               <span className="truncate">{sub.label}</span>

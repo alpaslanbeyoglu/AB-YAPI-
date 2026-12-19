@@ -1807,12 +1807,12 @@ export default function App() {
       onReset={handleRootErrorReset}
     >
     <div
-      className={`min-h-screen flex flex-col font-sans transition-colors duration-200 selection:bg-indigo-500/30 selection:text-indigo-800 w-full max-w-full overflow-x-clip ${
+      className={`min-h-screen flex flex-col font-sans transition-colors duration-200 selection:bg-amber-500/25 selection:text-zinc-900 w-full max-w-full overflow-x-clip ${
         isDark
           ? 'bg-slate-950 text-slate-100'
           : isGray
           ? 'bg-slate-100 text-slate-900'
-          : 'bg-[#fafafa] text-slate-900'
+          : 'bg-[#F4F3EF] text-zinc-900'
       }`}
     >
       <div className="flex flex-1 relative w-full min-w-0">
@@ -1911,8 +1911,8 @@ export default function App() {
             </nav>
           </div>
 
-          {/* Global Live Summary Bar */}
-          {activeTab !== 'profile' && (
+          {/* Global Live Summary Bar (only outside Project Workbench, which has its own live header) */}
+          {activeTab !== 'profile' && activeTab !== 'kurulum' && (
             <div className="md:sticky md:top-0 z-10 print:hidden w-full max-w-full overflow-hidden">
               <CompactSummaryBar
                 results={results}

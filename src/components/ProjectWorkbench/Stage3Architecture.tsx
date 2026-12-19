@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Home,
   Layers,
+  Minus,
   Plus,
   X,
 } from 'lucide-react';
@@ -49,14 +50,20 @@ const ToggleSwitch: React.FC<{
     aria-label={ariaLabel}
     disabled={disabled}
     onClick={() => onChange(!checked)}
-    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 ${
-      checked ? 'bg-indigo-600' : isDark ? 'bg-slate-700' : 'bg-slate-300'
+    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-1 ${
+      checked
+        ? isDark
+          ? 'bg-amber-400'
+          : 'bg-zinc-900'
+        : isDark
+        ? 'bg-slate-700'
+        : 'bg-stone-300'
     }`}
   >
     <span
-      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
-        checked ? 'translate-x-4.5' : 'translate-x-1'
-      }`}
+      className={`inline-block h-3.5 w-3.5 transform rounded-full shadow-xs transition-transform ${
+        checked && isDark ? 'bg-zinc-950' : 'bg-white'
+      } ${checked ? 'translate-x-4.5' : 'translate-x-1'}`}
     />
   </button>
 );
@@ -75,29 +82,33 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
   const bgCard = isDark
     ? 'bg-slate-900 border-slate-800'
     : isGray
-    ? 'bg-white border-slate-300'
-    : 'bg-white border-slate-200/90 shadow-xs';
+    ? 'bg-white border-stone-300'
+    : 'bg-white border-stone-200/90 arch-card';
   const subSurface = isDark
     ? 'bg-slate-950/60 border-slate-800'
     : isGray
-    ? 'bg-slate-50 border-slate-300'
-    : 'bg-slate-50/70 border-slate-200/80';
-  const textTitle = isDark ? 'text-slate-100' : 'text-slate-900';
-  const textBody = isDark ? 'text-slate-300' : 'text-slate-700';
-  const textMuted = isDark ? 'text-slate-400' : 'text-slate-500';
+    ? 'bg-stone-50 border-stone-300'
+    : 'bg-stone-50/75 border-stone-200/80';
+  const textTitle = isDark ? 'text-slate-100' : 'text-zinc-900';
+  const textBody = isDark ? 'text-slate-300' : 'text-zinc-700';
+  const textMuted = isDark ? 'text-slate-400' : 'text-stone-500';
   const dividerClass = isDark
     ? 'border-slate-800'
     : isGray
-    ? 'border-slate-300'
-    : 'border-slate-200/80';
+    ? 'border-stone-300'
+    : 'border-stone-200/80';
   const focusRingClass = isDark
-    ? 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1 focus-visible:ring-offset-slate-900'
-    : 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1';
+    ? 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-1 focus-visible:ring-offset-slate-900'
+    : 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-1';
   const inputBg = isDark
-    ? 'bg-slate-950 text-slate-100 border-slate-700 focus:border-indigo-400 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20'
-    : 'bg-white text-slate-900 border-slate-300 focus:border-indigo-500 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20';
+    ? 'bg-slate-950 text-slate-100 border-slate-700 focus:border-amber-400 focus:outline-hidden focus:ring-2 focus:ring-amber-400/20'
+    : 'bg-white text-zinc-900 border-stone-300 focus:border-zinc-900 focus:outline-hidden focus:ring-2 focus:ring-zinc-900/10';
+  const stepperBtnClass = isDark
+    ? 'w-8 h-full flex items-center justify-center text-slate-300 hover:bg-slate-800 hover:text-white transition-colors disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed'
+    : 'w-8 h-full flex items-center justify-center text-zinc-600 hover:bg-stone-100 hover:text-zinc-950 transition-colors disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed';
 
   const hasBasement = (params.basementCount ?? 1) > 0;
+  const basementCount = hasBasement ? Math.max(1, params.basementCount ?? 1) : 0;
   const hasShop = !!params.hasGroundFloorShop;
   const newShopLocation = params.shopLocation || 'ground';
   const shopRequiresBasement = hasShop && (params.basementLinkedToShop === true || newShopLocation !== 'ground');
@@ -170,15 +181,84 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
   const totalCombinedShopArea = parseFloat((groundShopAreaVal + annexShopAreaVal).toFixed(2));
 
   const totalUnitsDisplay = results.unitBreakdown?.totalUnits || calculateFlatCount(params);
-  const resFloors = hasShop ? Math.max(0, (params.floorCount || 5) - 1) : params.floorCount || 5;
+  const totalFloors = Math.max(1, params.floorCount || 1);
+  const upperFloors = Math.max(0, totalFloors - 1);
+  const resFloors = hasShop ? upperFloors : totalFloors;
   const residentialCount =
     results.unitBreakdown?.residentialCount ?? resFloors * (params.flatsPerFloor || 2);
   const commercialCount =
     results.unitBreakdown?.commercialCount ?? (hasShop ? params.shopCount || 1 : 0);
 
+  // Canlı 2D Mimari Bina Kesiti Geometrisi
+  const sectionGeometry = useMemo(() => {
+    const floorHVal = params.floorHeight || 2.9;
+    const shopHVal = hasShop ? params.shopHeight || 3.8 : floorHVal;
+    const roofType = params.roofType || 'gable';
+    const roofHeightM = roofType === 'flat' ? 0.9 : roofType === 'mansard' || roofType === 'duplex' ? 2.6 : 2.0;
+    const totalAboveGroundM = shopHVal + upperFloors * floorHVal + roofHeightM;
+
+    const maxDrawnUpper = 8;
+    const drawnUpper = Math.min(upperFloors, maxDrawnUpper);
+    const hiddenUpper = Math.max(0, upperFloors - maxDrawnUpper);
+    const drawnBasements = Math.min(basementCount, 3);
+    const hiddenBasements = Math.max(0, basementCount - 3);
+
+    const groundY = drawnBasements > 0 ? 142 : 162;
+    const baseW = 104;
+    const baseX = (240 - baseW) / 2;
+    const cantileverPx = params.hasCantilever ? Math.min(14, Math.max(6, (params.cantileverDepth || 1.2) * 7)) : 0;
+    const upperW = baseW + cantileverPx * 2;
+    const upperX = baseX - cantileverPx;
+
+    const availableAbove = groundY - 26;
+    const groundPx = hasShop ? Math.min(24, Math.max(16, availableAbove * 0.22)) : Math.min(18, Math.max(11, availableAbove / Math.max(2, drawnUpper + 2.2)));
+    const roofPx = roofType === 'flat' ? 6 : roofType === 'mansard' || roofType === 'duplex' ? 18 : 15;
+    const remainingForUpper = Math.max(0, availableAbove - groundPx - roofPx);
+    const upperFloorPx = drawnUpper > 0 ? Math.min(16, Math.max(7.5, remainingForUpper / drawnUpper)) : 0;
+    const basementPx = drawnBasements > 0 ? Math.min(13, Math.max(8, (180 - groundY) / drawnBasements)) : 0;
+
+    const topOfGroundY = groundY - groundPx;
+    const topOfUpperY = topOfGroundY - drawnUpper * upperFloorPx;
+    const topOfRoofY = topOfUpperY - roofPx;
+    const windowBays = Math.min(5, Math.max(2, params.flatsPerFloor || 2));
+
+    return {
+      totalAboveGroundM,
+      roofType,
+      drawnUpper,
+      hiddenUpper,
+      drawnBasements,
+      hiddenBasements,
+      groundY,
+      baseX,
+      baseW,
+      upperX,
+      upperW,
+      cantileverPx,
+      groundPx,
+      upperFloorPx,
+      basementPx,
+      roofPx,
+      topOfGroundY,
+      topOfUpperY,
+      topOfRoofY,
+      windowBays,
+    };
+  }, [
+    params.floorHeight,
+    params.shopHeight,
+    params.roofType,
+    params.hasCantilever,
+    params.cantileverDepth,
+    params.flatsPerFloor,
+    hasShop,
+    upperFloors,
+    basementCount,
+  ]);
+
   return (
     <div className="space-y-4 animate-fade-in">
-      {/* Üst Ana Kart: Kat & Daire Kurgusu + Canlı Bina Özeti */}
+      {/* Üst Ana Kart: Kat & Daire Kurgusu + Canlı 2D Bina Kesiti */}
       <div className={`${bgCard} rounded-2xl p-5 sm:p-6 border space-y-5`}>
         <div className={`flex items-center justify-between gap-3 pb-3.5 border-b ${dividerClass}`}>
           <h2 className={`text-base sm:text-lg font-bold tracking-tight ${textTitle}`}>
@@ -198,24 +278,53 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Sol: Temel Yapı & Daire Girdileri */}
-          <div className="lg:col-span-8 space-y-4">
+          <div className="lg:col-span-7 space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {/* Kat Sayısı (- / + Stepper) */}
               <div className="space-y-1.5">
                 <label htmlFor="minimalFloorCountInput" className={`block text-xs font-semibold ${textBody}`}>
                   Kat Sayısı (Z+N)
                 </label>
-                <input
-                  id="minimalFloorCountInput"
-                  type="number"
-                  min={1}
-                  max={40}
-                  value={params.floorCount || ''}
-                  onChange={(e) => {
-                    const clamped = parseClampedInteger(e.target.value, 1, 40);
-                    onChangeParams({ floorCount: clamped === null ? 0 : clamped });
-                  }}
-                  className={`w-full min-h-10 text-sm font-bold font-mono tabular-nums px-3 py-2 rounded-xl border ${inputBg}`}
-                />
+                <div
+                  className={`flex items-center h-10 rounded-xl border overflow-hidden ${
+                    isDark ? 'bg-slate-950 border-slate-700' : 'bg-white border-stone-300'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    aria-label="Kat sayısını azalt"
+                    disabled={(params.floorCount || 1) <= 1}
+                    onClick={() =>
+                      onChangeParams({ floorCount: Math.max(1, (params.floorCount || 1) - 1) })
+                    }
+                    className={stepperBtnClass}
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    id="minimalFloorCountInput"
+                    type="number"
+                    min={1}
+                    max={40}
+                    value={params.floorCount || ''}
+                    onChange={(e) => {
+                      const clamped = parseClampedInteger(e.target.value, 1, 40);
+                      onChangeParams({ floorCount: clamped === null ? 0 : clamped });
+                    }}
+                    className={`w-full min-w-0 h-full text-center text-sm font-bold font-mono tabular-nums bg-transparent focus:outline-none ${textTitle}`}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Kat sayısını artır"
+                    disabled={(params.floorCount || 1) >= 40}
+                    onClick={() =>
+                      onChangeParams({ floorCount: Math.min(40, (params.floorCount || 0) + 1) })
+                    }
+                    className={stepperBtnClass}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
                 {params.floorCount > 0 && (
                   <span className={`block text-[11px] tabular-nums ${textMuted}`}>
                     Zemin + {params.floorCount - 1} kat
@@ -223,27 +332,56 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
                 )}
               </div>
 
+              {/* Katta Daire (- / + Stepper) */}
               <div className="space-y-1.5">
                 <label htmlFor="minimalFlatsPerFloorInput" className={`block text-xs font-semibold ${textBody}`}>
                   Katta Daire
                 </label>
-                <input
-                  id="minimalFlatsPerFloorInput"
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={params.flatsPerFloor || ''}
-                  onChange={(e) => {
-                    const clamped = parseClampedInteger(e.target.value, 1, 10);
-                    onChangeParams({ flatsPerFloor: clamped === null ? 0 : clamped });
-                  }}
-                  className={`w-full min-h-10 text-sm font-bold font-mono tabular-nums px-3 py-2 rounded-xl border ${inputBg}`}
-                />
+                <div
+                  className={`flex items-center h-10 rounded-xl border overflow-hidden ${
+                    isDark ? 'bg-slate-950 border-slate-700' : 'bg-white border-stone-300'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    aria-label="Kattaki daire sayısını azalt"
+                    disabled={(params.flatsPerFloor || 1) <= 1}
+                    onClick={() =>
+                      onChangeParams({ flatsPerFloor: Math.max(1, (params.flatsPerFloor || 1) - 1) })
+                    }
+                    className={stepperBtnClass}
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    id="minimalFlatsPerFloorInput"
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={params.flatsPerFloor || ''}
+                    onChange={(e) => {
+                      const clamped = parseClampedInteger(e.target.value, 1, 10);
+                      onChangeParams({ flatsPerFloor: clamped === null ? 0 : clamped });
+                    }}
+                    className={`w-full min-w-0 h-full text-center text-sm font-bold font-mono tabular-nums bg-transparent focus:outline-none ${textTitle}`}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Kattaki daire sayısını artır"
+                    disabled={(params.flatsPerFloor || 1) >= 10}
+                    onClick={() =>
+                      onChangeParams({ flatsPerFloor: Math.min(10, (params.flatsPerFloor || 0) + 1) })
+                    }
+                    className={stepperBtnClass}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-1.5">
                 <label htmlFor="minimalFloorHeightInput" className={`block text-xs font-semibold ${textBody}`}>
-                  Kat Yüksekliği (m)
+                  Kat Yük. (m)
                 </label>
                 <input
                   id="minimalFloorHeightInput"
@@ -320,7 +458,7 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
               <div
                 id="stage3ElevatorGroup"
                 tabIndex={-1}
-                className={`px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${subSurface}`}
+                className={`px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 ${subSurface}`}
               >
                 <div className="flex items-center gap-2.5">
                   <ToggleSwitch
@@ -345,36 +483,435 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
                 )}
               </div>
             </div>
+
+            {/* Kompakt Bölüm Kırılım Özeti */}
+            <div className={`px-3.5 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${subSurface}`}>
+              <div className={`flex flex-wrap items-center gap-2 font-semibold ${textBody}`}>
+                <span className={`font-mono font-black ${textTitle}`}>{totalUnitsDisplay} Bölüm</span>
+                <span className={textMuted}>·</span>
+                <span>{residentialCount} Konut</span>
+                {commercialCount > 0 && (
+                  <>
+                    <span className={textMuted}>·</span>
+                    <span className={isDark ? 'text-amber-300' : 'text-amber-700'}>
+                      {commercialCount} Dükkân{hasBasementAnnex ? ' (Bodrum Bağlı)' : ''}
+                    </span>
+                  </>
+                )}
+                {results.unitBreakdown?.mansardUnitsCount ? (
+                  <>
+                    <span className={textMuted}>·</span>
+                    <span>{results.unitBreakdown.mansardUnitsCount} Mansart</span>
+                  </>
+                ) : null}
+                {(results.unitBreakdown?.basementUnitsCount ?? 0) > 0 && (
+                  <>
+                    <span className={textMuted}>·</span>
+                    <span>{results.unitBreakdown.basementUnitsCount} Bodrum</span>
+                  </>
+                )}
+              </div>
+              <span className={`font-mono text-[11px] font-semibold ${textMuted}`}>
+                Z+{upperFloors} · {hasBasement ? `${basementCount}B` : 'Bodrumsuz'}
+              </span>
+            </div>
           </div>
 
-          {/* Sağ: Canlı Bina Özeti (Salt Okunur) */}
-          <div className={`lg:col-span-4 rounded-xl border p-4 space-y-3 tabular-nums ${subSurface}`}>
-            <div className="flex items-baseline justify-between">
-              <span className={`text-xs font-semibold ${textMuted}`}>Toplam Bağımsız Bölüm</span>
-              <span className={`text-2xl font-black font-mono ${textTitle}`}>{totalUnitsDisplay}</span>
+          {/* Sağ: Canlı 2D Mimari Bina Kesiti (Blueprint Diagram) */}
+          <div className={`lg:col-span-5 rounded-xl border overflow-hidden ${subSurface}`}>
+            <div className={`px-3.5 py-2 border-b flex items-center justify-between text-[11px] font-semibold ${dividerClass}`}>
+              <span className={`uppercase tracking-wider ${textMuted}`}>Canlı Bina Kesiti</span>
+              <span className={`font-mono tabular-nums ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                H ≈ {sectionGeometry.totalAboveGroundM.toFixed(1)} m
+              </span>
             </div>
 
-            <div className={`flex flex-wrap gap-1.5 text-xs font-semibold ${textBody}`}>
-              <span>{residentialCount} Konut</span>
-              {commercialCount > 0 && <span>· {commercialCount} Dükkân</span>}
-              {results.unitBreakdown?.mansardUnitsCount ? (
-                <span>· {results.unitBreakdown.mansardUnitsCount} Mansart</span>
-              ) : null}
-              {(results.unitBreakdown?.basementUnitsCount ?? 0) > 0 && (
-                <span>· {results.unitBreakdown.basementUnitsCount} Bodrum</span>
-              )}
+            <div className="p-3 blueprint-surface flex items-center justify-center">
+              <svg
+                viewBox="0 0 240 190"
+                className="w-full max-w-[260px] h-auto"
+                role="img"
+                aria-label={`Canlı bina kesiti: ${totalFloors} kat, ${basementCount} bodrum, tahmini yükseklik ${sectionGeometry.totalAboveGroundM.toFixed(1)} metre`}
+              >
+                <defs>
+                  <pattern
+                    id="stage3BasementHatch"
+                    width="6"
+                    height="6"
+                    patternTransform="rotate(45 0 0)"
+                    patternUnits="userSpaceOnUse"
+                  >
+                    <line
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="6"
+                      stroke={isDark ? '#475569' : '#a8a29e'}
+                      strokeWidth="1.2"
+                    />
+                  </pattern>
+                </defs>
+
+                {/* Zemin Altı Toprak Bölgesi */}
+                <rect
+                  x="8"
+                  y={sectionGeometry.groundY}
+                  width="224"
+                  height={188 - sectionGeometry.groundY}
+                  fill={isDark ? 'rgba(15,23,42,0.55)' : 'rgba(231,229,224,0.55)'}
+                />
+
+                {/* ±0.00 Kot Çizgisi */}
+                <line
+                  x1="8"
+                  y1={sectionGeometry.groundY}
+                  x2="232"
+                  y2={sectionGeometry.groundY}
+                  stroke={isDark ? '#94a3b8' : '#57534e'}
+                  strokeWidth="1.25"
+                />
+                <text
+                  x="12"
+                  y={sectionGeometry.groundY - 3}
+                  fill={isDark ? '#94a3b8' : '#78716c'}
+                  fontSize="7.5"
+                  fontWeight="700"
+                  fontFamily="var(--font-mono)"
+                >
+                  ±0.00
+                </text>
+
+                {/* Bodrum Katları */}
+                {Array.from({ length: sectionGeometry.drawnBasements }).map((_, bIdx) => {
+                  const y = sectionGeometry.groundY + bIdx * sectionGeometry.basementPx;
+                  const isLinkedBasement = hasBasementAnnex && bIdx === 0;
+                  return (
+                    <g key={`b-${bIdx}`}>
+                      <rect
+                        x={sectionGeometry.baseX}
+                        y={y}
+                        width={sectionGeometry.baseW}
+                        height={sectionGeometry.basementPx}
+                        fill="url(#stage3BasementHatch)"
+                        stroke={isLinkedBasement ? '#d97706' : isDark ? '#64748b' : '#78716c'}
+                        strokeWidth={isLinkedBasement ? 1.4 : 1}
+                      />
+                      <text
+                        x={sectionGeometry.baseX - 6}
+                        y={y + sectionGeometry.basementPx * 0.72}
+                        textAnchor="end"
+                        fill={isLinkedBasement ? '#d97706' : isDark ? '#64748b' : '#78716c'}
+                        fontSize="7"
+                        fontWeight="700"
+                        fontFamily="var(--font-mono)"
+                      >
+                        -{bIdx + 1}B
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {sectionGeometry.hiddenBasements > 0 && (
+                  <text
+                    x={sectionGeometry.baseX + sectionGeometry.baseW / 2}
+                    y={186}
+                    textAnchor="middle"
+                    fill={isDark ? '#94a3b8' : '#78716c'}
+                    fontSize="7"
+                    fontWeight="700"
+                    fontFamily="var(--font-mono)"
+                  >
+                    +{sectionGeometry.hiddenBasements} bodrum
+                  </text>
+                )}
+
+                {/* Zemin Kat (Dükkân veya Konut) */}
+                <g>
+                  <rect
+                    x={sectionGeometry.baseX}
+                    y={sectionGeometry.topOfGroundY}
+                    width={sectionGeometry.baseW}
+                    height={sectionGeometry.groundPx}
+                    fill={
+                      hasShop
+                        ? isDark
+                          ? 'rgba(245, 158, 11, 0.22)'
+                          : 'rgba(245, 158, 11, 0.16)'
+                        : isDark
+                        ? '#1e293b'
+                        : '#ffffff'
+                    }
+                    stroke={hasShop ? '#d97706' : isDark ? '#cbd5e1' : '#18181b'}
+                    strokeWidth="1.4"
+                  />
+                  {hasShop ? (
+                    <>
+                      {/* Vitrin Camları */}
+                      {Array.from({ length: Math.min(4, Math.max(2, params.shopCount || 1)) }).map((_, sIdx, arr) => {
+                        const gap = 5;
+                        const innerW = sectionGeometry.baseW - gap * (arr.length + 1);
+                        const w = innerW / arr.length;
+                        const x = sectionGeometry.baseX + gap + sIdx * (w + gap);
+                        return (
+                          <rect
+                            key={`shop-win-${sIdx}`}
+                            x={x}
+                            y={sectionGeometry.topOfGroundY + 4}
+                            width={w}
+                            height={Math.max(5, sectionGeometry.groundPx - 6)}
+                            rx="1"
+                            fill={isDark ? 'rgba(251, 191, 36, 0.25)' : 'rgba(217, 119, 6, 0.2)'}
+                            stroke={isDark ? '#fbbf24' : '#b45309'}
+                            strokeWidth="0.8"
+                          />
+                        );
+                      })}
+                      {/* Bodrum-Dükkân Bağlantı İşareti */}
+                      {hasBasementAnnex && sectionGeometry.drawnBasements > 0 && (
+                        <line
+                          x1={sectionGeometry.baseX + sectionGeometry.baseW / 2}
+                          y1={sectionGeometry.groundY - 4}
+                          x2={sectionGeometry.baseX + sectionGeometry.baseW / 2}
+                          y2={sectionGeometry.groundY + sectionGeometry.basementPx * 0.65}
+                          stroke="#d97706"
+                          strokeWidth="1.6"
+                          strokeDasharray="2 1.5"
+                        />
+                      )}
+                    </>
+                  ) : (
+                    Array.from({ length: sectionGeometry.windowBays }).map((_, wIdx) => {
+                      const bayW = sectionGeometry.baseW / sectionGeometry.windowBays;
+                      const winW = Math.min(14, bayW * 0.56);
+                      const winX = sectionGeometry.baseX + wIdx * bayW + (bayW - winW) / 2;
+                      return (
+                        <rect
+                          key={`g-win-${wIdx}`}
+                          x={winX}
+                          y={sectionGeometry.topOfGroundY + sectionGeometry.groundPx * 0.24}
+                          width={winW}
+                          height={Math.max(4, sectionGeometry.groundPx * 0.48)}
+                          rx="1"
+                          fill={isDark ? '#334155' : '#e7e5e0'}
+                          stroke={isDark ? '#64748b' : '#78716c'}
+                          strokeWidth="0.7"
+                        />
+                      );
+                    })
+                  )}
+                  <text
+                    x={sectionGeometry.baseX - 6}
+                    y={sectionGeometry.topOfGroundY + sectionGeometry.groundPx * 0.68}
+                    textAnchor="end"
+                    fill={hasShop ? (isDark ? '#fbbf24' : '#b45309') : isDark ? '#94a3b8' : '#57534e'}
+                    fontSize="7"
+                    fontWeight="700"
+                    fontFamily="var(--font-mono)"
+                  >
+                    {hasShop ? 'DÜK' : 'Z'}
+                  </text>
+                </g>
+
+                {/* Konsol Çıkma İz Düşümü (varsa) */}
+                {sectionGeometry.cantileverPx > 0 && sectionGeometry.drawnUpper > 0 && (
+                  <>
+                    <line
+                      x1={sectionGeometry.upperX}
+                      y1={sectionGeometry.topOfGroundY}
+                      x2={sectionGeometry.upperX}
+                      y2={sectionGeometry.groundY}
+                      stroke={isDark ? '#475569' : '#a8a29e'}
+                      strokeWidth="0.8"
+                      strokeDasharray="2 2"
+                    />
+                    <line
+                      x1={sectionGeometry.upperX + sectionGeometry.upperW}
+                      y1={sectionGeometry.topOfGroundY}
+                      x2={sectionGeometry.upperX + sectionGeometry.upperW}
+                      y2={sectionGeometry.groundY}
+                      stroke={isDark ? '#475569' : '#a8a29e'}
+                      strokeWidth="0.8"
+                      strokeDasharray="2 2"
+                    />
+                  </>
+                )}
+
+                {/* Üst Katlar */}
+                {Array.from({ length: sectionGeometry.drawnUpper }).map((_, fIdx) => {
+                  const floorNum = fIdx + 1;
+                  const y = sectionGeometry.topOfGroundY - (fIdx + 1) * sectionGeometry.upperFloorPx;
+                  const bayW = sectionGeometry.upperW / sectionGeometry.windowBays;
+                  const winW = Math.min(14, bayW * 0.52);
+                  return (
+                    <g key={`f-${floorNum}`}>
+                      <rect
+                        x={sectionGeometry.upperX}
+                        y={y}
+                        width={sectionGeometry.upperW}
+                        height={sectionGeometry.upperFloorPx}
+                        fill={isDark ? '#1e293b' : '#ffffff'}
+                        stroke={isDark ? '#cbd5e1' : '#18181b'}
+                        strokeWidth="1.2"
+                      />
+                      {Array.from({ length: sectionGeometry.windowBays }).map((__, wIdx) => {
+                        const winX = sectionGeometry.upperX + wIdx * bayW + (bayW - winW) / 2;
+                        return (
+                          <rect
+                            key={`win-${floorNum}-${wIdx}`}
+                            x={winX}
+                            y={y + sectionGeometry.upperFloorPx * 0.22}
+                            width={winW}
+                            height={Math.max(3, sectionGeometry.upperFloorPx * 0.52)}
+                            rx="1"
+                            fill={isDark ? '#334155' : '#e7e5e0'}
+                            stroke={isDark ? '#64748b' : '#78716c'}
+                            strokeWidth="0.65"
+                          />
+                        );
+                      })}
+                      {(floorNum === 1 || floorNum === sectionGeometry.drawnUpper) && (
+                        <text
+                          x={sectionGeometry.upperX - 5}
+                          y={y + sectionGeometry.upperFloorPx * 0.72}
+                          textAnchor="end"
+                          fill={isDark ? '#94a3b8' : '#78716c'}
+                          fontSize="7"
+                          fontWeight="700"
+                          fontFamily="var(--font-mono)"
+                        >
+                          {floorNum === sectionGeometry.drawnUpper && sectionGeometry.hiddenUpper > 0
+                            ? `${upperFloors}K`
+                            : `${floorNum}K`}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
+
+                {sectionGeometry.hiddenUpper > 0 && (
+                  <g>
+                    <rect
+                      x={sectionGeometry.upperX + sectionGeometry.upperW / 2 - 22}
+                      y={sectionGeometry.topOfUpperY + (sectionGeometry.drawnUpper * sectionGeometry.upperFloorPx) / 2 - 6}
+                      width="44"
+                      height="12"
+                      rx="3"
+                      fill={isDark ? '#0f172a' : '#18181b'}
+                    />
+                    <text
+                      x={sectionGeometry.upperX + sectionGeometry.upperW / 2}
+                      y={sectionGeometry.topOfUpperY + (sectionGeometry.drawnUpper * sectionGeometry.upperFloorPx) / 2 + 2.5}
+                      textAnchor="middle"
+                      fill="#ffffff"
+                      fontSize="7"
+                      fontWeight="700"
+                      fontFamily="var(--font-mono)"
+                    >
+                      +{sectionGeometry.hiddenUpper} KAT
+                    </text>
+                  </g>
+                )}
+
+                {/* Çatı Silueti */}
+                {sectionGeometry.roofType === 'flat' ? (
+                  <rect
+                    x={sectionGeometry.upperX - 2}
+                    y={sectionGeometry.topOfRoofY}
+                    width={sectionGeometry.upperW + 4}
+                    height={sectionGeometry.roofPx}
+                    fill={isDark ? '#334155' : '#27272a'}
+                  />
+                ) : sectionGeometry.roofType === 'mansard' || sectionGeometry.roofType === 'duplex' ? (
+                  <g>
+                    <polygon
+                      points={`${sectionGeometry.upperX - 3},${sectionGeometry.topOfUpperY} ${sectionGeometry.upperX + 12},${sectionGeometry.topOfRoofY} ${sectionGeometry.upperX + sectionGeometry.upperW - 12},${sectionGeometry.topOfRoofY} ${sectionGeometry.upperX + sectionGeometry.upperW + 3},${sectionGeometry.topOfUpperY}`}
+                      fill={isDark ? '#334155' : '#27272a'}
+                      stroke={isDark ? '#cbd5e1' : '#18181b'}
+                      strokeWidth="1.2"
+                    />
+                    {/* Çatı Katı Dormer Pencereleri */}
+                    <rect
+                      x={sectionGeometry.upperX + sectionGeometry.upperW * 0.3}
+                      y={sectionGeometry.topOfRoofY + 5}
+                      width="12"
+                      height="8"
+                      rx="1"
+                      fill={isDark ? '#fbbf24' : '#f59e0b'}
+                      fillOpacity="0.85"
+                    />
+                    <rect
+                      x={sectionGeometry.upperX + sectionGeometry.upperW * 0.7 - 12}
+                      y={sectionGeometry.topOfRoofY + 5}
+                      width="12"
+                      height="8"
+                      rx="1"
+                      fill={isDark ? '#fbbf24' : '#f59e0b'}
+                      fillOpacity="0.85"
+                    />
+                  </g>
+                ) : (
+                  <polygon
+                    points={`${sectionGeometry.upperX - 5},${sectionGeometry.topOfUpperY} ${sectionGeometry.upperX + sectionGeometry.upperW / 2},${sectionGeometry.topOfRoofY} ${sectionGeometry.upperX + sectionGeometry.upperW + 5},${sectionGeometry.topOfUpperY}`}
+                    fill={isDark ? '#334155' : '#27272a'}
+                    stroke={isDark ? '#cbd5e1' : '#18181b'}
+                    strokeWidth="1.2"
+                  />
+                )}
+
+                {/* Sağ Yükseklik Ölçü Çizgisi */}
+                <g>
+                  <line
+                    x1={sectionGeometry.upperX + sectionGeometry.upperW + 14}
+                    y1={sectionGeometry.topOfRoofY}
+                    x2={sectionGeometry.upperX + sectionGeometry.upperW + 14}
+                    y2={sectionGeometry.groundY}
+                    stroke={isDark ? '#64748b' : '#78716c'}
+                    strokeWidth="0.9"
+                  />
+                  <line
+                    x1={sectionGeometry.upperX + sectionGeometry.upperW + 10}
+                    y1={sectionGeometry.topOfRoofY}
+                    x2={sectionGeometry.upperX + sectionGeometry.upperW + 18}
+                    y2={sectionGeometry.topOfRoofY}
+                    stroke={isDark ? '#64748b' : '#78716c'}
+                    strokeWidth="0.9"
+                  />
+                  <line
+                    x1={sectionGeometry.upperX + sectionGeometry.upperW + 10}
+                    y1={sectionGeometry.groundY}
+                    x2={sectionGeometry.upperX + sectionGeometry.upperW + 18}
+                    y2={sectionGeometry.groundY}
+                    stroke={isDark ? '#64748b' : '#78716c'}
+                    strokeWidth="0.9"
+                  />
+                  <text
+                    x={sectionGeometry.upperX + sectionGeometry.upperW + 20}
+                    y={(sectionGeometry.topOfRoofY + sectionGeometry.groundY) / 2 + 3}
+                    fill={isDark ? '#e2e8f0' : '#18181b'}
+                    fontSize="8"
+                    fontWeight="700"
+                    fontFamily="var(--font-mono)"
+                  >
+                    {sectionGeometry.totalAboveGroundM.toFixed(1)}m
+                  </text>
+                </g>
+              </svg>
             </div>
 
-            <div className={`pt-2.5 border-t grid grid-cols-2 gap-2 text-xs ${dividerClass}`}>
-              <div>
-                <span className={`block text-[11px] ${textMuted}`}>Taban Oturumu</span>
+            <div className={`grid grid-cols-3 divide-x border-t text-center py-2 text-xs tabular-nums ${dividerClass} ${isDark ? 'divide-slate-800 bg-slate-900/70' : 'divide-stone-200/80 bg-white/80'}`}>
+              <div className="px-2">
+                <span className={`block text-[10px] font-medium ${textMuted}`}>Bölüm</span>
+                <strong className={`font-mono font-bold ${textTitle}`}>{totalUnitsDisplay} BB</strong>
+              </div>
+              <div className="px-2">
+                <span className={`block text-[10px] font-medium ${textMuted}`}>Taban</span>
                 <strong className={`font-mono font-bold ${textTitle}`}>
                   {Math.round(params.baseBuildArea || 0).toLocaleString('tr-TR')} m²
                 </strong>
               </div>
-              <div>
-                <span className={`block text-[11px] ${textMuted}`}>Toplam İnşaat</span>
-                <strong className={`font-mono font-bold ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+              <div className="px-2">
+                <span className={`block text-[10px] font-medium ${textMuted}`}>İnşaat</span>
+                <strong className={`font-mono font-bold ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
                   {Math.round(results.totalArea || 0).toLocaleString('tr-TR')} m²
                 </strong>
               </div>
@@ -389,12 +926,12 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
         <div
           id="stage3BasementCard"
           tabIndex={-1}
-          className={`${bgCard} rounded-2xl border p-4 sm:p-5 space-y-3.5 outline-none focus-visible:ring-2 focus-visible:ring-indigo-500`}
+          className={`${bgCard} rounded-2xl border p-4 sm:p-5 space-y-3.5 outline-none focus-visible:ring-2 focus-visible:ring-zinc-900`}
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <ToggleSwitch
-                    isDark={isDark}
+                isDark={isDark}
                 checked={hasBasement}
                 disabled={shopRequiresBasement && hasBasement}
                 onChange={(checked) => onChangeParams({ basementCount: checked ? 1 : 0 })}
@@ -404,26 +941,58 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
             </div>
             {hasBasement && (
               <div className="flex items-center gap-1.5">
-                <input
-                  id="stage3BasementCountInput"
-                  aria-label="Bodrum kat sayısı"
-                  type="number"
-                  min={1}
-                  max={5}
-                  value={params.basementCount || 1}
-                  onChange={(e) => {
-                    const clamped = parseClampedInteger(e.target.value, 1, 5);
-                    onChangeParams({ basementCount: clamped ?? 1 });
-                  }}
-                  className={`w-14 min-h-8 text-xs font-bold font-mono tabular-nums text-center rounded-lg border ${inputBg}`}
-                />
+                <div
+                  className={`flex items-center h-8 rounded-lg border overflow-hidden ${
+                    isDark ? 'bg-slate-950 border-slate-700' : 'bg-white border-stone-300'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    aria-label="Bodrum kat sayısını azalt"
+                    disabled={(params.basementCount || 1) <= 1}
+                    onClick={() =>
+                      onChangeParams({ basementCount: Math.max(1, (params.basementCount || 1) - 1) })
+                    }
+                    className={`w-6 h-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer ${
+                      isDark ? 'text-slate-300 hover:bg-slate-800' : 'text-zinc-600 hover:bg-stone-100'
+                    }`}
+                  >
+                    <Minus className="w-3 h-3" />
+                  </button>
+                  <input
+                    id="stage3BasementCountInput"
+                    aria-label="Bodrum kat sayısı"
+                    type="number"
+                    min={1}
+                    max={5}
+                    value={params.basementCount || 1}
+                    onChange={(e) => {
+                      const clamped = parseClampedInteger(e.target.value, 1, 5);
+                      onChangeParams({ basementCount: clamped ?? 1 });
+                    }}
+                    className={`w-9 h-full text-xs font-bold font-mono tabular-nums text-center bg-transparent focus:outline-none ${textTitle}`}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Bodrum kat sayısını artır"
+                    disabled={(params.basementCount || 1) >= 5}
+                    onClick={() =>
+                      onChangeParams({ basementCount: Math.min(5, (params.basementCount || 1) + 1) })
+                    }
+                    className={`w-6 h-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer ${
+                      isDark ? 'text-slate-300 hover:bg-slate-800' : 'text-zinc-600 hover:bg-stone-100'
+                    }`}
+                  >
+                    <Plus className="w-3 h-3" />
+                  </button>
+                </div>
                 <span className={`text-xs font-medium ${textMuted}`}>Kat</span>
               </div>
             )}
           </div>
 
           {shopRequiresBasement && (
-            <p className={`text-[11px] ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+            <p className={`text-[11px] ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
               Dükkân bodrum kullandığı için bodrum katı kapatılamaz.
             </p>
           )}
@@ -458,7 +1027,7 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
                     className={`min-h-9 px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 ${focusRingClass} ${
                       isDark
                         ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        : 'border-stone-200 bg-stone-50 text-zinc-700 hover:bg-stone-100'
                     }`}
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -476,7 +1045,11 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
                         newUnits.push({ id: Date.now().toString(), type: 'commercial_shop', count: 1 });
                         onChangeParams({ basementConfig: newUnits });
                       }}
-                      className={`min-h-7 px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${focusRingClass}`}
+                      className={`min-h-7 px-2 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${focusRingClass} ${
+                        isDark
+                          ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+                          : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+                      }`}
                     >
                       <Plus className="w-3 h-3" />
                       <span>Ekle</span>
@@ -548,7 +1121,7 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <ToggleSwitch
-                    isDark={isDark}
+                isDark={isDark}
                 checked={hasShop}
                 onChange={(isChecked) => {
                   const baseArea = params.baseBuildArea || footprintCalc.area || 100;
@@ -585,19 +1158,51 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
 
             {hasShop && (
               <div className="flex items-center gap-1.5">
-                <input
-                  id="stage3ShopCountInput"
-                  aria-label="Dükkân adedi"
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={params.shopCount || 1}
-                  onChange={(e) => {
-                    const clamped = parseClampedInteger(e.target.value, 1, 10);
-                    onChangeParams({ shopCount: clamped ?? 1 });
-                  }}
-                  className={`w-14 min-h-8 text-xs font-bold font-mono tabular-nums text-center rounded-lg border ${inputBg}`}
-                />
+                <div
+                  className={`flex items-center h-8 rounded-lg border overflow-hidden ${
+                    isDark ? 'bg-slate-950 border-slate-700' : 'bg-white border-stone-300'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    aria-label="Dükkân adedini azalt"
+                    disabled={(params.shopCount || 1) <= 1}
+                    onClick={() =>
+                      onChangeParams({ shopCount: Math.max(1, (params.shopCount || 1) - 1) })
+                    }
+                    className={`w-6 h-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer ${
+                      isDark ? 'text-slate-300 hover:bg-slate-800' : 'text-zinc-600 hover:bg-stone-100'
+                    }`}
+                  >
+                    <Minus className="w-3 h-3" />
+                  </button>
+                  <input
+                    id="stage3ShopCountInput"
+                    aria-label="Dükkân adedi"
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={params.shopCount || 1}
+                    onChange={(e) => {
+                      const clamped = parseClampedInteger(e.target.value, 1, 10);
+                      onChangeParams({ shopCount: clamped ?? 1 });
+                    }}
+                    className={`w-9 h-full text-xs font-bold font-mono tabular-nums text-center bg-transparent focus:outline-none ${textTitle}`}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Dükkân adedini artır"
+                    disabled={(params.shopCount || 1) >= 10}
+                    onClick={() =>
+                      onChangeParams({ shopCount: Math.min(10, (params.shopCount || 1) + 1) })
+                    }
+                    className={`w-6 h-full flex items-center justify-center transition-colors disabled:opacity-35 cursor-pointer ${
+                      isDark ? 'text-slate-300 hover:bg-slate-800' : 'text-zinc-600 hover:bg-stone-100'
+                    }`}
+                  >
+                    <Plus className="w-3 h-3" />
+                  </button>
+                </div>
                 <span className={`text-xs font-medium ${textMuted}`}>Adet</span>
               </div>
             )}
@@ -760,7 +1365,7 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
         {/* 3. Çatı */}
         <div className={`${bgCard} rounded-2xl border p-4 sm:p-5 space-y-3.5`}>
           <div className="flex items-center gap-2">
-            <Home className={`w-4 h-4 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+            <Home className={`w-4 h-4 ${isDark ? 'text-amber-400' : 'text-amber-700'}`} />
             <span className={`text-sm font-bold ${textTitle}`}>Çatı ve Çatı Arası</span>
           </div>
 
@@ -820,7 +1425,7 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
         <div
           id="stage3CantileverCard"
           tabIndex={-1}
-          className={`${bgCard} rounded-2xl border p-4 sm:p-5 space-y-3.5 outline-none focus-visible:ring-2 focus-visible:ring-indigo-500`}
+          className={`${bgCard} rounded-2xl border p-4 sm:p-5 space-y-3.5 outline-none focus-visible:ring-2 focus-visible:ring-zinc-900`}
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -968,7 +1573,7 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
           className={`min-h-10 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer ${focusRingClass} ${
             isDark
               ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              : 'border-stone-200 bg-white text-zinc-700 hover:bg-stone-50'
           }`}
         >
           <ArrowLeft className="w-3.5 h-3.5" />
@@ -978,7 +1583,11 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
         <button
           type="button"
           onClick={() => onGoToStage(4)}
-          className={`min-h-10 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer shrink-0 ${focusRingClass}`}
+          className={`min-h-10 px-4 py-2 rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer shrink-0 ${focusRingClass} ${
+            isDark
+              ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+              : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+          }`}
         >
           <span>4. Malik &amp; Paylaşım</span>
           <ArrowRight className="w-3.5 h-3.5" />

@@ -59,12 +59,12 @@ export const Logo: React.FC<LogoProps> = ({
   // Fallback badge when no logo is uploaded in company profile
   const fallbackBadge = (
     <div
-      className={`${currentSize.box} shrink-0 rounded-xl bg-gradient-to-br from-indigo-600 to-indigo-800 text-white font-black flex items-center justify-center shadow-xs border border-indigo-500/20 select-none`}
+      className={`${currentSize.box} shrink-0 rounded-xl bg-gradient-to-br from-zinc-900 to-zinc-800 text-white font-black flex items-center justify-center shadow-xs border border-amber-500/30 select-none`}
     >
       {initials ? (
-        <span className={`${currentSize.text} tracking-wider font-mono`}>{initials}</span>
+        <span className={`${currentSize.text} tracking-wider font-mono text-amber-400`}>{initials}</span>
       ) : (
-        <Building2 className={currentSize.icon} />
+        <Building2 className={`${currentSize.icon} text-amber-400`} />
       )}
     </div>
   );
@@ -99,14 +99,14 @@ export const Logo: React.FC<LogoProps> = ({
           <span
             className={`block truncate font-black tracking-tight ${
               size === 'sm' ? 'text-sm' : size === 'lg' ? 'text-xl' : 'text-base'
-            } ${isDark ? 'text-white' : 'text-slate-900'}`}
+            } ${isDark ? 'text-white' : 'text-zinc-900'}`}
           >
             {activeName}
           </span>
           {activeTagline && (
             <span
-              className={`block truncate font-medium text-[9px] tracking-tight uppercase ${
-                isDark ? 'text-indigo-400' : 'text-indigo-600 font-bold'
+              className={`block truncate font-semibold text-[9px] tracking-wider uppercase ${
+                isDark ? 'text-amber-400/90' : 'text-amber-700'
               }`}
             >
               {activeTagline}

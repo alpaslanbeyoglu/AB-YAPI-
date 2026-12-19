@@ -821,7 +821,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   className={`min-h-10 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer ${focusRingClass} ${
                     isDark
                       ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      : 'border-stone-200 bg-white text-zinc-700 hover:bg-stone-50'
                   }`}
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
@@ -831,7 +831,11 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                 <button
                   type="button"
                   onClick={() => goToStage(5)}
-                  className={`min-h-10 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer shrink-0 ${focusRingClass}`}
+                  className={`min-h-10 px-4 py-2 rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer shrink-0 ${focusRingClass} ${
+                    isDark
+                      ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+                      : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+                  }`}
                 >
                   <span>5. 3D Tasarım</span>
                   <ArrowRight className="w-3.5 h-3.5" />

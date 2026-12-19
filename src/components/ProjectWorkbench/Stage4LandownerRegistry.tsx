@@ -45,24 +45,24 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
   const bgCard = isDark
     ? 'bg-slate-900 border-slate-800'
     : isGray
-    ? 'bg-white border-slate-300'
-    : 'bg-white border-slate-200/90 shadow-xs';
+    ? 'bg-white border-stone-300'
+    : 'bg-white border-stone-200/90 arch-card';
   const subSurface = isDark
     ? 'bg-slate-950/60 border-slate-800'
     : isGray
-    ? 'bg-slate-50 border-slate-300'
-    : 'bg-slate-50/70 border-slate-200/80';
-  const textTitle = isDark ? 'text-slate-100' : 'text-slate-900';
-  const textBody = isDark ? 'text-slate-300' : 'text-slate-700';
-  const textMuted = isDark ? 'text-slate-400' : 'text-slate-500';
+    ? 'bg-stone-50 border-stone-300'
+    : 'bg-stone-50/75 border-stone-200/80';
+  const textTitle = isDark ? 'text-slate-100' : 'text-zinc-900';
+  const textBody = isDark ? 'text-slate-300' : 'text-zinc-700';
+  const textMuted = isDark ? 'text-slate-400' : 'text-stone-500';
   const focusRingClass = isDark
-    ? 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1 focus-visible:ring-offset-slate-900'
-    : 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1';
+    ? 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-1 focus-visible:ring-offset-slate-900'
+    : 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-1';
 
   const smallNumInputClass = `w-20 min-h-9 text-xs font-mono font-bold tabular-nums px-2.5 py-1.5 rounded-lg border text-center transition-colors focus:outline-hidden focus:ring-2 ${
     isDark
-      ? 'bg-slate-950 text-slate-100 border-slate-700 focus:border-indigo-400 focus:ring-indigo-500/20'
-      : 'bg-white text-slate-900 border-slate-300 focus:border-indigo-500 focus:ring-indigo-500/20'
+      ? 'bg-slate-950 text-slate-100 border-slate-700 focus:border-amber-400 focus:ring-amber-400/20'
+      : 'bg-white text-zinc-900 border-stone-300 focus:border-zinc-900 focus:ring-zinc-900/10'
   }`;
 
   const contractorSet = useMemo(
@@ -294,7 +294,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
             htmlFor="stage1LandownerCountInput"
             className={`text-xs font-semibold inline-flex items-center gap-1.5 ${textBody}`}
           >
-            <Users className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+            <Users className={`w-3.5 h-3.5 shrink-0 ${isDark ? 'text-amber-400' : 'text-amber-700'}`} />
             <span>Malik Sayısı</span>
           </label>
           <input
@@ -311,8 +311,8 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
             onClick={handleAutoDistributeFlatsToOwners}
             className={`min-h-9 text-xs font-semibold px-3 py-1.5 rounded-xl border transition-colors cursor-pointer whitespace-nowrap ${focusRingClass} ${
               isDark
-                ? 'bg-slate-800 hover:bg-slate-700 text-indigo-300 border-slate-700'
-                : 'bg-white hover:bg-slate-50 text-indigo-700 border-slate-300'
+                ? 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-slate-700'
+                : 'bg-white hover:bg-stone-50 text-zinc-800 border-stone-300'
             }`}
           >
             Bölümleri Otomatik Dağıt
@@ -324,7 +324,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
               className={`min-h-9 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${focusRingClass} ${
                 isDark
                   ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
+                  : 'bg-white hover:bg-stone-50 text-zinc-700 border-stone-300'
               }`}
             >
               Eşit Hisse
@@ -348,7 +348,11 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
         <button
           type="button"
           onClick={handleAddLandownerRow}
-          className={`min-h-9 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${focusRingClass}`}
+          className={`min-h-9 px-3.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${focusRingClass} ${
+            isDark
+              ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+              : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+          }`}
         >
           <UserPlus className="w-3.5 h-3.5" />
           <span>Malik Ekle</span>
@@ -372,8 +376,8 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
         <div
           className={`rounded-xl border px-3.5 py-2 text-xs ${
             isDark
-              ? 'border-indigo-500/30 bg-indigo-500/10 text-indigo-200'
-              : 'border-indigo-200 bg-indigo-50/70 text-indigo-900'
+              ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+              : 'border-stone-300 bg-stone-100/80 text-zinc-800'
           }`}
         >
           Çoklu bölüm sahipliği: {registeredLandownerCount} malik · {ownerUnitsCount} malik bölümü. 6306 kuralı gereği her malik en fazla 1 bölüm için hibe ve kredi alır.
@@ -398,7 +402,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
               className={`min-h-9 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer whitespace-nowrap ${focusRingClass} ${
                 isDark
                   ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
-                  : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+                  : 'bg-white hover:bg-stone-100 text-zinc-700 border-stone-300'
               }`}
             >
               {ownerUnitsCount} Malik Oluştur
@@ -406,7 +410,11 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
             <button
               type="button"
               onClick={handleAddLandownerRow}
-              className={`min-h-9 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap ${focusRingClass}`}
+              className={`min-h-9 px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap ${focusRingClass} ${
+                isDark
+                  ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+                  : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+              }`}
             >
               + İlk Maliki Ekle
             </button>
@@ -415,16 +423,16 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
       ) : (
         <div
           className={`rounded-xl border overflow-x-auto ${
-            isDark ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-white'
+            isDark ? 'border-slate-800 bg-slate-950/50' : 'border-stone-200 bg-white'
           }`}
         >
           <table className="w-full text-left border-collapse min-w-[840px]">
-            <thead>
+            <thead className="sticky top-0 z-10">
               <tr
                 className={`border-b text-[11px] font-semibold ${
                   isDark
-                    ? 'bg-slate-900/90 border-slate-800 text-slate-400'
-                    : 'bg-slate-50 border-slate-200 text-slate-600'
+                    ? 'bg-slate-900/95 border-slate-800 text-slate-400'
+                    : 'bg-stone-100/90 border-stone-200 text-zinc-600'
                 }`}
               >
                 <th className="py-2.5 px-3 w-10 text-center">#</th>
@@ -438,7 +446,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                 <th className="py-2.5 px-3 w-28 text-right">İşlem</th>
               </tr>
             </thead>
-            <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-200/80'}`}>
+            <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-stone-200/70'}`}>
               {landowners.map((owner, idx) => {
                 const isExpanded = expandedOwnerId === owner.id;
                 const assignedUnits = ownerUnitCountMap.get(owner.id) || 0;
@@ -458,13 +466,13 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
 
                 const compactInput = `w-full min-h-9 text-xs px-2.5 py-1.5 rounded-lg border transition-colors focus:outline-hidden focus:ring-2 ${
                   isDark
-                    ? 'bg-slate-900 text-slate-100 border-slate-700 placeholder:text-slate-500 focus:border-indigo-400 focus:ring-indigo-500/20'
-                    : 'bg-white text-slate-900 border-slate-300 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-indigo-500/20'
+                    ? 'bg-slate-900 text-slate-100 border-slate-700 placeholder:text-slate-500 focus:border-amber-400 focus:ring-amber-400/20'
+                    : 'bg-white text-zinc-900 border-stone-300 placeholder:text-stone-400 focus:border-zinc-900 focus:ring-zinc-900/10'
                 }`;
 
                 return (
                   <React.Fragment key={owner.id}>
-                    <tr className={isDark ? 'hover:bg-slate-900/50' : 'hover:bg-slate-50/60'}>
+                    <tr className={isDark ? 'hover:bg-slate-900/50' : 'hover:bg-stone-50/70'}>
                       <td className={`py-2 px-3 text-center font-mono text-xs tabular-nums ${textMuted}`}>
                         {idx + 1}
                       </td>
