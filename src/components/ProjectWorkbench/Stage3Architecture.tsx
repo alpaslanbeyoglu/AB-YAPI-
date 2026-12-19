@@ -189,42 +189,166 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
   const commercialCount =
     results.unitBreakdown?.commercialCount ?? (hasShop ? params.shopCount || 1 : 0);
 
-  // Canlı 2D Mimari Bina Kesiti Geometrisi
+  // Canlı 2D Mimari Bina Kesiti Geometrisi (Çoklu Bağımsız Bölüm + Çekirdek Kesiti)
   const sectionGeometry = useMemo(() => {
     const floorHVal = params.floorHeight || 2.9;
     const shopHVal = hasShop ? params.shopHeight || 3.8 : floorHVal;
     const roofType = params.roofType || 'gable';
-    const roofHeightM = roofType === 'flat' ? 0.9 : roofType === 'mansard' || roofType === 'duplex' ? 2.6 : 2.0;
+    const roofAtticType =
+      params.roofAtticType || (roofType === 'mansard' ? 'independent' : 'duplex_unified');
+    const roofHeightM =
+      roofType === 'flat' ? 0.9 : roofType === 'mansard' || roofType === 'duplex' ? 2.6 : 2.0;
     const totalAboveGroundM = shopHVal + upperFloors * floorHVal + roofHeightM;
 
-    const maxDrawnUpper = 8;
+    const maxDrawnUpper = 7;
     const drawnUpper = Math.min(upperFloors, maxDrawnUpper);
     const hiddenUpper = Math.max(0, upperFloors - maxDrawnUpper);
-    const drawnBasements = Math.min(basementCount, 3);
-    const hiddenBasements = Math.max(0, basementCount - 3);
+    const drawnBasements = Math.min(basementCount, 2);
+    const hiddenBasements = Math.max(0, basementCount - 2);
 
-    const groundY = drawnBasements > 0 ? 142 : 162;
-    const baseW = 104;
-    const baseX = (240 - baseW) / 2;
-    const cantileverPx = params.hasCantilever ? Math.min(14, Math.max(6, (params.cantileverDepth || 1.2) * 7)) : 0;
+    const hasElevator = (params.elevatorCount ?? 1) > 0;
+    const hasBalcony = (params.balconyDepth ?? 1.4) > 0;
+    const flatsPerFloorCount = Math.max(1, params.flatsPerFloor || 2);
+    const shopUnitsCount = hasShop ? Math.max(1, params.shopCount || 1) : 0;
+
+    // Kat bazlı gerçek bağımsız bölüm haritası (params.flats'ten)
+    const flatsByFloor = new Map<number, FlatItem[]>();
+    groupedFlats.forEach(([floorKey, items]) => {
+      flatsByFloor.set(Number(floorKey), items);
+    });
+
+    const getFloorUnitCount = (floorNum: number): number => {
+      const actual = flatsByFloor.get(floorNum);
+      if (actual && actual.length > 0) {
+        const nonMansard = actual.filter((f) => f.flatType !== 'mansard');
+        if (nonMansard.length > 0) return nonMansard.length;
+      }
+      if (floorNum === 0 && hasShop) return shopUnitsCount;
+      return flatsPerFloorCount;
+    };
+
+    const typicalFloorArea = cantileverInfo.upperFloorArea || activeBaseArea;
+    const avgFlatSqm = Math.round(typicalFloorArea / Math.max(1, flatsPerFloorCount));
+
+    // ViewBox: 300 × 218
+    const canvasW = 300;
+    const groundY = drawnBasements > 0 ? 168 : 190;
+    const baseW = 166;
+    const baseX = (canvasW - baseW) / 2 - 4;
+    const cantileverPx = params.hasCantilever
+      ? Math.min(16, Math.max(8, (params.cantileverDepth || 1.2) * 8))
+      : 0;
     const upperW = baseW + cantileverPx * 2;
     const upperX = baseX - cantileverPx;
 
-    const availableAbove = groundY - 26;
-    const groundPx = hasShop ? Math.min(24, Math.max(16, availableAbove * 0.22)) : Math.min(18, Math.max(11, availableAbove / Math.max(2, drawnUpper + 2.2)));
-    const roofPx = roofType === 'flat' ? 6 : roofType === 'mansard' || roofType === 'duplex' ? 18 : 15;
+    const availableAbove = groundY - 30;
+    const roofPx =
+      roofType === 'flat' ? 7 : roofType === 'mansard' || roofType === 'duplex' ? 22 : 18;
+    const groundPx = hasShop
+      ? Math.min(28, Math.max(20, availableAbove * 0.22))
+      : Math.min(22, Math.max(15, availableAbove / Math.max(2, drawnUpper + 2)));
     const remainingForUpper = Math.max(0, availableAbove - groundPx - roofPx);
-    const upperFloorPx = drawnUpper > 0 ? Math.min(16, Math.max(7.5, remainingForUpper / drawnUpper)) : 0;
-    const basementPx = drawnBasements > 0 ? Math.min(13, Math.max(8, (180 - groundY) / drawnBasements)) : 0;
+    const upperFloorPx =
+      drawnUpper > 0 ? Math.min(21, Math.max(12, remainingForUpper / drawnUpper)) : 0;
+    const basementPx =
+      drawnBasements > 0 ? Math.min(19, Math.max(13, (208 - groundY) / drawnBasements)) : 0;
 
     const topOfGroundY = groundY - groundPx;
     const topOfUpperY = topOfGroundY - drawnUpper * upperFloorPx;
     const topOfRoofY = topOfUpperY - roofPx;
-    const windowBays = Math.min(5, Math.max(2, params.flatsPerFloor || 2));
+
+    // Merkezi düşey çekirdek (Merdiven + varsa Asansör)
+    const coreW = hasElevator ? 22 : 13;
+    const coreX =
+      flatsPerFloorCount === 1
+        ? baseX + 4
+        : baseX + (baseW - coreW) / 2;
+
+    // Verilen kat genişliğini çekirdek etrafında N bağımsız bölüme böler
+    const buildUnitBays = (
+      floorX: number,
+      floorW: number,
+      unitCount: number,
+      includeCore: boolean,
+      prefix: string
+    ): Array<{ x: number; w: number; label: string; idx: number }> => {
+      const safeCount = Math.max(1, unitCount);
+      const maxDraw = 6;
+      const drawCount = Math.min(safeCount, maxDraw);
+      const bays: Array<{ x: number; w: number; label: string; idx: number }> = [];
+
+      if (!includeCore) {
+        const w = floorW / drawCount;
+        for (let i = 0; i < drawCount; i++) {
+          bays.push({
+            x: floorX + i * w,
+            w,
+            label: safeCount <= 4 ? `${prefix}${i + 1}` : `${i + 1}`,
+            idx: i,
+          });
+        }
+        return bays;
+      }
+
+      if (drawCount === 1) {
+        const rightStart = coreX + coreW;
+        const rightW = Math.max(10, floorX + floorW - rightStart);
+        bays.push({
+          x: rightStart,
+          w: rightW,
+          label: `${prefix}1`,
+          idx: 0,
+        });
+        return bays;
+      }
+
+      const leftCount = Math.floor(drawCount / 2);
+      const rightCount = drawCount - leftCount;
+      const leftSpan = Math.max(12, coreX - floorX);
+      const rightStart = coreX + coreW;
+      const rightSpan = Math.max(12, floorX + floorW - rightStart);
+
+      const leftBayW = leftSpan / leftCount;
+      for (let i = 0; i < leftCount; i++) {
+        bays.push({
+          x: floorX + i * leftBayW,
+          w: leftBayW,
+          label: safeCount <= 4 ? `${prefix}${i + 1}` : `${i + 1}`,
+          idx: i,
+        });
+      }
+
+      const rightBayW = rightSpan / rightCount;
+      for (let i = 0; i < rightCount; i++) {
+        const num = leftCount + i + 1;
+        bays.push({
+          x: rightStart + i * rightBayW,
+          w: rightBayW,
+          label: safeCount <= 4 ? `${prefix}${num}` : `${num}`,
+          idx: leftCount + i,
+        });
+      }
+      return bays;
+    };
+
+    const basementPurposeLabel = hasBasementAnnex
+      ? 'Dükkân Eklentisi'
+      : params.basementPurpose === 'parking'
+      ? 'Otopark'
+      : params.basementPurpose === 'commercial_shop'
+      ? 'Ticari B.B.'
+      : params.basementPurpose === 'residential'
+      ? 'Bodrum Konut'
+      : 'Sığınak & Depo';
+
+    const mansardUnits =
+      results.unitBreakdown?.mansardUnitsCount ||
+      (roofType === 'mansard' && roofAtticType === 'independent' ? flatsPerFloorCount : 0);
 
     return {
       totalAboveGroundM,
       roofType,
+      roofAtticType,
       drawnUpper,
       hiddenUpper,
       drawnBasements,
@@ -242,18 +366,38 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
       topOfGroundY,
       topOfUpperY,
       topOfRoofY,
-      windowBays,
+      hasElevator,
+      hasBalcony,
+      coreX,
+      coreW,
+      flatsPerFloorCount,
+      shopUnitsCount,
+      avgFlatSqm,
+      basementPurposeLabel,
+      mansardUnits,
+      getFloorUnitCount,
+      buildUnitBays,
     };
   }, [
     params.floorHeight,
     params.shopHeight,
     params.roofType,
+    params.roofAtticType,
     params.hasCantilever,
     params.cantileverDepth,
     params.flatsPerFloor,
+    params.shopCount,
+    params.elevatorCount,
+    params.balconyDepth,
+    params.basementPurpose,
     hasShop,
+    hasBasementAnnex,
     upperFloors,
     basementCount,
+    groupedFlats,
+    cantileverInfo.upperFloorArea,
+    activeBaseArea,
+    results.unitBreakdown?.mansardUnitsCount,
   ]);
 
   return (
@@ -517,21 +661,23 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
             </div>
           </div>
 
-          {/* Sağ: Canlı 2D Mimari Bina Kesiti (Blueprint Diagram) */}
+          {/* Sağ: Canlı 2D Mimari Bina Kesiti (Çoklu Bağımsız Bölüm & Çekirdek Kesiti) */}
           <div className={`lg:col-span-5 rounded-xl border overflow-hidden ${subSurface}`}>
-            <div className={`px-3.5 py-2 border-b flex items-center justify-between text-[11px] font-semibold ${dividerClass}`}>
-              <span className={`uppercase tracking-wider ${textMuted}`}>Canlı Bina Kesiti</span>
+            <div className={`px-3.5 py-2 border-b flex items-center justify-between gap-2 text-[11px] font-semibold ${dividerClass}`}>
+              <span className={`uppercase tracking-wider ${textMuted}`}>
+                Canlı Bina Kesiti · {sectionGeometry.flatsPerFloorCount} BB/Kat
+              </span>
               <span className={`font-mono tabular-nums ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
                 H ≈ {sectionGeometry.totalAboveGroundM.toFixed(1)} m
               </span>
             </div>
 
-            <div className="p-3 blueprint-surface flex items-center justify-center">
+            <div className="p-2.5 blueprint-surface flex items-center justify-center">
               <svg
-                viewBox="0 0 240 190"
-                className="w-full max-w-[260px] h-auto"
+                viewBox="0 0 300 218"
+                className="w-full max-w-[320px] h-auto"
                 role="img"
-                aria-label={`Canlı bina kesiti: ${totalFloors} kat, ${basementCount} bodrum, tahmini yükseklik ${sectionGeometry.totalAboveGroundM.toFixed(1)} metre`}
+                aria-label={`Canlı bina kesiti: ${totalFloors} kat, katta ${sectionGeometry.flatsPerFloorCount} bağımsız bölüm, ${basementCount} bodrum, tahmini yükseklik ${sectionGeometry.totalAboveGroundM.toFixed(1)} metre`}
               >
                 <defs>
                   <pattern
@@ -547,34 +693,50 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
                       x2="0"
                       y2="6"
                       stroke={isDark ? '#475569' : '#a8a29e'}
-                      strokeWidth="1.2"
+                      strokeWidth="1.1"
+                    />
+                  </pattern>
+                  <pattern
+                    id="stage3CoreHatch"
+                    width="4"
+                    height="4"
+                    patternTransform="rotate(-45 0 0)"
+                    patternUnits="userSpaceOnUse"
+                  >
+                    <line
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="4"
+                      stroke={isDark ? '#64748b' : '#a8a29e'}
+                      strokeWidth="0.7"
                     />
                   </pattern>
                 </defs>
 
                 {/* Zemin Altı Toprak Bölgesi */}
                 <rect
-                  x="8"
+                  x="6"
                   y={sectionGeometry.groundY}
-                  width="224"
-                  height={188 - sectionGeometry.groundY}
-                  fill={isDark ? 'rgba(15,23,42,0.55)' : 'rgba(231,229,224,0.55)'}
+                  width="288"
+                  height={214 - sectionGeometry.groundY}
+                  fill={isDark ? 'rgba(15,23,42,0.58)' : 'rgba(231,229,224,0.58)'}
                 />
 
                 {/* ±0.00 Kot Çizgisi */}
                 <line
-                  x1="8"
+                  x1="6"
                   y1={sectionGeometry.groundY}
-                  x2="232"
+                  x2="294"
                   y2={sectionGeometry.groundY}
                   stroke={isDark ? '#94a3b8' : '#57534e'}
-                  strokeWidth="1.25"
+                  strokeWidth="1.3"
                 />
                 <text
-                  x="12"
-                  y={sectionGeometry.groundY - 3}
+                  x="10"
+                  y={sectionGeometry.groundY - 3.5}
                   fill={isDark ? '#94a3b8' : '#78716c'}
-                  fontSize="7.5"
+                  fontSize="7"
                   fontWeight="700"
                   fontFamily="var(--font-mono)"
                 >
@@ -594,8 +756,30 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
                         height={sectionGeometry.basementPx}
                         fill="url(#stage3BasementHatch)"
                         stroke={isLinkedBasement ? '#d97706' : isDark ? '#64748b' : '#78716c'}
-                        strokeWidth={isLinkedBasement ? 1.4 : 1}
+                        strokeWidth={isLinkedBasement ? 1.4 : 1.05}
                       />
+                      {isLinkedBasement && (
+                        <rect
+                          x={sectionGeometry.baseX + 1}
+                          y={y + 1}
+                          width={sectionGeometry.baseW - 2}
+                          height={sectionGeometry.basementPx - 2}
+                          fill={isDark ? 'rgba(245,158,11,0.12)' : 'rgba(245,158,11,0.14)'}
+                        />
+                      )}
+                      {bIdx === 0 && (
+                        <text
+                          x={sectionGeometry.baseX + sectionGeometry.baseW / 2}
+                          y={y + sectionGeometry.basementPx * 0.68}
+                          textAnchor="middle"
+                          fill={isLinkedBasement ? (isDark ? '#fbbf24' : '#92400e') : isDark ? '#cbd5e1' : '#44403c'}
+                          fontSize="6.8"
+                          fontWeight="700"
+                          fontFamily="var(--font-sans)"
+                        >
+                          {sectionGeometry.basementPurposeLabel}
+                        </text>
+                      )}
                       <text
                         x={sectionGeometry.baseX - 6}
                         y={y + sectionGeometry.basementPx * 0.72}
@@ -614,114 +798,177 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
                 {sectionGeometry.hiddenBasements > 0 && (
                   <text
                     x={sectionGeometry.baseX + sectionGeometry.baseW / 2}
-                    y={186}
+                    y={214}
                     textAnchor="middle"
                     fill={isDark ? '#94a3b8' : '#78716c'}
-                    fontSize="7"
+                    fontSize="6.8"
                     fontWeight="700"
                     fontFamily="var(--font-mono)"
                   >
-                    +{sectionGeometry.hiddenBasements} bodrum
+                    +{sectionGeometry.hiddenBasements} bodrum daha
                   </text>
                 )}
 
-                {/* Zemin Kat (Dükkân veya Konut) */}
-                <g>
-                  <rect
-                    x={sectionGeometry.baseX}
-                    y={sectionGeometry.topOfGroundY}
-                    width={sectionGeometry.baseW}
-                    height={sectionGeometry.groundPx}
-                    fill={
-                      hasShop
-                        ? isDark
-                          ? 'rgba(245, 158, 11, 0.22)'
-                          : 'rgba(245, 158, 11, 0.16)'
-                        : isDark
-                        ? '#1e293b'
-                        : '#ffffff'
-                    }
-                    stroke={hasShop ? '#d97706' : isDark ? '#cbd5e1' : '#18181b'}
-                    strokeWidth="1.4"
-                  />
-                  {hasShop ? (
-                    <>
-                      {/* Vitrin Camları */}
-                      {Array.from({ length: Math.min(4, Math.max(2, params.shopCount || 1)) }).map((_, sIdx, arr) => {
-                        const gap = 5;
-                        const innerW = sectionGeometry.baseW - gap * (arr.length + 1);
-                        const w = innerW / arr.length;
-                        const x = sectionGeometry.baseX + gap + sIdx * (w + gap);
+                {/* Zemin Kat (Dükkân Bölümleri veya Zemin Konut Bölümleri) */}
+                {(() => {
+                  const groundUnits = sectionGeometry.getFloorUnitCount(0);
+                  const groundBays = sectionGeometry.buildUnitBays(
+                    sectionGeometry.baseX,
+                    sectionGeometry.baseW,
+                    groundUnits,
+                    !hasShop,
+                    hasShop ? 'Dük' : 'Z'
+                  );
+                  return (
+                    <g>
+                      <rect
+                        x={sectionGeometry.baseX}
+                        y={sectionGeometry.topOfGroundY}
+                        width={sectionGeometry.baseW}
+                        height={sectionGeometry.groundPx}
+                        fill={
+                          hasShop
+                            ? isDark
+                              ? 'rgba(245, 158, 11, 0.16)'
+                              : 'rgba(254, 243, 199, 0.75)'
+                            : isDark
+                            ? '#1e293b'
+                            : '#ffffff'
+                        }
+                        stroke={hasShop ? '#d97706' : isDark ? '#cbd5e1' : '#18181b'}
+                        strokeWidth="1.4"
+                      />
+
+                      {groundBays.map((bay) => {
+                        const isAlt = bay.idx % 2 === 1;
                         return (
-                          <rect
-                            key={`shop-win-${sIdx}`}
-                            x={x}
-                            y={sectionGeometry.topOfGroundY + 4}
-                            width={w}
-                            height={Math.max(5, sectionGeometry.groundPx - 6)}
-                            rx="1"
-                            fill={isDark ? 'rgba(251, 191, 36, 0.25)' : 'rgba(217, 119, 6, 0.2)'}
-                            stroke={isDark ? '#fbbf24' : '#b45309'}
-                            strokeWidth="0.8"
-                          />
+                          <g key={`g-bay-${bay.idx}`}>
+                            <rect
+                              x={bay.x + 1}
+                              y={sectionGeometry.topOfGroundY + 1}
+                              width={Math.max(4, bay.w - 2)}
+                              height={Math.max(4, sectionGeometry.groundPx - 2)}
+                              fill={
+                                hasShop
+                                  ? isAlt
+                                    ? isDark
+                                      ? 'rgba(245,158,11,0.26)'
+                                      : 'rgba(251,191,36,0.22)'
+                                    : isDark
+                                    ? 'rgba(245,158,11,0.14)'
+                                    : 'rgba(254,243,199,0.55)'
+                                  : isAlt
+                                  ? isDark
+                                    ? '#1e293b'
+                                    : '#faf9f6'
+                                  : isDark
+                                  ? '#263348'
+                                  : '#ffffff'
+                              }
+                            />
+                            {/* Bölüm Ayırıcı İç Duvar */}
+                            {bay.idx > 0 && (
+                              <line
+                                x1={bay.x}
+                                y1={sectionGeometry.topOfGroundY}
+                                x2={bay.x}
+                                y2={sectionGeometry.groundY}
+                                stroke={hasShop ? '#d97706' : isDark ? '#64748b' : '#78716c'}
+                                strokeWidth="1"
+                              />
+                            )}
+                            {/* Vitrin / Pencere Üst Çizgisi */}
+                            <line
+                              x1={bay.x + 3}
+                              y1={sectionGeometry.topOfGroundY + 3.5}
+                              x2={bay.x + bay.w - 3}
+                              y2={sectionGeometry.topOfGroundY + 3.5}
+                              stroke={
+                                hasShop
+                                  ? isDark
+                                    ? '#fbbf24'
+                                    : '#d97706'
+                                  : isDark
+                                  ? '#475569'
+                                  : '#d6d3cd'
+                              }
+                              strokeWidth="1.3"
+                            />
+                            {bay.w >= 16 && (
+                              <text
+                                x={bay.x + bay.w / 2}
+                                y={sectionGeometry.topOfGroundY + sectionGeometry.groundPx * 0.68}
+                                textAnchor="middle"
+                                fill={
+                                  hasShop
+                                    ? isDark
+                                      ? '#fde68a'
+                                      : '#92400e'
+                                    : isDark
+                                    ? '#cbd5e1'
+                                    : '#27272a'
+                                }
+                                fontSize={groundUnits > 4 ? '6.2' : '7'}
+                                fontWeight="700"
+                                fontFamily="var(--font-mono)"
+                              >
+                                {hasShop && groundUnits === 1
+                                  ? 'DÜKKÂN'
+                                  : hasShop && groundUnits <= 3
+                                  ? `Dük ${bay.idx + 1}`
+                                  : bay.label}
+                              </text>
+                            )}
+                          </g>
                         );
                       })}
-                      {/* Bodrum-Dükkân Bağlantı İşareti */}
-                      {hasBasementAnnex && sectionGeometry.drawnBasements > 0 && (
-                        <line
-                          x1={sectionGeometry.baseX + sectionGeometry.baseW / 2}
-                          y1={sectionGeometry.groundY - 4}
-                          x2={sectionGeometry.baseX + sectionGeometry.baseW / 2}
-                          y2={sectionGeometry.groundY + sectionGeometry.basementPx * 0.65}
-                          stroke="#d97706"
-                          strokeWidth="1.6"
-                          strokeDasharray="2 1.5"
-                        />
-                      )}
-                    </>
-                  ) : (
-                    Array.from({ length: sectionGeometry.windowBays }).map((_, wIdx) => {
-                      const bayW = sectionGeometry.baseW / sectionGeometry.windowBays;
-                      const winW = Math.min(14, bayW * 0.56);
-                      const winX = sectionGeometry.baseX + wIdx * bayW + (bayW - winW) / 2;
-                      return (
-                        <rect
-                          key={`g-win-${wIdx}`}
-                          x={winX}
-                          y={sectionGeometry.topOfGroundY + sectionGeometry.groundPx * 0.24}
-                          width={winW}
-                          height={Math.max(4, sectionGeometry.groundPx * 0.48)}
-                          rx="1"
-                          fill={isDark ? '#334155' : '#e7e5e0'}
-                          stroke={isDark ? '#64748b' : '#78716c'}
-                          strokeWidth="0.7"
-                        />
-                      );
-                    })
-                  )}
-                  <text
-                    x={sectionGeometry.baseX - 6}
-                    y={sectionGeometry.topOfGroundY + sectionGeometry.groundPx * 0.68}
-                    textAnchor="end"
-                    fill={hasShop ? (isDark ? '#fbbf24' : '#b45309') : isDark ? '#94a3b8' : '#57534e'}
-                    fontSize="7"
-                    fontWeight="700"
-                    fontFamily="var(--font-mono)"
-                  >
-                    {hasShop ? 'DÜK' : 'Z'}
-                  </text>
-                </g>
 
-                {/* Konsol Çıkma İz Düşümü (varsa) */}
+                      {/* Bodrum-Dükkân Bağlantı Merdiven / Geçiş İşareti */}
+                      {hasShop && hasBasementAnnex && sectionGeometry.drawnBasements > 0 && (
+                        <g>
+                          <line
+                            x1={sectionGeometry.baseX + sectionGeometry.baseW / 2}
+                            y1={sectionGeometry.groundY - 4}
+                            x2={sectionGeometry.baseX + sectionGeometry.baseW / 2}
+                            y2={sectionGeometry.groundY + 5}
+                            stroke="#d97706"
+                            strokeWidth="2"
+                            strokeDasharray="2 1.2"
+                          />
+                          <circle
+                            cx={sectionGeometry.baseX + sectionGeometry.baseW / 2}
+                            cy={sectionGeometry.groundY}
+                            r="2.4"
+                            fill="#d97706"
+                          />
+                        </g>
+                      )}
+
+                      <text
+                        x={sectionGeometry.baseX - 6}
+                        y={sectionGeometry.topOfGroundY + sectionGeometry.groundPx * 0.68}
+                        textAnchor="end"
+                        fill={hasShop ? (isDark ? '#fbbf24' : '#b45309') : isDark ? '#94a3b8' : '#57534e'}
+                        fontSize="7"
+                        fontWeight="700"
+                        fontFamily="var(--font-mono)"
+                      >
+                        {hasShop ? 'DÜK' : 'Z'}
+                      </text>
+                    </g>
+                  );
+                })()}
+
+                {/* Konsol Çıkma İz Düşümü & Ölçüsü (varsa) */}
                 {sectionGeometry.cantileverPx > 0 && sectionGeometry.drawnUpper > 0 && (
-                  <>
+                  <g>
                     <line
                       x1={sectionGeometry.upperX}
                       y1={sectionGeometry.topOfGroundY}
                       x2={sectionGeometry.upperX}
                       y2={sectionGeometry.groundY}
-                      stroke={isDark ? '#475569' : '#a8a29e'}
-                      strokeWidth="0.8"
+                      stroke={isDark ? '#64748b' : '#a8a29e'}
+                      strokeWidth="0.85"
                       strokeDasharray="2 2"
                     />
                     <line
@@ -729,21 +976,67 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
                       y1={sectionGeometry.topOfGroundY}
                       x2={sectionGeometry.upperX + sectionGeometry.upperW}
                       y2={sectionGeometry.groundY}
-                      stroke={isDark ? '#475569' : '#a8a29e'}
-                      strokeWidth="0.8"
+                      stroke={isDark ? '#64748b' : '#a8a29e'}
+                      strokeWidth="0.85"
                       strokeDasharray="2 2"
                     />
-                  </>
+                    <text
+                      x={sectionGeometry.upperX + sectionGeometry.cantileverPx / 2}
+                      y={sectionGeometry.topOfGroundY + 9}
+                      textAnchor="middle"
+                      fill={isDark ? '#94a3b8' : '#78716c'}
+                      fontSize="5.8"
+                      fontWeight="700"
+                      fontFamily="var(--font-mono)"
+                    >
+                      +{(params.cantileverDepth || 1.2).toFixed(1)}m
+                    </text>
+                  </g>
                 )}
 
-                {/* Üst Katlar */}
+                {/* Üst Konut Katları (Her Katta Gerçek Bağımsız Bölüm Bölünmesi) */}
                 {Array.from({ length: sectionGeometry.drawnUpper }).map((_, fIdx) => {
                   const floorNum = fIdx + 1;
                   const y = sectionGeometry.topOfGroundY - (fIdx + 1) * sectionGeometry.upperFloorPx;
-                  const bayW = sectionGeometry.upperW / sectionGeometry.windowBays;
-                  const winW = Math.min(14, bayW * 0.52);
+                  const unitsOnFloor = sectionGeometry.getFloorUnitCount(floorNum);
+                  const bays = sectionGeometry.buildUnitBays(
+                    sectionGeometry.upperX,
+                    sectionGeometry.upperW,
+                    unitsOnFloor,
+                    true,
+                    'D'
+                  );
+                  const isTopDrawn = floorNum === sectionGeometry.drawnUpper;
+                  const displayFloorLabel =
+                    isTopDrawn && sectionGeometry.hiddenUpper > 0 ? `${upperFloors}K` : `${floorNum}K`;
+
                   return (
                     <g key={`f-${floorNum}`}>
+                      {/* Dış Balkon Korkulukları (varsa) */}
+                      {sectionGeometry.hasBalcony && (
+                        <>
+                          <rect
+                            x={sectionGeometry.upperX - 5}
+                            y={y + sectionGeometry.upperFloorPx * 0.42}
+                            width="5"
+                            height={sectionGeometry.upperFloorPx * 0.58}
+                            fill={isDark ? 'rgba(148,163,184,0.16)' : 'rgba(168,162,158,0.22)'}
+                            stroke={isDark ? '#64748b' : '#78716c'}
+                            strokeWidth="0.8"
+                          />
+                          <rect
+                            x={sectionGeometry.upperX + sectionGeometry.upperW}
+                            y={y + sectionGeometry.upperFloorPx * 0.42}
+                            width="5"
+                            height={sectionGeometry.upperFloorPx * 0.58}
+                            fill={isDark ? 'rgba(148,163,184,0.16)' : 'rgba(168,162,158,0.22)'}
+                            stroke={isDark ? '#64748b' : '#78716c'}
+                            strokeWidth="0.8"
+                          />
+                        </>
+                      )}
+
+                      {/* Kat Dış Çerçevesi */}
                       <rect
                         x={sectionGeometry.upperX}
                         y={y}
@@ -753,57 +1046,182 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
                         stroke={isDark ? '#cbd5e1' : '#18181b'}
                         strokeWidth="1.2"
                       />
-                      {Array.from({ length: sectionGeometry.windowBays }).map((__, wIdx) => {
-                        const winX = sectionGeometry.upperX + wIdx * bayW + (bayW - winW) / 2;
+
+                      {/* Bağımsız Bölüm Hücreleri (D1, D2, D3, D4...) */}
+                      {bays.map((bay) => {
+                        const isAlt = bay.idx % 2 === 1;
                         return (
-                          <rect
-                            key={`win-${floorNum}-${wIdx}`}
-                            x={winX}
-                            y={y + sectionGeometry.upperFloorPx * 0.22}
-                            width={winW}
-                            height={Math.max(3, sectionGeometry.upperFloorPx * 0.52)}
-                            rx="1"
-                            fill={isDark ? '#334155' : '#e7e5e0'}
-                            stroke={isDark ? '#64748b' : '#78716c'}
-                            strokeWidth="0.65"
-                          />
+                          <g key={`f-${floorNum}-bay-${bay.idx}`}>
+                            <rect
+                              x={bay.x + 0.8}
+                              y={y + 0.8}
+                              width={Math.max(3, bay.w - 1.6)}
+                              height={Math.max(3, sectionGeometry.upperFloorPx - 1.6)}
+                              fill={
+                                isAlt
+                                  ? isDark
+                                    ? '#243147'
+                                    : '#f5f4f0'
+                                  : isDark
+                                  ? '#1e293b'
+                                  : '#ffffff'
+                              }
+                            />
+                            {/* Bölüm Ayırıcı Duvar */}
+                            <line
+                              x1={bay.x}
+                              y1={y}
+                              x2={bay.x}
+                              y2={y + sectionGeometry.upperFloorPx}
+                              stroke={isDark ? '#64748b' : '#78716c'}
+                              strokeWidth="0.95"
+                            />
+                            {/* Üst Pencere Çizgisi */}
+                            <line
+                              x1={bay.x + 2.5}
+                              y1={y + 2.8}
+                              x2={bay.x + bay.w - 2.5}
+                              y2={y + 2.8}
+                              stroke={isDark ? '#475569' : '#d6d3cd'}
+                              strokeWidth="1.2"
+                            />
+                            {bay.w >= 13 && sectionGeometry.upperFloorPx >= 11.5 && (
+                              <text
+                                x={bay.x + bay.w / 2}
+                                y={y + sectionGeometry.upperFloorPx * 0.72}
+                                textAnchor="middle"
+                                fill={isDark ? '#e2e8f0' : '#27272a'}
+                                fontSize={unitsOnFloor > 4 ? '5.8' : '6.5'}
+                                fontWeight="700"
+                                fontFamily="var(--font-mono)"
+                              >
+                                {unitsOnFloor === 1 && isTopDrawn
+                                  ? `D1 · ~${sectionGeometry.avgFlatSqm}m²`
+                                  : bay.label}
+                              </text>
+                            )}
+                          </g>
                         );
                       })}
-                      {(floorNum === 1 || floorNum === sectionGeometry.drawnUpper) && (
-                        <text
-                          x={sectionGeometry.upperX - 5}
-                          y={y + sectionGeometry.upperFloorPx * 0.72}
-                          textAnchor="end"
-                          fill={isDark ? '#94a3b8' : '#78716c'}
-                          fontSize="7"
-                          fontWeight="700"
-                          fontFamily="var(--font-mono)"
-                        >
-                          {floorNum === sectionGeometry.drawnUpper && sectionGeometry.hiddenUpper > 0
-                            ? `${upperFloors}K`
-                            : `${floorNum}K`}
-                        </text>
+
+                      {/* Katta 6'dan Fazla Bölüm Varsa Özet Rozet */}
+                      {unitsOnFloor > 6 && isTopDrawn && (
+                        <g>
+                          <rect
+                            x={sectionGeometry.upperX + sectionGeometry.upperW / 2 - 22}
+                            y={y + 2}
+                            width="44"
+                            height="10"
+                            rx="2.5"
+                            fill="#d97706"
+                          />
+                          <text
+                            x={sectionGeometry.upperX + sectionGeometry.upperW / 2}
+                            y={y + 9}
+                            textAnchor="middle"
+                            fill="#ffffff"
+                            fontSize="6.5"
+                            fontWeight="800"
+                            fontFamily="var(--font-mono)"
+                          >
+                            {unitsOnFloor} BB/KAT
+                          </text>
+                        </g>
                       )}
+
+                      {/* Sol Kat Kot Etiketi */}
+                      <text
+                        x={sectionGeometry.upperX - (sectionGeometry.hasBalcony ? 9 : 6)}
+                        y={y + sectionGeometry.upperFloorPx * 0.72}
+                        textAnchor="end"
+                        fill={isDark ? '#94a3b8' : '#78716c'}
+                        fontSize="6.8"
+                        fontWeight="700"
+                        fontFamily="var(--font-mono)"
+                      >
+                        {displayFloorLabel}
+                      </text>
                     </g>
                   );
                 })}
 
+                {/* Düşey Çekirdek: Merdiven & Asansör Şaftı (Bodrumdan Çatıya) */}
+                {(sectionGeometry.drawnUpper > 0 || !hasShop) && (
+                  <g>
+                    <rect
+                      x={sectionGeometry.coreX}
+                      y={sectionGeometry.topOfUpperY}
+                      width={sectionGeometry.coreW}
+                      height={
+                        (hasShop ? sectionGeometry.topOfGroundY : sectionGeometry.groundY) -
+                        sectionGeometry.topOfUpperY +
+                        (hasShop ? 0 : sectionGeometry.drawnBasements * sectionGeometry.basementPx)
+                      }
+                      fill={isDark ? '#0f172a' : '#e7e5e0'}
+                      stroke={isDark ? '#94a3b8' : '#27272a'}
+                      strokeWidth="1.15"
+                    />
+                    {/* Merdiven Tarama Şeridi */}
+                    <rect
+                      x={sectionGeometry.coreX + 1}
+                      y={sectionGeometry.topOfUpperY + 1}
+                      width={sectionGeometry.hasElevator ? sectionGeometry.coreW * 0.45 : sectionGeometry.coreW - 2}
+                      height={Math.max(
+                        4,
+                        (hasShop ? sectionGeometry.topOfGroundY : sectionGeometry.groundY) -
+                          sectionGeometry.topOfUpperY -
+                          2
+                      )}
+                      fill="url(#stage3CoreHatch)"
+                    />
+                    {/* Asansör Şaftı (varsa) */}
+                    {sectionGeometry.hasElevator && (
+                      <>
+                        <line
+                          x1={sectionGeometry.coreX + sectionGeometry.coreW * 0.5}
+                          y1={sectionGeometry.topOfUpperY}
+                          x2={sectionGeometry.coreX + sectionGeometry.coreW * 0.5}
+                          y2={hasShop ? sectionGeometry.topOfGroundY : sectionGeometry.groundY}
+                          stroke={isDark ? '#64748b' : '#78716c'}
+                          strokeWidth="0.8"
+                        />
+                        <rect
+                          x={sectionGeometry.coreX + sectionGeometry.coreW * 0.5 + 1.5}
+                          y={sectionGeometry.topOfUpperY + 2}
+                          width={sectionGeometry.coreW * 0.5 - 3}
+                          height={Math.max(
+                            4,
+                            (hasShop ? sectionGeometry.topOfGroundY : sectionGeometry.groundY) -
+                              sectionGeometry.topOfUpperY -
+                              4
+                          )}
+                          fill={isDark ? 'rgba(251,191,36,0.22)' : 'rgba(245,158,11,0.22)'}
+                          stroke="#d97706"
+                          strokeWidth="0.6"
+                        />
+                      </>
+                    )}
+                  </g>
+                )}
+
                 {sectionGeometry.hiddenUpper > 0 && (
                   <g>
                     <rect
-                      x={sectionGeometry.upperX + sectionGeometry.upperW / 2 - 22}
-                      y={sectionGeometry.topOfUpperY + (sectionGeometry.drawnUpper * sectionGeometry.upperFloorPx) / 2 - 6}
-                      width="44"
-                      height="12"
+                      x={sectionGeometry.upperX + sectionGeometry.upperW / 2 - 24}
+                      y={sectionGeometry.topOfUpperY + (sectionGeometry.drawnUpper * sectionGeometry.upperFloorPx) / 2 - 6.5}
+                      width="48"
+                      height="13"
                       rx="3"
                       fill={isDark ? '#0f172a' : '#18181b'}
+                      stroke={isDark ? '#fbbf24' : '#ffffff'}
+                      strokeWidth="0.8"
                     />
                     <text
                       x={sectionGeometry.upperX + sectionGeometry.upperW / 2}
                       y={sectionGeometry.topOfUpperY + (sectionGeometry.drawnUpper * sectionGeometry.upperFloorPx) / 2 + 2.5}
                       textAnchor="middle"
                       fill="#ffffff"
-                      fontSize="7"
+                      fontSize="6.8"
                       fontWeight="700"
                       fontFamily="var(--font-mono)"
                     >
@@ -814,40 +1232,65 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
 
                 {/* Çatı Silueti */}
                 {sectionGeometry.roofType === 'flat' ? (
-                  <rect
-                    x={sectionGeometry.upperX - 2}
-                    y={sectionGeometry.topOfRoofY}
-                    width={sectionGeometry.upperW + 4}
-                    height={sectionGeometry.roofPx}
-                    fill={isDark ? '#334155' : '#27272a'}
-                  />
+                  <g>
+                    <rect
+                      x={sectionGeometry.upperX - 2}
+                      y={sectionGeometry.topOfRoofY}
+                      width={sectionGeometry.upperW + 4}
+                      height={sectionGeometry.roofPx}
+                      fill={isDark ? '#334155' : '#27272a'}
+                    />
+                    {sectionGeometry.hasElevator && (
+                      <rect
+                        x={sectionGeometry.coreX}
+                        y={sectionGeometry.topOfRoofY - 5}
+                        width={sectionGeometry.coreW}
+                        height="5"
+                        fill={isDark ? '#475569' : '#3f3f46'}
+                      />
+                    )}
+                  </g>
                 ) : sectionGeometry.roofType === 'mansard' || sectionGeometry.roofType === 'duplex' ? (
                   <g>
                     <polygon
-                      points={`${sectionGeometry.upperX - 3},${sectionGeometry.topOfUpperY} ${sectionGeometry.upperX + 12},${sectionGeometry.topOfRoofY} ${sectionGeometry.upperX + sectionGeometry.upperW - 12},${sectionGeometry.topOfRoofY} ${sectionGeometry.upperX + sectionGeometry.upperW + 3},${sectionGeometry.topOfUpperY}`}
+                      points={`${sectionGeometry.upperX - 3},${sectionGeometry.topOfUpperY} ${sectionGeometry.upperX + 14},${sectionGeometry.topOfRoofY} ${sectionGeometry.upperX + sectionGeometry.upperW - 14},${sectionGeometry.topOfRoofY} ${sectionGeometry.upperX + sectionGeometry.upperW + 3},${sectionGeometry.topOfUpperY}`}
                       fill={isDark ? '#334155' : '#27272a'}
                       stroke={isDark ? '#cbd5e1' : '#18181b'}
                       strokeWidth="1.2"
                     />
-                    {/* Çatı Katı Dormer Pencereleri */}
-                    <rect
-                      x={sectionGeometry.upperX + sectionGeometry.upperW * 0.3}
-                      y={sectionGeometry.topOfRoofY + 5}
-                      width="12"
-                      height="8"
-                      rx="1"
-                      fill={isDark ? '#fbbf24' : '#f59e0b'}
-                      fillOpacity="0.85"
-                    />
-                    <rect
-                      x={sectionGeometry.upperX + sectionGeometry.upperW * 0.7 - 12}
-                      y={sectionGeometry.topOfRoofY + 5}
-                      width="12"
-                      height="8"
-                      rx="1"
-                      fill={isDark ? '#fbbf24' : '#f59e0b'}
-                      fillOpacity="0.85"
-                    />
+                    {/* Çatı Katı Bölümleri / Dormer Pencereleri */}
+                    {Array.from({
+                      length: Math.min(4, Math.max(2, sectionGeometry.mansardUnits || sectionGeometry.flatsPerFloorCount)),
+                    }).map((_, mIdx, arr) => {
+                      const spanW = sectionGeometry.upperW - 36;
+                      const slotW = spanW / arr.length;
+                      const boxW = Math.min(18, Math.max(9, slotW - 6));
+                      const x = sectionGeometry.upperX + 18 + mIdx * slotW + (slotW - boxW) / 2;
+                      return (
+                        <rect
+                          key={`roof-win-${mIdx}`}
+                          x={x}
+                          y={sectionGeometry.topOfRoofY + 6}
+                          width={boxW}
+                          height="9"
+                          rx="1.2"
+                          fill={isDark ? '#fbbf24' : '#f59e0b'}
+                          fillOpacity="0.88"
+                        />
+                      );
+                    })}
+                    {/* Dubleks ise alt katla bağlantıyı gösteren kesikli geçiş çizgileri */}
+                    {sectionGeometry.roofType === 'duplex' && (
+                      <line
+                        x1={sectionGeometry.upperX + 18}
+                        y1={sectionGeometry.topOfUpperY}
+                        x2={sectionGeometry.upperX + sectionGeometry.upperW - 18}
+                        y2={sectionGeometry.topOfUpperY}
+                        stroke="#fbbf24"
+                        strokeWidth="1.4"
+                        strokeDasharray="3 2"
+                      />
+                    )}
                   </g>
                 ) : (
                   <polygon
@@ -861,34 +1304,34 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
                 {/* Sağ Yükseklik Ölçü Çizgisi */}
                 <g>
                   <line
-                    x1={sectionGeometry.upperX + sectionGeometry.upperW + 14}
+                    x1={sectionGeometry.upperX + sectionGeometry.upperW + (sectionGeometry.hasBalcony ? 14 : 11)}
                     y1={sectionGeometry.topOfRoofY}
-                    x2={sectionGeometry.upperX + sectionGeometry.upperW + 14}
+                    x2={sectionGeometry.upperX + sectionGeometry.upperW + (sectionGeometry.hasBalcony ? 14 : 11)}
                     y2={sectionGeometry.groundY}
                     stroke={isDark ? '#64748b' : '#78716c'}
                     strokeWidth="0.9"
                   />
                   <line
-                    x1={sectionGeometry.upperX + sectionGeometry.upperW + 10}
+                    x1={sectionGeometry.upperX + sectionGeometry.upperW + (sectionGeometry.hasBalcony ? 10 : 7)}
                     y1={sectionGeometry.topOfRoofY}
-                    x2={sectionGeometry.upperX + sectionGeometry.upperW + 18}
+                    x2={sectionGeometry.upperX + sectionGeometry.upperW + (sectionGeometry.hasBalcony ? 18 : 15)}
                     y2={sectionGeometry.topOfRoofY}
                     stroke={isDark ? '#64748b' : '#78716c'}
                     strokeWidth="0.9"
                   />
                   <line
-                    x1={sectionGeometry.upperX + sectionGeometry.upperW + 10}
+                    x1={sectionGeometry.upperX + sectionGeometry.upperW + (sectionGeometry.hasBalcony ? 10 : 7)}
                     y1={sectionGeometry.groundY}
-                    x2={sectionGeometry.upperX + sectionGeometry.upperW + 18}
+                    x2={sectionGeometry.upperX + sectionGeometry.upperW + (sectionGeometry.hasBalcony ? 18 : 15)}
                     y2={sectionGeometry.groundY}
                     stroke={isDark ? '#64748b' : '#78716c'}
                     strokeWidth="0.9"
                   />
                   <text
-                    x={sectionGeometry.upperX + sectionGeometry.upperW + 20}
+                    x={sectionGeometry.upperX + sectionGeometry.upperW + (sectionGeometry.hasBalcony ? 20 : 17)}
                     y={(sectionGeometry.topOfRoofY + sectionGeometry.groundY) / 2 + 3}
                     fill={isDark ? '#e2e8f0' : '#18181b'}
-                    fontSize="8"
+                    fontSize="7.6"
                     fontWeight="700"
                     fontFamily="var(--font-mono)"
                   >
@@ -898,15 +1341,39 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
               </svg>
             </div>
 
+            {/* Kompakt Kesit Lejantı */}
+            <div className={`px-3 py-1.5 border-t flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10px] ${dividerClass} ${isDark ? 'bg-slate-900/40 text-slate-400' : 'bg-stone-50/70 text-stone-600'}`}>
+              <span className="inline-flex items-center gap-1">
+                <span className={`w-2 h-2 rounded-[2px] border ${isDark ? 'bg-slate-800 border-slate-500' : 'bg-white border-zinc-700'}`} />
+                <span>D1..D{sectionGeometry.flatsPerFloorCount} Konut</span>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className={`w-2 h-2 rounded-[2px] border ${sectionGeometry.hasElevator ? 'bg-amber-400/50 border-amber-600' : 'bg-stone-300 border-stone-500'}`} />
+                <span>{sectionGeometry.hasElevator ? 'Merdiven + Asansör' : 'Merdiven'}</span>
+              </span>
+              {hasShop && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-[2px] bg-amber-400/35 border border-amber-600" />
+                  <span>{sectionGeometry.shopUnitsCount} Dükkân</span>
+                </span>
+              )}
+              {sectionGeometry.hasBalcony && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-[2px] bg-stone-400/40 border border-stone-500" />
+                  <span>Balkon</span>
+                </span>
+              )}
+            </div>
+
             <div className={`grid grid-cols-3 divide-x border-t text-center py-2 text-xs tabular-nums ${dividerClass} ${isDark ? 'divide-slate-800 bg-slate-900/70' : 'divide-stone-200/80 bg-white/80'}`}>
               <div className="px-2">
-                <span className={`block text-[10px] font-medium ${textMuted}`}>Bölüm</span>
+                <span className={`block text-[10px] font-medium ${textMuted}`}>Toplam Bölüm</span>
                 <strong className={`font-mono font-bold ${textTitle}`}>{totalUnitsDisplay} BB</strong>
               </div>
               <div className="px-2">
-                <span className={`block text-[10px] font-medium ${textMuted}`}>Taban</span>
+                <span className={`block text-[10px] font-medium ${textMuted}`}>Ort. Daire</span>
                 <strong className={`font-mono font-bold ${textTitle}`}>
-                  {Math.round(params.baseBuildArea || 0).toLocaleString('tr-TR')} m²
+                  ~{sectionGeometry.avgFlatSqm.toLocaleString('tr-TR')} m²
                 </strong>
               </div>
               <div className="px-2">

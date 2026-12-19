@@ -107,10 +107,11 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
   };
 
   const [currency, setCurrency] = useState<'TL' | 'USD'>('TL');
+  const [activeCostTab, setActiveCostTab] = useState<'overview' | 'takeoff' | 'rates'>('overview');
   const [activeChart, setActiveChart] = useState<'donut' | 'stacked'>('donut');
   const [hoveredData, setHoveredData] = useState<{ label: string; value: number; percent: number } | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [isCostSettingsOpen, setIsCostSettingsOpen] = useState(false);
+  const [isCostSettingsOpen, setIsCostSettingsOpen] = useState(true);
   const [activeSettingsTab, setActiveSettingsTab] = useState<'kaba' | 'ince' | 'tesisat' | 'resmi' | 'ortak' | 'guvence'>('kaba');
   const [isSimulatorOpen, setIsSimulatorOpen] = useState(false);
 
@@ -247,9 +248,10 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
   const costSettingsRef = useRef<HTMLDivElement>(null);
 
   const handleToggleCostSettings = () => {
-    setIsCostSettingsOpen((prev) => {
-      const next = !prev;
-      if (next) {
+    setActiveCostTab((prev) => {
+      const next = prev === 'rates' ? 'overview' : 'rates';
+      if (next === 'rates') {
+        setIsCostSettingsOpen(true);
         requestAnimationFrame(() => {
           costSettingsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         });
@@ -262,57 +264,57 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
   const isGray = theme === 'gray';
 
   const cardSurface = isDark
-    ? 'bg-slate-900 border-slate-700 text-slate-100'
+    ? 'bg-slate-900 border-slate-800 text-slate-100'
     : isGray
-    ? 'bg-slate-100 border-slate-300 text-slate-900'
-    : 'bg-white border-slate-200 text-slate-900';
+    ? 'bg-stone-100 border-stone-300 text-zinc-900'
+    : 'bg-white border-stone-200/90 text-zinc-900 arch-card';
 
   const subSurface = isDark
-    ? 'bg-slate-800/80 border-slate-700 text-slate-200'
+    ? 'bg-slate-950/60 border-slate-800 text-slate-200'
     : isGray
-    ? 'bg-white border-slate-300 text-slate-800'
-    : 'bg-slate-50 border-slate-200 text-slate-800';
+    ? 'bg-white border-stone-300 text-zinc-800'
+    : 'bg-stone-50/75 border-stone-200/80 text-zinc-800';
 
-  const dividerBorder = isDark ? 'border-slate-700' : 'border-slate-200/80';
-  const headingText = isDark ? 'text-white' : 'text-slate-900';
-  const bodyText = isDark ? 'text-slate-300' : 'text-slate-700';
-  const mutedText = isDark ? 'text-slate-400' : 'text-slate-500';
+  const dividerBorder = isDark ? 'border-slate-800' : 'border-stone-200/80';
+  const headingText = isDark ? 'text-white' : 'text-zinc-900';
+  const bodyText = isDark ? 'text-slate-300' : 'text-zinc-700';
+  const mutedText = isDark ? 'text-slate-400' : 'text-stone-500';
   const segmentedBg = isDark
-    ? 'bg-slate-800 border-slate-700'
+    ? 'bg-slate-950 border-slate-800'
     : isGray
-    ? 'bg-slate-200/90 border-slate-300'
-    : 'bg-slate-100 border-slate-200';
+    ? 'bg-stone-200/90 border-stone-300'
+    : 'bg-stone-100/90 border-stone-200';
   const segmentedActive = isDark
-    ? 'bg-slate-700 text-white shadow-xs'
-    : 'bg-white text-indigo-700 shadow-xs';
+    ? 'bg-zinc-100 text-zinc-950 shadow-xs'
+    : 'bg-zinc-900 text-white shadow-xs';
   const segmentedInactive = isDark
     ? 'text-slate-300 hover:text-white'
-    : 'text-slate-600 hover:text-slate-900';
+    : 'text-zinc-600 hover:text-zinc-950';
   const inputSurface = isDark
-    ? 'bg-slate-800 border-slate-700 text-slate-100 placeholder:text-slate-400 focus:bg-slate-800'
-    : 'bg-slate-50 border-slate-300 text-slate-800 placeholder:text-slate-400 focus:bg-white';
+    ? 'bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-400 focus:bg-slate-950 focus:border-amber-400'
+    : 'bg-white border-stone-300 text-zinc-900 placeholder:text-stone-400 focus:bg-white focus:border-zinc-900';
 
   const settingsLabelClass = `block text-[10px] font-bold uppercase mb-1 ${
-    isDark ? 'text-slate-300' : 'text-slate-600'
+    isDark ? 'text-slate-300' : 'text-stone-600'
   }`;
-  const settingsInputClass = `w-full px-3 py-2 border rounded-lg text-xs font-bold font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+  const settingsInputClass = `w-full px-3 py-2 border rounded-lg text-xs font-bold font-mono tabular-nums focus:outline-none focus:ring-2 ${
     isDark
-      ? 'bg-slate-800 border-slate-700 text-slate-100 placeholder:text-slate-400 focus:border-indigo-400'
-      : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-indigo-600'
+      ? 'bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-400 focus:border-amber-400 focus:ring-amber-400/20'
+      : 'bg-white border-stone-300 text-zinc-900 placeholder:text-stone-400 focus:border-zinc-900 focus:ring-zinc-900/10'
   }`;
-  const settingsTextInputClass = `w-full px-3 py-2 border rounded-lg text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+  const settingsTextInputClass = `w-full px-3 py-2 border rounded-lg text-xs font-semibold focus:outline-none focus:ring-2 ${
     isDark
-      ? 'bg-slate-800 border-slate-700 text-slate-100 placeholder:text-slate-400 focus:border-indigo-400'
-      : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-indigo-600'
+      ? 'bg-slate-950 border-slate-700 text-slate-100 placeholder:text-slate-400 focus:border-amber-400 focus:ring-amber-400/20'
+      : 'bg-white border-stone-300 text-zinc-900 placeholder:text-stone-400 focus:border-zinc-900 focus:ring-zinc-900/10'
   }`;
-  const settingsSelectClass = `w-full min-h-9 px-2.5 py-1.5 border rounded-lg text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+  const settingsSelectClass = `w-full min-h-9 px-2.5 py-1.5 border rounded-lg text-xs font-semibold focus:outline-none focus:ring-2 ${
     isDark
-      ? 'bg-slate-800 border-slate-700 text-slate-100 focus:border-indigo-400'
-      : 'bg-white border-slate-300 text-slate-800 focus:border-indigo-600'
+      ? 'bg-slate-950 border-slate-700 text-slate-100 focus:border-amber-400 focus:ring-amber-400/20'
+      : 'bg-white border-stone-300 text-zinc-900 focus:border-zinc-900 focus:ring-zinc-900/10'
   }`;
   const settingsSubCardClass = isDark
-    ? 'bg-slate-800/70 border-slate-700'
-    : 'bg-slate-50 border-slate-200';
+    ? 'bg-slate-950/60 border-slate-800'
+    : 'bg-stone-50/75 border-stone-200/80';
   const settingsHintClass = `text-[9px] mt-0.5 block ${isDark ? 'text-slate-400' : 'text-slate-500'}`;
 
   // Currency multiplier
@@ -970,7 +972,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
       xAxisGroup.selectAll('path, line')
         .style('stroke', isDark ? '#475569' : '#cbd5e1');
     }
-  }, [activeChart, costGroups, totalSum, rate, isDark]);
+  }, [activeCostTab, activeChart, costGroups, totalSum, rate, isDark]);
 
   // Canonical A4 HTML for Preview, Print, and PDF (identical across all 3 channels)
   const generateCostTableHtml = () => {
@@ -1128,222 +1130,246 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
   const unitUsdPerM2 = unitCostPerM2 / effectiveUsdRate;
 
   return (
-    <div className="space-y-6 pb-12 animate-fade-in" id="cost-details-container">
+    <div className="space-y-5 pb-12 animate-fade-in" id="cost-details-container">
       <>
-      {/* 1. TOP HEADER & METRIC BANNER */}
-      <div className={`p-6 rounded-2xl border shadow-xs ${cardSurface}`}>
-        <div className={`flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b ${dividerBorder}`}>
-          <div>
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-xl bg-indigo-600 text-white shadow-xs shrink-0">
-                <Calculator className="w-5 h-5" aria-hidden="true" />
+      {/* 1. TEK MERKEZLİ MALİYET BAŞLIĞI, 4 KPI VE 3 SEKMELİ ÇALIŞMA ALANI */}
+      <div className={`rounded-2xl border overflow-hidden ${cardSurface}`}>
+        <div className="p-5 sm:p-6 space-y-4">
+          <div className={`flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b ${dividerBorder}`}>
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className={`p-2 rounded-xl shrink-0 ${
+                  isDark ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-900 text-amber-400'
+                }`}
+              >
+                <Calculator className="w-4 h-4" aria-hidden="true" />
               </div>
-              <div>
-                <h2 className={`text-lg font-bold tracking-tight ${headingText}`}>
-                  Maliyet Analizi
+              <div className="min-w-0">
+                <h2 className={`text-base sm:text-lg font-bold tracking-tight ${headingText}`}>
+                  Maliyet ve Keşif Özeti
                 </h2>
-                <p className={`text-xs mt-0.5 ${mutedText}`}>
-                  Proje baz fiyatları ile kaba inşaat, ince işler, tesisat ve resmi harçların maliyet dökümü.
-                </p>
+                <div className={`mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono tabular-nums ${mutedText}`}>
+                  <span>Beton {(params.priceConcrete ?? 3850).toLocaleString('tr-TR')} ₺/m³</span>
+                  <span>·</span>
+                  <span>Demir {(params.priceSteel ?? 36200).toLocaleString('tr-TR')} ₺/ton</span>
+                  <span>·</span>
+                  <span>Kur {effectiveUsdRate.toLocaleString('tr-TR')} ₺/$</span>
+                </div>
               </div>
+            </div>
+
+            {/* Aksiyonlar: Para Birimi, Birim Fiyatlar, A4/PDF */}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className={`flex items-center p-1 rounded-xl border ${segmentedBg}`} role="group" aria-label="Para birimi seçimi">
+                <button
+                  type="button"
+                  id="btn-currency-tl"
+                  aria-pressed={currency === 'TL'}
+                  onClick={() => setCurrency('TL')}
+                  className={`min-h-8 px-2.5 py-1 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors cursor-pointer ${
+                    currency === 'TL' ? segmentedActive : segmentedInactive
+                  }`}
+                >
+                  ₺ TL
+                </button>
+                <button
+                  type="button"
+                  id="btn-currency-usd"
+                  aria-pressed={currency === 'USD'}
+                  onClick={() => setCurrency('USD')}
+                  className={`min-h-8 px-2.5 py-1 text-xs font-semibold rounded-lg whitespace-nowrap font-mono tabular-nums transition-colors cursor-pointer ${
+                    currency === 'USD' ? segmentedActive : segmentedInactive
+                  }`}
+                >
+                  $ USD
+                </button>
+              </div>
+
+              <button
+                type="button"
+                id="btn-toggle-cost-settings"
+                aria-expanded={activeCostTab === 'rates'}
+                onClick={handleToggleCostSettings}
+                className={`min-h-9 flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl border whitespace-nowrap transition-colors cursor-pointer ${
+                  activeCostTab === 'rates'
+                    ? isDark
+                      ? 'bg-zinc-100 text-zinc-950 border-zinc-100'
+                      : 'bg-zinc-900 text-white border-zinc-900'
+                    : isDark
+                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
+                    : 'bg-white hover:bg-stone-50 text-zinc-800 border-stone-300'
+                }`}
+              >
+                <Settings2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Birim Fiyatlar</span>
+              </button>
+
+              <PrintAndPdfButtons
+                onExportPdf={handleExportCostPdf}
+                onPrint={handlePrintCostTable}
+                getHtmlContent={generateCostTableHtml}
+                documentTitle="Maliyet Özeti"
+                theme={theme}
+              />
             </div>
           </div>
 
-          {/* Action Buttons: Currency, Rayiç Ayarları, PDF, CSV */}
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Currency Toggle */}
-            <div className={`flex items-center p-1 rounded-xl border ${segmentedBg}`} role="group" aria-label="Para birimi seçimi">
-              <button
-                type="button"
-                id="btn-currency-tl"
-                aria-pressed={currency === 'TL'}
-                onClick={() => setCurrency('TL')}
-                className={`min-h-9 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                  currency === 'TL' ? segmentedActive : segmentedInactive
-                }`}
-              >
-                ₺ Türk Lirası
-              </button>
-              <button
-                type="button"
-                id="btn-currency-usd"
-                aria-pressed={currency === 'USD'}
-                onClick={() => setCurrency('USD')}
-                className={`min-h-9 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap font-mono tabular-nums transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                  currency === 'USD' ? segmentedActive : segmentedInactive
-                }`}
-              >
-                $ USD ({effectiveUsdRate.toFixed(2)})
-              </button>
-            </div>
-
-            {/* Fiyat & Rayiç Ayarları Toggle */}
-            <button
-              type="button"
-              id="btn-toggle-cost-settings"
-              aria-expanded={isCostSettingsOpen}
-              onClick={handleToggleCostSettings}
-              className={`min-h-10 flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                isCostSettingsOpen
-                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                  : isDark
-                  ? 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
-              }`}
-            >
-              <Settings2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>Birim Fiyatları Düzenle</span>
-              {isCostSettingsOpen ? (
-                <ChevronUp className="w-3.5 h-3.5 ml-0.5 shrink-0" aria-hidden="true" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5 ml-0.5 shrink-0" aria-hidden="true" />
+          {/* 4 Ana Maliyet KPI Kartı */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {/* 1. Toplam İmalat Bütçesi (Hero Charcoal) */}
+            <div className="p-4 rounded-xl bg-zinc-950 text-white border border-zinc-800 relative overflow-hidden">
+              <div className="flex items-center justify-between text-zinc-400 mb-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider">
+                  {safeManualExtraCost > 0 ? 'İmalat + Ortak Ek' : 'Toplam İmalat Bütçesi'}
+                </span>
+                <Building className="w-4 h-4 text-amber-400" />
+              </div>
+              <div className="text-xl font-black text-white font-mono tabular-nums">
+                {sym}{(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+              </div>
+              {safeManualExtraCost > 0 && (
+                <div className="mt-1 text-[10px] text-zinc-400 font-mono tabular-nums">
+                  Net: {sym}{(netConstructionBudget * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} · Ek: {sym}{(safeManualExtraCost * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+                </div>
               )}
-            </button>
-
-            {/* Preview / Print / PDF */}
-            <PrintAndPdfButtons
-              onExportPdf={handleExportCostPdf}
-              onPrint={handlePrintCostTable}
-              getHtmlContent={generateCostTableHtml}
-              documentTitle="Maliyet Özeti"
-              theme={theme}
-            />
-          </div>
-        </div>
-
-        {/* 4 Ana Maliyet KPI Kartı (Mathematical Grid) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-5">
-          {/* Toplam İnşaat Maliyeti */}
-          <div className="p-4 rounded-xl bg-slate-900 text-white border border-slate-800 shadow-sm relative overflow-hidden">
-            <div className="flex items-center justify-between text-slate-400 mb-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider">
-                {safeManualExtraCost > 0 ? 'Toplam İmalat + Ortak Ek Gider' : 'Toplam İmalat Bütçesi'}
-              </span>
-              <Building className="w-4 h-4 text-indigo-400" />
-            </div>
-            <div className="text-xl font-black text-white font-mono tabular-nums">
-              {sym}{(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-            </div>
-            {safeManualExtraCost > 0 && (
-              <div className="mt-1 text-[10px] text-slate-300 font-mono tabular-nums">
-                Net İmalat: {sym}{(netConstructionBudget * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} · Ortak Ek: {sym}{(safeManualExtraCost * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+              <div className="flex items-center justify-between mt-2 pt-2 border-t border-zinc-800 text-[11px] text-zinc-300">
+                <span>Net Birim / m²:</span>
+                <span className="font-bold text-amber-400 font-mono tabular-nums">
+                  {sym}{(unitCostPerM2 * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+                  {currency === 'TL' && ` ($${unitUsdPerM2.toLocaleString('tr-TR', { maximumFractionDigits: 0 })})`}
+                </span>
               </div>
-            )}
-            <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-800 text-[11px] text-slate-300">
-              <span>Net Birim İmalat / m²:</span>
-              <span className="font-bold text-amber-400 font-mono tabular-nums">
-                {sym}{(unitCostPerM2 * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}/m²
-                {currency === 'TL' && ` ($${unitUsdPerM2.toLocaleString('tr-TR', { maximumFractionDigits: 0 })})`}
-              </span>
             </div>
-          </div>
 
-          {/* Kaba İnşaat Payı */}
-          <div className={`p-4 rounded-xl border shadow-xs ${
-            isDark
-              ? 'bg-indigo-950/50 border-indigo-800/70 text-indigo-100'
-              : 'bg-indigo-50/70 border-indigo-200 text-indigo-950'
-          }`}>
-            <div className={`flex items-center justify-between mb-1.5 ${isDark ? 'text-indigo-300' : 'text-indigo-900'}`}>
-              <span className="text-[10px] font-bold uppercase tracking-wider">Kaba İnşaat Payı</span>
-              <Hammer className={`w-4 h-4 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+            {/* 2. Kaba İnşaat Payı */}
+            <div className={`p-4 rounded-xl border ${subSurface}`}>
+              <div className={`flex items-center justify-between mb-1.5 ${mutedText}`}>
+                <span className="text-[10px] font-bold uppercase tracking-wider">Kaba İnşaat</span>
+                <Hammer className={`w-4 h-4 ${isDark ? 'text-amber-400' : 'text-amber-700'}`} />
+              </div>
+              <div className={`text-lg font-black font-mono tabular-nums ${headingText}`}>
+                {sym}{(roughCost * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+              </div>
+              <div className={`flex items-center justify-between mt-2 pt-2 border-t text-[11px] ${dividerBorder} ${mutedText}`}>
+                <span>Beton &amp; Demir</span>
+                <span className={`font-bold font-mono tabular-nums ${bodyText}`}>
+                  {concreteM3.toLocaleString('tr-TR')} m³ · {steelTon.toLocaleString('tr-TR')} t
+                </span>
+              </div>
             </div>
-            <div className={`text-lg font-black font-mono tabular-nums ${isDark ? 'text-white' : 'text-indigo-950'}`}>
-              {sym}{(roughCost * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-            </div>
-            <div className={`flex items-center justify-between mt-2 pt-2 border-t text-[11px] ${
-              isDark ? 'border-indigo-800/60 text-indigo-200' : 'border-indigo-100 text-indigo-800'
-            }`}>
-              <span>Beton &amp; Demir:</span>
-              <span className="font-bold font-mono tabular-nums">
-                {concreteM3.toLocaleString('tr-TR')} m³ | {steelTon.toLocaleString('tr-TR')} Ton
-              </span>
-            </div>
-          </div>
 
-          {/* İnce İşçilik & Donanım */}
-          <div className={`p-4 rounded-xl border shadow-xs ${
-            isDark
-              ? 'bg-emerald-950/50 border-emerald-800/70 text-emerald-100'
-              : 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
-          }`}>
-            <div className={`flex items-center justify-between mb-1.5 ${isDark ? 'text-emerald-300' : 'text-emerald-900'}`}>
-              <span className="text-[10px] font-bold uppercase tracking-wider">İnce İşçilik &amp; Donanım</span>
-              <Layers className={`w-4 h-4 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
+            {/* 3. İnce İşçilik & Donanım */}
+            <div className={`p-4 rounded-xl border ${subSurface}`}>
+              <div className={`flex items-center justify-between mb-1.5 ${mutedText}`}>
+                <span className="text-[10px] font-bold uppercase tracking-wider">İnce İşler &amp; Donanım</span>
+                <Layers className={`w-4 h-4 ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`} />
+              </div>
+              <div className={`text-lg font-black font-mono tabular-nums ${headingText}`}>
+                {sym}{(fineCost * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+              </div>
+              <div className={`flex items-center justify-between mt-2 pt-2 border-t text-[11px] ${dividerBorder} ${mutedText}`}>
+                <span>Bütçe Payı</span>
+                <span className={`font-bold font-mono tabular-nums ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                  %{totalSum > 0 ? ((fineCost / totalSum) * 100).toFixed(1) : 0}
+                </span>
+              </div>
             </div>
-            <div className={`text-lg font-black font-mono tabular-nums ${isDark ? 'text-white' : 'text-emerald-950'}`}>
-              {sym}{(fineCost * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-            </div>
-            <div className={`flex items-center justify-between mt-2 pt-2 border-t text-[11px] ${
-              isDark ? 'border-emerald-800/60 text-emerald-200' : 'border-emerald-100 text-emerald-800'
-            }`}>
-              <span>Daire Donatı Payı:</span>
-              <span className="font-bold font-mono tabular-nums">
-                %{totalSum > 0 ? ((fineCost / totalSum) * 100).toFixed(1) : 0} Oran
-              </span>
-            </div>
-          </div>
 
-          {/* Mekanik, Resmi Harçlar & Ortak Giderler */}
-          <div className={`p-4 rounded-xl border shadow-xs ${
-            isDark
-              ? 'bg-amber-950/50 border-amber-800/70 text-amber-100'
-              : 'bg-amber-50/70 border-amber-200 text-amber-950'
-          }`}>
-            <div className={`flex items-center justify-between mb-1.5 ${isDark ? 'text-amber-300' : 'text-amber-900'}`}>
-              <span className="text-[10px] font-bold uppercase tracking-wider">
-                {commonCost > 0 ? 'Tesisat, Resmi & Ortak' : 'Tesisat & Resmi/SGK'}
-              </span>
-              <ShieldCheck className={`w-4 h-4 ${isDark ? 'text-amber-400' : 'text-amber-600'}`} />
-            </div>
-            <div className={`text-lg font-black font-mono tabular-nums ${isDark ? 'text-white' : 'text-amber-950'}`}>
-              {sym}{((systemsCost + officialCostCombined + commonCost) * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-            </div>
-            <div className={`flex items-center justify-between mt-2 pt-2 border-t text-[11px] ${
-              isDark ? 'border-amber-800/60 text-amber-200' : 'border-amber-100 text-amber-800'
-            }`}>
-              <span>{commonCost > 0 ? 'Ruhsat/SGK & Ortak:' : 'Ruhsat & SGK:'}</span>
-              <span className="font-bold font-mono tabular-nums">
-                {sym}{((officialCostCombined + commonCost) * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-              </span>
+            {/* 4. Tesisat, Resmi Harçlar & Ortak Giderler */}
+            <div className={`p-4 rounded-xl border ${subSurface}`}>
+              <div className={`flex items-center justify-between mb-1.5 ${mutedText}`}>
+                <span className="text-[10px] font-bold uppercase tracking-wider">
+                  {commonCost > 0 ? 'Tesisat, Resmi & Ortak' : 'Tesisat & Resmi/SGK'}
+                </span>
+                <ShieldCheck className={`w-4 h-4 ${isDark ? 'text-sky-400' : 'text-zinc-700'}`} />
+              </div>
+              <div className={`text-lg font-black font-mono tabular-nums ${headingText}`}>
+                {sym}{((systemsCost + officialCostCombined + commonCost) * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+              </div>
+              <div className={`flex items-center justify-between mt-2 pt-2 border-t text-[11px] ${dividerBorder} ${mutedText}`}>
+                <span>{commonCost > 0 ? 'Ruhsat/SGK & Ortak' : 'Ruhsat & SGK'}</span>
+                <span className={`font-bold font-mono tabular-nums ${bodyText}`}>
+                  {sym}{((officialCostCombined + commonCost) * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+                </span>
+              </div>
             </div>
           </div>
         </div>
 
-        <div className={`mt-4 rounded-xl border px-4 py-3 ${subSurface}`}>
-          <div className="min-w-0">
-            <div className={`text-[11px] font-semibold ${mutedText}`}>Bu projede kullanılan baz fiyatlar</div>
-            <div className={`mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs ${bodyText}`}>
-              <span>Beton <strong className="font-mono tabular-nums">{(params.priceConcrete ?? 3850).toLocaleString('tr-TR')} ₺/m³</strong></span>
-              <span>Demir <strong className="font-mono tabular-nums">{(params.priceSteel ?? 36200).toLocaleString('tr-TR')} ₺/ton</strong></span>
-              <span>Kur <strong className="font-mono tabular-nums">{effectiveUsdRate.toLocaleString('tr-TR')} ₺/$</strong></span>
-            </div>
-            <p className={`mt-1 text-[11px] ${mutedText}`}>Bu değerler bu projenin maliyet hesabında kullanılır; diğer kalemleri üstteki &ldquo;Birim Fiyatları Düzenle&rdquo; panelinden güncelleyebilirsiniz.</p>
-          </div>
+        {/* 3 Temiz Alt Sekme Çubuğu */}
+        <div
+          role="tablist"
+          aria-label="Maliyet ve keşif görünümleri"
+          className={`px-5 pt-1.5 border-t flex items-center gap-1 overflow-x-auto no-scrollbar ${
+            isDark ? 'border-slate-800 bg-slate-900' : 'border-stone-200/80 bg-white'
+          }`}
+        >
+          {(
+            [
+              { id: 'overview' as const, label: 'Özet & Grafikler', count: null },
+              { id: 'takeoff' as const, label: 'Metraj & Kalemler', count: materialItems.length },
+              {
+                id: 'rates' as const,
+                label: 'Birim Fiyatlar & Simülatör',
+                count: simFx > 0 || simMat > 0 || simLab > 0 ? 'Aktif' : null,
+              },
+            ]
+          ).map((tab) => {
+            const isActive = activeCostTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveCostTab(tab.id)}
+                className={`px-3.5 py-2.5 text-xs font-bold border-b-2 transition-colors inline-flex items-center gap-2 cursor-pointer whitespace-nowrap -mb-px ${
+                  isActive
+                    ? isDark
+                      ? 'border-amber-400 text-amber-300'
+                      : 'border-zinc-900 text-zinc-950'
+                    : isDark
+                    ? 'border-transparent text-slate-400 hover:text-slate-200'
+                    : 'border-transparent text-stone-500 hover:text-zinc-800'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tab.count !== null && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums ${
+                      isActive
+                        ? isDark
+                          ? 'bg-amber-400/20 text-amber-200'
+                          : 'bg-zinc-900 text-white'
+                        : isDark
+                        ? 'bg-slate-800 text-slate-400'
+                        : 'bg-stone-100 text-stone-600'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* 2. EXPANDABLE BIRIM FIYAT & RAYIÇ DUZENLEME PANELİ */}
-      {isCostSettingsOpen && (
+      {/* SEKME 3: BİRİM FİYATLAR & SİMÜLATÖR */}
+      {activeCostTab === 'rates' && (
         <div
           ref={costSettingsRef}
-          className={`p-5 rounded-2xl border shadow-sm space-y-4 ${
-            isDark
-              ? 'border-indigo-800/70 bg-slate-900/95 text-slate-100'
-              : 'border-indigo-200 bg-indigo-50/30 text-slate-900'
-          }`}
+          className={`p-5 rounded-2xl border space-y-4 ${cardSurface}`}
         >
-          <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b ${
-            isDark ? 'border-slate-800' : 'border-indigo-100'
-          }`}>
+          <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b ${dividerBorder}`}>
             <div className="flex flex-wrap items-center justify-between gap-3 w-full sm:w-auto">
               <div>
-                <h3 className={`text-sm font-extrabold flex items-center gap-2 ${isDark ? 'text-white' : 'text-indigo-950'}`}>
-                  <Sliders className={`w-4 h-4 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+                <h3 className={`text-sm font-extrabold flex items-center gap-2 ${headingText}`}>
+                  <Sliders className={`w-4 h-4 ${isDark ? 'text-amber-400' : 'text-amber-700'}`} />
                   Birim Fiyat &amp; Şantiye Rayiç Yönetim Masası
                 </h3>
-                <p className={`text-[11px] mt-0.5 ${isDark ? 'text-slate-400' : 'text-indigo-800/80'}`}>
-                  Aşağıdaki malzeme ve işçilik birim fiyatlarını güncellediğinizde maliyet özeti ve toplam bütçe anında yeniden hesaplanır.
+                <p className={`text-[11px] mt-0.5 ${mutedText}`}>
+                  Malzeme ve işçilik birim fiyatlarını güncellediğinizde toplam bütçe anında yeniden hesaplanır.
                 </p>
               </div>
               <div className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border shadow-xs shrink-0 ${
@@ -2078,11 +2104,12 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
         </div>
       )}
 
-      {/* 3. CANLI PİYASA GİRDİLERİ & BÜTÇE SAPMA SİMÜLATÖRÜ */}
+      {/* 3. BÜTÇE & SAPMA SİMÜLATÖRÜ (SEKME 3 ALTINDA) */}
+      {activeCostTab === 'rates' && (
       <div className="w-full">
         {/* Bütçe & Enflasyon Simülatörü */}
         <div
-          className={`p-5 rounded-2xl border shadow-xs transition-colors flex flex-col justify-between ${cardSurface}`}
+          className={`p-5 rounded-2xl border transition-colors flex flex-col justify-between ${cardSurface}`}
         >
           {/* Header & Toggle Button */}
           <div className={`flex flex-wrap items-center justify-between gap-3 pb-3 border-b ${dividerBorder}`}>
@@ -2090,13 +2117,13 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               type="button"
               aria-expanded={isSimulatorOpen}
               onClick={() => setIsSimulatorOpen(!isSimulatorOpen)}
-              className="flex items-center gap-2.5 text-left cursor-pointer group select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
+              className="flex items-center gap-2.5 text-left cursor-pointer group select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 rounded-lg"
             >
-              <div className="p-2 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+              <div className={`p-2 rounded-lg ${isDark ? 'bg-amber-500/15 text-amber-400' : 'bg-amber-100/80 text-amber-700'}`}>
                 <TrendingUp className="w-4 h-4" aria-hidden="true" />
               </div>
               <div>
-                <h3 className={`text-sm font-bold group-hover:text-indigo-500 transition-colors ${headingText}`}>
+                <h3 className={`text-sm font-bold transition-colors ${headingText}`}>
                   Bütçe &amp; Sapma Simülatörü
                 </h3>
                 <span className={`text-[11px] block font-medium ${mutedText}`}>
@@ -2286,8 +2313,8 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               <button
                 type="button"
                 onClick={() => setIsSimulatorOpen(true)}
-                className={`min-h-9 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                  isDark ? 'text-indigo-300 hover:bg-slate-800' : 'text-indigo-700 hover:bg-indigo-50'
+                className={`min-h-9 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  isDark ? 'text-amber-300 hover:bg-slate-800' : 'text-zinc-800 hover:bg-stone-100'
                 }`}
               >
                 Simülatörü Aç
@@ -2296,15 +2323,17 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
           )}
         </div>
       </div>
+      )}
 
-      {/* 4. D3 GRAFİK KIRILIMI (DONUT & STACKED BAR) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      {/* 4. D3 GRAFİK KIRILIMI (SEKME 1: ÖZET & GRAFİKLER) */}
+      {activeCostTab === 'overview' && (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Grafik Alanı */}
-        <div className={`lg:col-span-7 p-5 rounded-2xl border shadow-xs flex flex-col ${cardSurface}`}>
+        <div className={`lg:col-span-7 p-5 rounded-2xl border flex flex-col ${cardSurface}`}>
           <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-3 mb-3 ${dividerBorder}`}>
             <div>
               <h3 className={`text-sm font-bold flex items-center gap-2 ${headingText}`}>
-                <Layers className="w-4 h-4 text-indigo-500" aria-hidden="true" />
+                <Layers className={`w-4 h-4 ${isDark ? 'text-amber-400' : 'text-amber-700'}`} aria-hidden="true" />
                 İmalat Gruplarına Göre Maliyet Dağılımı
               </h3>
             </div>
@@ -2522,20 +2551,26 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
           </div>
         </div>
       </div>
+      )}
 
-      {/* 5. CANLI EMTİA VE NESNE ARAMA MOTORU */}
-      <div className={`p-5 rounded-2xl border shadow-xs space-y-4 ${cardSurface}`}>
+      {/* 5. METRAJ & KALEMLER (SEKME 2: CANLI EMTİA ARAMA & FİYAT DÜZENLEME) */}
+      {activeCostTab === 'takeoff' && (
+      <div className={`p-5 rounded-2xl border space-y-4 ${cardSurface}`}>
         <div className={`flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b ${dividerBorder}`}>
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-indigo-600 text-white shadow-xs shrink-0">
+            <div
+              className={`p-2 rounded-xl shrink-0 ${
+                isDark ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-900 text-amber-400'
+              }`}
+            >
               <Search className="w-4 h-4" aria-hidden="true" />
             </div>
             <div>
               <h3 className={`text-sm font-bold ${headingText}`}>
-                Emtia, Kalem ve Malzeme Arama
+                Metraj, Emtia ve Kalem Listesi
               </h3>
               <p className={`text-xs mt-0.5 ${mutedText}`}>
-                Aramak istediğiniz kalemi (beton, demir, tuğla, kalıp, boya, pvc, mutfak, asansör, sgk vb.) yazın veya hızlı filtreleri kullanın; kart üzerinden güncel birim fiyatı kalıcı olarak girebilirsiniz.
+                Kalem adı yazarak arayın veya kategori filtrelerini kullanın; kart üzerinden birim fiyatı kalıcı güncelleyebilirsiniz.
               </p>
             </div>
           </div>
@@ -2544,7 +2579,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition-colors cursor-pointer self-start md:self-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+              className="min-h-9 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition-colors cursor-pointer self-start md:self-auto"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Aramayı Temizle</span>
@@ -2555,7 +2590,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
         {/* Search input & tags */}
         <div className="space-y-2.5">
           <div className="relative">
-            <Search className="w-4 h-4 text-indigo-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+            <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${isDark ? 'text-amber-400' : 'text-stone-500'}`} aria-hidden="true" />
             <input
               type="text"
               id="input-commodity-search"
@@ -2956,100 +2991,88 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
           </div>
         )}
       </div>
+      )}
       </>
 
-        {/* OTOPARK HARCI BİLGİ VE MEVZUAT BEYANI */}
-        {params.parkingFeeMode !== 'none' && (
-          <div className={`mt-4 p-4 rounded-xl border space-y-2 animate-fade-in ${
-            params.parkingFeeMode === 'included'
-              ? isDark
-                ? 'bg-emerald-950/35 border-emerald-800/70'
-                : 'bg-emerald-50/50 border-emerald-200'
-              : isDark
-              ? 'bg-amber-950/35 border-amber-800/70'
-              : 'bg-amber-50/50 border-amber-200'
-          }`}>
-            <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-2 ${
-              isDark ? 'border-slate-800' : 'border-black/5'
-            }`}>
-              <span className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${
-                params.parkingFeeMode === 'included'
-                  ? isDark ? 'text-emerald-300' : 'text-emerald-800'
-                  : isDark ? 'text-amber-300' : 'text-amber-800'
-              }`}>
-                <Car className="w-4 h-4" />
-                Otopark Harcı Mevzuat Beyanı &amp; Analizi
-              </span>
-              <span className={`text-[10px] font-black px-2 py-0.5 rounded-md ${
-                params.parkingFeeMode === 'included'
-                  ? isDark ? 'bg-emerald-900/70 text-emerald-200' : 'bg-emerald-100 text-emerald-800'
-                  : isDark ? 'bg-amber-900/70 text-amber-200' : 'bg-amber-100 text-amber-800'
-              }`}>
-                {params.parkingFeeMode === 'included' ? 'TEKLİFE DAHİL (Müteahhit Öder)' : 'TEKLİFE HARİÇ (İşveren Öder)'}
-              </span>
-            </div>
-            <p className={`text-xs leading-relaxed ${bodyText}`}>
-              İlgili belediyenin yasal otopark mevzuatına göre imal edilecek yapının zorunlu otopark adedi <strong className={headingText}>{results.parkingRequiredSpaces?.toLocaleString('tr-TR')} araç</strong> olarak hesaplanmıştır. 
-              Yapılan/sağlanan otopark sayısı <strong className={headingText}>{params.providedParkingSpaces || 0} adet</strong> olup, <strong className={headingText}>{results.parkingDeficientSpaces?.toLocaleString('tr-TR')} araçlık eksik otopark harcı</strong> ödemesi çıkmaktadır.
-              {results.parkingFeeIsKentselDiscount && ' Kentsel dönüşüm (6306 sayılı kanun) kapsamında %75 yasal muafiyet/indirim uygulanmıştır.'}
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2">
-              <div className={`p-2.5 rounded-lg border space-y-0.5 ${
-                isDark ? 'bg-slate-900/80 border-slate-700' : 'bg-white/80 border-slate-200'
-              }`}>
-                <span className={`text-[9px] font-bold uppercase ${mutedText}`}>1 Araç Birim Bedeli</span>
-                <div className={`text-xs font-black font-mono tabular-nums ${headingText}`}>
-                  {sym}{(results.parkingBirimBedeli !== undefined ? results.parkingBirimBedeli * rate : 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-                </div>
-                <span className={`text-[8px] block leading-none ${mutedText}`}>Tek araç harcı</span>
-              </div>
-              <div className={`p-2.5 rounded-lg border space-y-0.5 ${
-                isDark ? 'bg-blue-950/50 border-blue-800/70' : 'bg-blue-50/80 border-blue-200'
-              }`}>
-                <span className={`text-[9px] font-bold uppercase ${isDark ? 'text-blue-300' : 'text-blue-700'}`}>Ödenecek Araç Sayısı</span>
-                <div className={`text-xs font-black font-mono tabular-nums ${isDark ? 'text-white' : 'text-blue-950'}`}>
-                  {results.parkingDeficientSpaces?.toLocaleString('tr-TR')} Araç
-                </div>
-                <span className={`text-[8px] block leading-none ${isDark ? 'text-blue-300/80' : 'text-blue-600'}`}>Eksik otopark</span>
-              </div>
-              <div className={`p-2.5 rounded-lg border space-y-0.5 ${
-                isDark ? 'bg-indigo-950/50 border-indigo-800/70' : 'bg-indigo-50/80 border-indigo-200'
-              }`}>
-                <span className={`text-[9px] font-bold uppercase ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>Toplam Ödenecek Harç</span>
-                <div className={`text-xs font-black font-mono tabular-nums ${isDark ? 'text-white' : 'text-indigo-950'}`}>
+        {/* OTOPARK HARCI BİLGİ VE MEVZUAT BEYANI (KATLANABİLİR ÖZET) */}
+        {activeCostTab === 'overview' && params.parkingFeeMode !== 'none' && (
+          <details
+            className={`rounded-2xl border overflow-hidden animate-fade-in ${cardSurface}`}
+          >
+            <summary
+              className={`px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none list-none ${
+                isDark ? 'hover:bg-slate-800/50' : 'hover:bg-stone-50/80'
+              }`}
+            >
+              <span className={`text-xs font-bold flex items-center gap-2 ${headingText}`}>
+                <Car className={`w-4 h-4 ${isDark ? 'text-amber-400' : 'text-amber-700'}`} />
+                <span>Otopark Harcı Mevzuat Beyanı</span>
+                <span className={`font-mono font-bold tabular-nums ${mutedText}`}>
+                  · {results.parkingDeficientSpaces?.toLocaleString('tr-TR')} Eksik Araç ·{' '}
                   {sym}{(results.parkingFeeActual !== undefined ? results.parkingFeeActual * rate : 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+                </span>
+              </span>
+              <span
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                  params.parkingFeeMode === 'included'
+                    ? isDark
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                    : isDark
+                    ? 'bg-amber-500/15 text-amber-300'
+                    : 'bg-amber-50 text-amber-800 border border-amber-200'
+                }`}
+              >
+                {params.parkingFeeMode === 'included' ? 'Teklife Dahil (Müteahhit)' : 'Teklife Hariç (İşveren)'}
+              </span>
+            </summary>
+
+            <div className={`px-5 pb-4 pt-3 border-t space-y-3 ${dividerBorder}`}>
+              <p className={`text-xs leading-relaxed ${bodyText}`}>
+                Zorunlu otopark adedi <strong className={headingText}>{results.parkingRequiredSpaces?.toLocaleString('tr-TR')} araç</strong>, sağlanan otopark <strong className={headingText}>{params.providedParkingSpaces || 0} adet</strong> olup <strong className={headingText}>{results.parkingDeficientSpaces?.toLocaleString('tr-TR')} araçlık eksik otopark harcı</strong> hesaplanmıştır.
+                {results.parkingFeeIsKentselDiscount && ' 6306 sayılı kanun kapsamında %75 kentsel dönüşüm indirimi uygulanmıştır.'}
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className={`p-2.5 rounded-xl border space-y-0.5 ${subSurface}`}>
+                  <span className={`text-[10px] font-semibold uppercase ${mutedText}`}>1 Araç Bedeli</span>
+                  <div className={`text-xs font-black font-mono tabular-nums ${headingText}`}>
+                    {sym}{(results.parkingBirimBedeli !== undefined ? results.parkingBirimBedeli * rate : 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+                  </div>
                 </div>
-                <span className={`text-[8px] block leading-none ${isDark ? 'text-indigo-300/80' : 'text-indigo-600'}`}>{results.parkingDeficientSpaces} araç için</span>
+                <div className={`p-2.5 rounded-xl border space-y-0.5 ${subSurface}`}>
+                  <span className={`text-[10px] font-semibold uppercase ${mutedText}`}>Eksik Araç</span>
+                  <div className={`text-xs font-black font-mono tabular-nums ${headingText}`}>
+                    {results.parkingDeficientSpaces?.toLocaleString('tr-TR')} Araç
+                  </div>
+                </div>
+                <div className={`p-2.5 rounded-xl border space-y-0.5 ${subSurface}`}>
+                  <span className={`text-[10px] font-semibold uppercase ${mutedText}`}>Toplam Harç</span>
+                  <div className={`text-xs font-black font-mono tabular-nums ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                    {sym}{(results.parkingFeeActual !== undefined ? results.parkingFeeActual * rate : 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+                  </div>
+                </div>
+                <div className={`p-2.5 rounded-xl border space-y-0.5 ${subSurface}`}>
+                  <span className={`text-[10px] font-semibold uppercase ${mutedText}`}>Daire Başı Pay</span>
+                  <div className={`text-xs font-black font-mono tabular-nums ${headingText}`}>
+                    {sym}{(results.parkingFeePerFlat !== undefined ? results.parkingFeePerFlat * rate : 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
+                  </div>
+                </div>
               </div>
-              <div className={`p-2.5 rounded-lg border space-y-0.5 ${
-                isDark ? 'bg-purple-950/50 border-purple-800/70' : 'bg-purple-50/80 border-purple-200'
+              <p className={`text-[11px] font-medium p-2.5 rounded-lg border ${
+                params.parkingFeeMode === 'included'
+                  ? isDark
+                    ? 'text-emerald-200 bg-emerald-950/40 border-emerald-800/60'
+                    : 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                  : isDark
+                  ? 'text-amber-200 bg-amber-950/40 border-amber-800/60'
+                  : 'text-amber-800 bg-amber-50 border-amber-200'
               }`}>
-                <span className={`text-[9px] font-bold uppercase ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>Daire Başı Harç Payı</span>
-                <div className={`text-xs font-black font-mono tabular-nums ${isDark ? 'text-white' : 'text-purple-950'}`}>
-                  {sym}{(results.parkingFeePerFlat !== undefined ? results.parkingFeePerFlat * rate : 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-                </div>
-                <span className={`text-[8px] block leading-none ${isDark ? 'text-purple-300/80' : 'text-purple-600'}`}>Daire başına düşen</span>
-              </div>
+                {params.parkingFeeMode === 'included'
+                  ? 'Bu tutar resmi idari harçlar kapsamında müteahhit teklif bütçesine dahil edilmiştir.'
+                  : 'Bu tutar teklif genel toplamına dahil edilmemiştir; ruhsat aşamasında işveren tarafından belediyeye ödenir.'}
+              </p>
             </div>
-            {params.parkingFeeMode === 'excluded' && (
-              <p className={`text-[10px] font-medium mt-1 p-2 rounded-lg border ${
-                isDark
-                  ? 'text-amber-200 bg-amber-950/60 border-amber-800/60'
-                  : 'text-amber-700 bg-amber-50 border-amber-100'
-              }`}>
-                Bu tutar teklif genel toplamına <strong>dahil edilmemiştir</strong>. İşveren (arsa sahipleri/ruhsat sahibi) ruhsat aşamasında bu bedeli ilgili belediye hesabına <strong>doğrudan kendisi ödeyecektir</strong>.
-              </p>
-            )}
-            {params.parkingFeeMode === 'included' && (
-              <p className={`text-[10px] font-medium mt-1 p-2 rounded-lg border ${
-                isDark
-                  ? 'text-emerald-200 bg-emerald-950/60 border-emerald-800/60'
-                  : 'text-emerald-700 bg-emerald-50 border-emerald-100'
-              }`}>
-                Bu tutar resmi idari harçlar kapsamında <strong>müteahhit teklif bütçesine dahil edilmiştir</strong>. Ruhsat aşamasında bu harç müteahhit tarafından ödenecektir.
-              </p>
-            )}
-          </div>
+          </details>
         )}
 
     </div>

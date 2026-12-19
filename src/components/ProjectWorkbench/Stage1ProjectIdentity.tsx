@@ -46,41 +46,41 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
   const bgCard = isDark
     ? 'bg-slate-900 border-slate-800'
     : isGray
-    ? 'bg-white border-slate-300'
-    : 'bg-white border-slate-200/90 shadow-xs';
+    ? 'bg-white border-stone-300'
+    : 'bg-white border-stone-200/90 arch-card';
   const subSurface = isDark
     ? 'bg-slate-950/60 border-slate-800'
     : isGray
-    ? 'bg-slate-50 border-slate-300'
-    : 'bg-slate-50/70 border-slate-200/80';
-  const textTitle = isDark ? 'text-slate-100' : 'text-slate-900';
-  const textBody = isDark ? 'text-slate-300' : 'text-slate-700';
-  const textMuted = isDark ? 'text-slate-400' : 'text-slate-500';
+    ? 'bg-stone-50 border-stone-300'
+    : 'bg-stone-50/75 border-stone-200/80';
+  const textTitle = isDark ? 'text-slate-100' : 'text-zinc-900';
+  const textBody = isDark ? 'text-slate-300' : 'text-zinc-700';
+  const textMuted = isDark ? 'text-slate-400' : 'text-stone-500';
   const dividerClass = isDark
     ? 'border-slate-800'
     : isGray
-    ? 'border-slate-300'
-    : 'border-slate-200/80';
+    ? 'border-stone-300'
+    : 'border-stone-200/80';
   const focusRingClass = isDark
-    ? 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1 focus-visible:ring-offset-slate-900'
-    : 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1';
+    ? 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-1 focus-visible:ring-offset-slate-900'
+    : 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-1';
 
   const inputClass = `w-full min-h-10 text-xs font-semibold px-3.5 py-2.5 rounded-xl border transition-colors focus:outline-hidden focus:ring-2 ${
     isDark
-      ? 'bg-slate-950 text-slate-100 border-slate-700 placeholder:text-slate-500 focus:border-indigo-400 focus:ring-indigo-500/20'
-      : 'bg-white text-slate-900 border-slate-300 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-indigo-500/20'
+      ? 'bg-slate-950 text-slate-100 border-slate-700 placeholder:text-slate-500 focus:border-amber-400 focus:ring-amber-400/20'
+      : 'bg-white text-zinc-900 border-stone-300 placeholder:text-stone-400 focus:border-zinc-900 focus:ring-zinc-900/10'
   }`;
 
   const smallNumInputClass = `w-20 min-h-9 text-xs font-mono font-bold tabular-nums px-2.5 py-1.5 rounded-lg border text-center transition-colors focus:outline-hidden focus:ring-2 ${
     isDark
-      ? 'bg-slate-950 text-slate-100 border-slate-700 focus:border-indigo-400 focus:ring-indigo-500/20'
-      : 'bg-white text-slate-900 border-slate-300 focus:border-indigo-500 focus:ring-indigo-500/20'
+      ? 'bg-slate-950 text-slate-100 border-slate-700 focus:border-amber-400 focus:ring-amber-400/20'
+      : 'bg-white text-zinc-900 border-stone-300 focus:border-zinc-900 focus:ring-zinc-900/10'
   }`;
 
   const selectClass = `min-h-9 text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors focus:outline-hidden focus:ring-2 ${
     isDark
-      ? 'bg-slate-950 text-slate-100 border-slate-700 focus:border-indigo-400 focus:ring-indigo-500/20'
-      : 'bg-white text-slate-900 border-slate-300 focus:border-indigo-500 focus:ring-indigo-500/20'
+      ? 'bg-slate-950 text-slate-100 border-slate-700 focus:border-amber-400 focus:ring-amber-400/20'
+      : 'bg-white text-zinc-900 border-stone-300 focus:border-zinc-900 focus:ring-zinc-900/10'
   }`;
 
   const activeProjectType = resolveSelectedProjectType(params);
@@ -344,13 +344,13 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
                   className={`min-h-[96px] p-3.5 rounded-xl border text-left transition-colors cursor-pointer flex flex-col justify-between gap-2.5 ${focusRingClass} ${
                     isSel
                       ? isDark
-                        ? 'bg-indigo-500/15 border-indigo-400 ring-1 ring-indigo-400/30'
-                        : 'bg-indigo-50/45 border-indigo-600 ring-1 ring-indigo-500/20'
+                        ? 'bg-amber-500/12 border-amber-400 ring-1 ring-amber-400/30'
+                        : 'bg-zinc-900 border-zinc-900 text-white shadow-xs'
                       : isDark
                       ? 'bg-slate-950/60 hover:bg-slate-800/80 border-slate-800 hover:border-slate-700'
                       : isGray
-                      ? 'bg-slate-50/80 hover:bg-slate-100 border-slate-300 hover:border-indigo-400'
-                      : 'bg-white hover:bg-slate-50 border-slate-200 hover:border-indigo-300'
+                      ? 'bg-stone-50/80 hover:bg-stone-100 border-stone-300 hover:border-zinc-700'
+                      : 'bg-white hover:bg-stone-50/90 border-stone-200 hover:border-zinc-400'
                   }`}
                 >
                   <div>
@@ -359,8 +359,8 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
                         className={`text-xs font-bold ${
                           isSel
                             ? isDark
-                              ? 'text-indigo-200'
-                              : 'text-indigo-950'
+                              ? 'text-amber-200'
+                              : 'text-white'
                             : textTitle
                         }`}
                       >
@@ -369,12 +369,16 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
                       {isSel && (
                         <CheckCircle2
                           className={`w-4 h-4 shrink-0 ${
-                            isDark ? 'text-indigo-300' : 'text-indigo-600'
+                            isDark ? 'text-amber-400' : 'text-amber-400'
                           }`}
                         />
                       )}
                     </div>
-                    <p className={`text-xs mt-1 leading-snug ${textBody}`}>
+                    <p
+                      className={`text-xs mt-1 leading-snug ${
+                        isSel && !isDark ? 'text-zinc-300' : textBody
+                      }`}
+                    >
                       {type.desc}
                     </p>
                   </div>
@@ -382,8 +386,8 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
                     className={`pt-2 border-t text-[11px] leading-snug ${
                       isSel
                         ? isDark
-                          ? 'border-indigo-500/30 text-indigo-300'
-                          : 'border-indigo-200/80 text-indigo-800'
+                          ? 'border-amber-500/30 text-amber-200/90'
+                          : 'border-zinc-700 text-amber-300'
                         : `${dividerClass} ${textMuted}`
                     }`}
                   >
@@ -563,7 +567,7 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <FileCheck2
-              className={`w-4 h-4 ${isDark ? 'text-indigo-300' : 'text-indigo-600'}`}
+              className={`w-4 h-4 ${isDark ? 'text-amber-400' : 'text-amber-700'}`}
             />
             <h3
               id="stage1-recipient-preview-heading"
@@ -583,8 +587,8 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
             isDark
               ? 'divide-slate-800'
               : isGray
-              ? 'divide-slate-300'
-              : 'divide-slate-200/80'
+              ? 'divide-stone-300'
+              : 'divide-stone-200/80'
           }`}
         >
           <div className="px-4 py-3 grid grid-cols-1 sm:grid-cols-[200px_1fr] gap-1 sm:gap-4 text-xs">
@@ -642,10 +646,12 @@ export const Stage1ProjectIdentity: React.FC<Stage1ProjectIdentityProps> = ({
             onClick={onNextStage}
             className={`min-h-10 px-4 py-2 rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer shrink-0 ${focusRingClass} ${
               stage2Ready
-                ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                ? isDark
+                  ? 'bg-zinc-100 hover:bg-white text-zinc-950'
+                  : 'bg-zinc-900 hover:bg-zinc-800 text-white'
                 : isDark
                 ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
-                : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300'
+                : 'bg-stone-100 hover:bg-stone-200 text-zinc-700 border border-stone-300'
             }`}
           >
             <span>2. Aşama: Arsa ve İmar Analizi</span>
