@@ -7,7 +7,7 @@ import { USDZExporter } from 'three/examples/jsm/exporters/USDZExporter.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import {
 RotateCcw,
-Layers,Camera,
+Layers,
 Compass,
 Download,Box,Smartphone,
 Sparkles,Bug,
@@ -31,7 +31,6 @@ computePolygonEdgeBasis,
 filterValidRoads,
 computeRoadPlacement
 } from '../utils/buildingGeometryClamp';
-import { PhotorealisticRenderModal } from './PhotorealisticRenderModal';
 
 // Safe geometry constructors to completely prevent any NaN/null/zero bounding sphere errors in Three.js
 function safeBox(w: number, h: number, d: number, ws: number = 1, hs: number = 1, ds: number = 1): THREE.BoxGeometry {
@@ -723,7 +722,6 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
   const [exportFeedback, setExportFeedback] = useState<string | null>(null);
   const [isColorQuickPickerOpen, setIsColorQuickPickerOpen] = useState<boolean>(false);
   const [isAutoRotate, setIsAutoRotate] = useState<boolean>(false);
-  const [isPhotorealisticModalOpen, setIsPhotorealisticModalOpen] = useState<boolean>(false);
   const [activeLightingPreset, setActiveLightingPreset] = useState<LightingPresetType>('sunset');
 
   const lightingMode = sceneAppearance?.lightingMode ?? localLightingMode;
@@ -5170,15 +5168,6 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  aria-label="Sunum stüdyosu ve render al"
-                  onClick={() => setIsPhotorealisticModalOpen(true)}
-                  className={`min-h-9 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer ${hudFocusRing}`}
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>Render</span>
-                </button>
-                <button
-                  type="button"
                   aria-label="3D görüntüyü PNG olarak indir"
                   onClick={handleDownloadSnapshot}
                   className={`min-h-9 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1 cursor-pointer ${hudControlBtn} ${hudFocusRing}`}
@@ -5559,20 +5548,6 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
             ))}
           </div>
 
-          {/* Fotogerçekçi Stüdyo Render */}
-          <div className={`flex flex-col gap-1 p-1.5 rounded-2xl border shadow-lg ${isDark ? 'bg-slate-900/95 border-amber-500/70' : 'bg-white/95 border-amber-400'}`}>
-            <button
-              type="button"
-              aria-label="Sunum stüdyosu ve yüksek çözünürlüklü render al"
-              onClick={() => setIsPhotorealisticModalOpen(true)}
-              className={`p-2 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-indigo-600 hover:from-amber-400 hover:to-indigo-500 text-white shadow-md shadow-amber-500/25 transition-all flex flex-col items-center gap-0.5 cursor-pointer ${hudFocusRing}`}
-              title="Sunum Stüdyosu & Yüksek Çözünürlüklü Render Al"
-            >
-              <Camera className="w-4 h-4" />
-              <span className="text-[8px] font-black uppercase tracking-wider">RENDER</span>
-            </button>
-          </div>
-
           {/* Visibility & Offer Attach tools */}
           <div className={`flex flex-col gap-1 p-1.5 rounded-2xl border shadow-md ${hudSurface}`}>
             {!presentationMode && (
@@ -5792,26 +5767,6 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
           </div>
         </div>
       )}
-
-      {/* 📸 Fotogerçekçi 4K Stüdyo & AI ArchViz Render Modal */}
-      <PhotorealisticRenderModal
-        isOpen={isPhotorealisticModalOpen}
-        onClose={() => setIsPhotorealisticModalOpen(false)}
-        params={params}
-        projectName={projectName}
-        projectAddress={projectAddress}
-        getCanvasDataUrl={getCanvasDataUrl}
-        onAttachToOffer={onAttachToOffer}
-        onApplyFacadeStyle={(style) => {
-          onUpdateFacadeStyle?.(style);
-        }}
-        onApplyLightingPreset={(preset) => {
-          handleApplyLightingPreset(preset);
-        }}
-        onApplyCameraPreset={(preset) => applyCameraPreset(preset, true)}
-        currentLightingPreset={effectiveLightingPreset}
-        currentSunTimeHour={sunTimeHour}
-      />
     </div>
     </div>
   );

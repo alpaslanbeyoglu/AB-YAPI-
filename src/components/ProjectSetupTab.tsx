@@ -220,7 +220,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
     if (onStepChange) onStepChange(step);
   };
 
-  const [stage5SubView, setStage5SubView] = useState<'spec' | 'takeoff' | 'comfort'>('spec');
+  const [stage5SubView, setStage5SubView] = useState<'spec' | 'comfort'>('spec');
   const [stage6SubView, setStage6SubView] = useState<'cost' | 'admin_report'>('cost');
   const [stage8SubView, setStage8SubView] = useState<'offer' | 'contract'>('offer');
   const [stage8NavTick, setStage8NavTick] = useState<number>(0);
@@ -2231,14 +2231,13 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
         />
       )}
 
-      {/* 6. AŞAMA: TEKNİK ŞARTNAME VE METRAJ */}
+      {/* 6. AŞAMA: TEKNİK ŞARTNAME */}
       {workbenchStage === 6 && (
         <div className="space-y-4 animate-fade-in">
           <div className={`${bgCard} rounded-2xl p-2 border shadow-xs flex flex-wrap items-center justify-between gap-2`}>
             <div role="tablist" aria-label="6. Aşama alt görünümleri" className="flex flex-wrap items-center gap-1.5">
               {[
                 { id: 'spec' as const, label: 'Teknik Şartname', icon: FileText },
-                { id: 'takeoff' as const, label: 'Metraj ve Keşif Cetveli', icon: FileSpreadsheet },
                 { id: 'comfort' as const, label: `Konfor ve İnovatif Donanımlar (${activeComfortStats.count}/10)`, icon: Sparkles },
               ].map((tab) => {
                 const Icon = tab.icon;
@@ -2284,17 +2283,6 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
               params={params}
               results={results}
               theme={theme}
-            />
-          )}
-
-          {stage5SubView === 'takeoff' && (
-            <CostDetailsTab
-              params={params}
-              results={results}
-              theme={theme}
-              viewMode="takeoff"
-              onChangeParams={onChangeParams}
-              onCalculate={onCalculate}
             />
           )}
         </div>
@@ -3292,7 +3280,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setStage5SubView('takeoff');
+                      setStage5SubView('spec');
                       goToStage(6);
                     }}
                     className={`min-h-10 text-xs font-bold px-3.5 py-2 rounded-xl border whitespace-nowrap transition-colors cursor-pointer ${focusRingClass} ${
@@ -3301,7 +3289,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                         : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
                     }`}
                   >
-                    ← Metraj Cetveli (6. Aşama)
+                    ← Teknik Şartname (6. Aşama)
                   </button>
                   <button
                     type="button"
@@ -3443,7 +3431,6 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                     params={params}
                     results={results}
                     theme={theme}
-                    viewMode="cost"
                     onChangeParams={onChangeParams}
                     onCalculate={onCalculate}
                   />

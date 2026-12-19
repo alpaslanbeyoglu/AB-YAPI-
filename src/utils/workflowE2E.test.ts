@@ -25,7 +25,6 @@ findForbiddenCustomerKeys,
 generateCustomerWhatsAppSummary,
 } from './customerOfferBoundary';
 import { generateOfferHtmlFromPayload } from './offerReportExport';
-import { computeDualOffer } from './dualOfferUtils';
 import {
 buildContractDocumentModel,
 renderContractDocumentHtml,
@@ -615,13 +614,9 @@ describe('Genel İşleyiş E2E — Faz 2: 6–8. Aşamalar (Şartname, Metraj, M
     expect(offerOwner1.assignedUnitsSummary).toContain('Zemin+Bodrum Eklentili');
     expect(offerOwner1.usedGrantAmount).toBeGreaterThan(0);
 
-    // 8B. İkili Teklif (Baz / Plus) tutarlılığı — dükkan konut konfor farkından muaf
-    const dual = computeDualOffer(params);
-    expect(dual.customerPlusGrandTotal).toBeGreaterThan(dual.customerBaseGrandTotal);
-    expect(dual.customerPlusFlatShare).toBeGreaterThan(dual.customerBaseFlatShare);
-    expect(dual.plusShopShare).toBe(dual.baseShopShare);
-    expect(offerPayload.dualOffer).not.toBeNull();
-    expect(offerPayload.dualOffer!.customerPlusGrandTotal).toBe(dual.customerPlusGrandTotal);
+    // 8B. Eski çift teklif seçimi yeni belgenin tekli akışını değiştirmez
+    expect(offerPayload.presentation.mode).toBe('single');
+    expect(offerPayload.dualOffer).toBeNull();
 
     // 8C. Müşteri HTML ve WhatsApp çıktıları temiz ve tutarlı
     const offerHtml = generateOfferHtmlFromPayload(offerPayload);

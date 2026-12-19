@@ -218,7 +218,7 @@ function getUpstreamChangeHint(stage: number): string {
     return 'Arsa oturumu veya kat planı güncellendiği için 3D model geometrisi otomatik yenilendi.';
   }
   if (stage === 6) {
-    return 'Yapı ölçüleri veya model değiştiği için teknik şartname ve metraj özetini gözden geçirin.';
+    return 'Yapı ölçüleri veya model değiştiği için teknik şartnameyi gözden geçirin.';
   }
   if (stage === 7) {
     return 'Mimari alanlar veya malik paylaşımı güncellendi; birim m² fiyatları ve maliyet fizibilitesini kontrol edin.';

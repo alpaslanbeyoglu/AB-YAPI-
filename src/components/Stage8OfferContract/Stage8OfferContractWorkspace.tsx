@@ -530,7 +530,6 @@ export const Stage8OfferContractWorkspace: React.FC<Stage8OfferContractWorkspace
           saved3DPreview={saved3DPreview}
           uploadFeedback={uploadFeedback}
           onUpdateParam={handleUpdateParam}
-          onUpdateAllParams={handleUpdateAllParams}
           onSelectWorkbenchStage={onSelectWorkbenchStage}
           onUploadFiles={handleUploadFiles}
           onAttach3DPreview={handleAttach3DPreview}

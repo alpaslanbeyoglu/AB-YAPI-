@@ -8,12 +8,10 @@ OfferVersionSnapshot,
 OfferStatusHistoryEntry,
 CustomerOfferPayload,
 CustomerOfferInnovativeOption,
-CustomerOfferDualData,
 CustomerOfferLandownerRow,
 CustomerOfferUnitRow,
 } from '../types';
 import { getAcOptionById } from './acOptions';
-import { computeDualOffer } from './dualOfferUtils';
 import { getCompletedProjectsText } from './completedProjectsData';
 import { sanitizeCustomerMessageText } from './textSanitizer';
 import { OFFER_SCOPE_COST_ITEMS } from './offerScope';
@@ -350,8 +348,7 @@ function formatFloorLabel(floorNum?: number, ft?: string, hasBasementAnnex?: boo
 }
 
 function buildCustomerInnovativeOptions(
-  params: ProjectParams,
-  isDualOffer: boolean
+  params: ProjectParams
 ): CustomerOfferInnovativeOption[] {
   const currentAc = getAcOptionById(params.acType || '18k_btu');
   const allOptions: CustomerOfferInnovativeOption[] = [
@@ -452,53 +449,7 @@ function buildCustomerInnovativeOptions(
     },
   ];
 
-  // Tekli Paket modunda yalnızca seçilen pakete dahil donanımlar sunulur;
-  // seçilmemiş Plus özellikleri "Opsiyonel Donanım / Upgrade" olarak gösterilmez.
-  if (!isDualOffer) {
-    return allOptions
-      .filter((opt) => opt.included)
-      .map((opt) => ({
-        ...opt,
-        statusLabel: 'Teklife Dahil',
-      }));
-  }
-
-  return allOptions;
-}
-
-const DUAL_FEATURE_ID_TO_PLUS_KEY: Record<
-  string,
-  keyof NonNullable<ProjectParams['plusOfferFeatures']>
-> = {
-  heating: 'underfloorHeating',
-  ac: 'acOption',
-  water: 'waterFiltration',
-  thermostatic_mixer: 'thermostaticShowerMixer',
-  linear_drain: 'linearShowerDrain',
-  bathroom_fan: 'bathroomHumidityFan',
-  touchless_kitchen: 'touchlessKitchenFaucet',
-  smart_door_lock: 'smartDoorLock',
-  smart_home: 'smartHome',
-  generator: 'generator',
-  porcelain_countertop: 'porcelainCountertop',
-};
-
-/**
- * İki seçenekli (Baz + Plus) teklifte, kullanıcının Plus paket için seçtiği
- * özellik kimliklerini (dualOfferUtils feature id) döndürür.
- * getPlusParams() ile birebir aynı iş kuralını uygular: ilgili anahtar false değilse seçilidir.
- */
-export function resolveSelectedDualFeatureIds(
-  plusOfferFeatures?: ProjectParams['plusOfferFeatures']
-): Set<string> {
-  const selected = new Set<string>();
-  const feats = plusOfferFeatures || {};
-  for (const [featureId, plusKey] of Object.entries(DUAL_FEATURE_ID_TO_PLUS_KEY)) {
-    if (feats[plusKey] !== false) {
-      selected.add(featureId);
-    }
-  }
-  return selected;
+  return allOptions.filter((opt) => opt.included).map((opt) => ({ ...opt, statusLabel: 'Teklife Dahil' }));
 }
 
 /**
@@ -744,40 +695,6 @@ export function buildCustomerOfferPayload(
     return row;
   });
 
-  const isDualOffer = params.offerPresentationMode === 'dual';
-  let dualOffer: CustomerOfferDualData | null = null;
-  if (isDualOffer) {
-    const rawDual = computeDualOffer(params);
-    const selectedDualFeatureIds = resolveSelectedDualFeatureIds(params.plusOfferFeatures);
-    // Yalnızca müşteriye ait alanları ve kullanıcının Plus için seçtiği özellikleri projekte et
-    dualOffer = {
-      baseTitle: rawDual.baseTitle,
-      plusTitle: rawDual.plusTitle,
-      customerBaseGrandTotal: rawDual.customerBaseGrandTotal,
-      customerPlusGrandTotal: rawDual.customerPlusGrandTotal,
-      customerFlatDelta: rawDual.customerFlatDelta,
-      customerTotalCostDiff: rawDual.customerTotalCostDiff,
-      customerBaseFlatShare: rawDual.customerBaseFlatShare,
-      customerPlusFlatShare: rawDual.customerPlusFlatShare,
-      customerBaseShopShare: rawDual.baseShopShare,
-      customerPlusShopShare: rawDual.plusShopShare,
-      customerBaseNetDebtPerFlat: rawDual.customerBaseNetDebtPerFlat,
-      customerPlusNetDebtPerFlat: rawDual.customerPlusNetDebtPerFlat,
-      hasShops: rawDual.hasShops,
-      features: rawDual.features
-        .filter((f) => selectedDualFeatureIds.has(f.id))
-        .map((f) => ({
-          id: f.id,
-          name: f.name,
-          icon: f.icon,
-          baseIncluded: f.baseIncluded,
-          baseSpec: f.baseSpec,
-          plusIncluded: f.plusIncluded,
-          plusSpec: f.plusSpec,
-        })),
-    };
-  }
-
   const paymentPlanType = params.paymentPlanType || 'stages';
   const installmentCount = params.installmentCount || 12;
   const paymentPlanLabel =
@@ -952,7 +869,7 @@ export function buildCustomerOfferPayload(
       parkingBirimBedeli: Math.round(results.parkingBirimBedeli || 0),
     },
     presentation: {
-      mode: isDualOffer ? 'dual' : 'single',
+      mode: 'single',
       showIntroPresentation: Boolean(params.showIntroPresentation),
       introText: (params.introExplanation || DEFAULT_INTRO_TEXT).trim(),
       showCompanyHistory: Boolean(params.showCompanyHistory),
@@ -965,7 +882,7 @@ export function buildCustomerOfferPayload(
       showTechnicalSummary: params.showTechnicalSummary !== false,
       showQualityStandards: params.showQualityStandards !== false,
       showInnovativeOptions: params.showInnovativeOptions !== false,
-      showDualOfferMatrix: params.showDualOfferMatrix !== false,
+      showDualOfferMatrix: false,
       showFinancialSummary: params.showFinancialSummary !== false,
       showPaymentTimeline: params.showPaymentTimeline !== false,
       showInflationGuaranteeNotice: params.showInflationGuaranteeNotice !== false,
@@ -978,8 +895,8 @@ export function buildCustomerOfferPayload(
       showLegalTaahhut: params.showLegalTaahhut !== false,
       showContractorSignature: params.showContractorSignature !== false,
     },
-    innovativeOptions: buildCustomerInnovativeOptions(params, isDualOffer),
-    dualOffer,
+    innovativeOptions: buildCustomerInnovativeOptions(params),
+    dualOffer: null,
     publicNotes: (params.customContractNotes || '').trim(),
     additionalClauses: (params.additionalOfferClauses || [])
       .map((c) => c.trim())

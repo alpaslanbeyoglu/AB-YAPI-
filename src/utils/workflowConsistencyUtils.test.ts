@@ -6,7 +6,6 @@ calculateUnitAreaBreakdown,
 synchronizeFlats,
 } from './calculatorEngine';
 import { DEFAULT_BUILDING_PARAMS,calculateBuildingMetrics } from './buildingModelUtils';
-import { DUAL_OFFER_NAMING_PRESETS,computeDualOffer } from './dualOfferUtils';
 import { evaluateZoningAudit } from './zoningAudit';
 import {
 resolveProjectProgressKeys,
@@ -87,7 +86,7 @@ describe('FAZ 3 / UYGULAMA 1: Kritik Veri Tutarlılığı Regresyon Testleri (K-
         state = applyCalculatorParamsUpdate(state, { [key]: value });
       };
 
-      const preset = DUAL_OFFER_NAMING_PRESETS.find((p) => p.id === 'gumus_altin')!;
+      const preset = { id: 'gumus_altin' as const, baseTitle: 'Gümüş Paket', plusTitle: 'Altın Paket' };
       updateParam('offerNamingPreset', preset.id);
       updateParam('baseOfferTitle', preset.baseTitle);
       updateParam('plusOfferTitle', preset.plusTitle);
@@ -2297,22 +2296,14 @@ describe('Hesaplama Tutarlılığı & Sınır Koşulu Denetim Testleri', () => {
     expect(taksField?.val).toContain(`Emsal): ${(calc.totalArea / (project.landArea || 1)).toFixed(2)}`);
   });
 
-  it('dualOfferUtils contractorShare modunda Plus kârını sadece malikten tahsil edilen net tutardan hesaplar', () => {
-    const state = createSampleProject({
-      floorCount: 3,
-      flatsPerFloor: 2,
-      projectModel: 'contractorShare',
-      contractorFlatIds: [5, 6],
-      plusOfferFeatures: { underfloorHeating: true },
-      plusOfferCustomFlatDelta: 100000,
-    });
-    const dual = computeDualOffer(state);
-    expect(dual.contractorFlatsCount).toBe(2);
-    expect(dual.ownerFlatsCount).toBe(4);
-    expect(dual.plusProfitAmount).toBe(Math.round(dual.baseProfitAmount + dual.netContractorBalance));
-
-    const offerPayload = buildCustomerOfferPayload(state, calculateProject(state));
-    expect(findForbiddenCustomerKeys(offerPayload)).toEqual([]);
+  it('Eski Plus ayarları kat karşılığı teklifinin maliyet, malik ve gizlilik sınırını değiştirmez', () => {
+    const state = createSampleProject({ floorCount: 3, flatsPerFloor: 2, projectModel: 'contractorShare', contractorFlatIds: [5, 6], offerPresentationMode: 'dual', plusOfferFeatures: { underfloorHeating: true }, plusOfferCustomFlatDelta: 100000 });
+    const results = calculateProject(state);
+    const offer = buildCustomerOfferPayload(state, results);
+    expect(offer.presentation.mode).toBe('single');
+    expect(offer.dualOffer).toBeNull();
+    expect(offer.pricing.grandTotal).toBe(Math.round(results.grandTotal));
+    expect(findForbiddenCustomerKeys(offer)).toEqual([]);
   });
 
   it('buildSpecificationParticipationRows her bağımsız bölümün maliki, T.C./VKN, niteliği ve alanını kendi kaydından çözer', () => {

@@ -50,7 +50,6 @@ interface CostDetailsTabProps {
   theme?: AppTheme;
   onChangeParams?: (newParams: ProjectParams | Partial<ProjectParams>) => void;
   onCalculate?: () => void;
-  viewMode?: 'full' | 'takeoff' | 'cost';
 }
 
 interface CostGroup {
@@ -79,7 +78,6 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
   theme = 'light',
   onChangeParams,
   onCalculate,
-  viewMode = 'full',
 }) => {
   const { profile: companyProfile, updateProfile: updateCompanyProfile } = useCompanyProfile();
   const updateParam = <K extends keyof ProjectParams>(key: K, value: ProjectParams[K]) => {
@@ -111,14 +109,10 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
   const [currency, setCurrency] = useState<'TL' | 'USD'>('TL');
   const [activeChart, setActiveChart] = useState<'donut' | 'stacked'>('donut');
   const [hoveredData, setHoveredData] = useState<{ label: string; value: number; percent: number } | null>(null);
-  const [filterCategory, setFilterCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isCostSettingsOpen, setIsCostSettingsOpen] = useState(false);
   const [activeSettingsTab, setActiveSettingsTab] = useState<'kaba' | 'ince' | 'tesisat' | 'resmi' | 'ortak' | 'guvence'>('kaba');
   const [isSimulatorOpen, setIsSimulatorOpen] = useState(false);
-  const [showTakeoffInCostView, setShowTakeoffInCostView] = useState(false);
-  const isTakeoffOnly = viewMode === 'takeoff';
-  const isCostOnly = viewMode === 'cost';
 
   // Inline commodity card persistent price editing state
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
@@ -250,7 +244,6 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
 
   const donutSvgRef = useRef<SVGSVGElement>(null);
   const stackedSvgRef = useRef<SVGSVGElement>(null);
-  const takeoffTableRef = useRef<HTMLDivElement>(null);
   const costSettingsRef = useRef<HTMLDivElement>(null);
 
   const handleToggleCostSettings = () => {
@@ -804,37 +797,17 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
   // Filtered items based on active filter category and search query
   const filteredItems = useMemo(() => {
     return materialItems.filter((item) => {
-      const matchCategory = filterCategory === 'all' || item.category === filterCategory;
       const matchSearch =
         searchQuery.trim() === '' ||
         item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         item.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
         item.id.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchCategory && matchSearch;
+      return matchSearch;
     });
-  }, [materialItems, filterCategory, searchQuery]);
+  }, [materialItems, searchQuery]);
 
-  const isFiltered = filterCategory !== 'all' || searchQuery.trim().length > 0;
-  const filteredTotal = useMemo(
-    () => filteredItems.reduce((sum, item) => sum + item.total, 0),
-    [filteredItems]
-  );
-  const filteredSharePercent = totalSum > 0 ? (filteredTotal / totalSum) * 100 : 0;
   const safeManualExtraCost = Math.max(0, Number(params.manualEqualExtraCost) || 0);
   const netConstructionBudget = Math.max(0, totalSum - safeManualExtraCost);
-
-  const handleSelectCategoryFromChart = (categoryKey: string, toggleOffIfSame = false) => {
-    setFilterCategory((prev) => {
-      const next = toggleOffIfSame && prev === categoryKey ? 'all' : categoryKey;
-      if (isCostOnly && next !== 'all') {
-        setShowTakeoffInCostView(true);
-        window.setTimeout(() => {
-          takeoffTableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }, 60);
-      }
-      return next;
-    });
-  };
 
   // 2. D3 Chart Renderers
   useEffect(() => {
@@ -878,7 +851,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
         .attr('fill', (d) => d.data.color)
         .attr('stroke', isDark ? '#0f172a' : '#ffffff')
         .attr('stroke-width', 2.5)
-        .style('cursor', 'pointer')
+        .style('cursor', 'default')
         .style('transition', 'all 0.2s ease');
 
       paths
@@ -903,9 +876,6 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             .attr('stroke-width', 2.5);
 
           setHoveredData(null);
-        })
-        .on('click', function (event, d) {
-          handleSelectCategoryFromChart(d.data.key, true);
         });
     }
 
@@ -955,7 +925,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
         .attr('width', (d: any) => Math.max(0, x(d[1]) - x(d[0])))
         .attr('height', y.bandwidth())
         .attr('rx', 3)
-        .style('cursor', 'pointer')
+        .style('cursor', 'default')
         .on('mouseenter', (event, d: any) => {
           const totalVal = d.data.material + d.data.labor;
           setHoveredData({
@@ -964,10 +934,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             percent: totalSum > 0 ? ((totalVal / rate) / totalSum) * 100 : 0,
           });
         })
-        .on('mouseleave', () => setHoveredData(null))
-        .on('click', (event, d: any) => {
-          handleSelectCategoryFromChart(d.data.key, true);
-        });
+        .on('mouseleave', () => setHoveredData(null));
 
       // Y-Axis
       const yAxisGroup = g.append('g')
@@ -1005,32 +972,6 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
     }
   }, [activeChart, costGroups, totalSum, rate, isDark]);
 
-  // Export to CSV
-  const handleExportCsv = () => {
-    const headers = ['Kalem Kodu', 'Grup', 'Açıklama', 'Miktar', 'Birim', 'Birim Fiyat (' + sym + ')', 'Toplam Tutar (' + sym + ')', 'İşçilik Oranı (%)'];
-    const rows = materialItems.map((item) => [
-      item.id.toUpperCase(),
-      getCategoryName(item.category),
-      `"${item.name.replace(/"/g, '""')}"`,
-      item.quantity,
-      item.unit,
-      Math.round(item.unitPrice * rate),
-      Math.round(item.total * rate),
-      item.laborShare,
-    ]);
-
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\r\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `Insaat_Maliyet_Metraj_Cetveli_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
   // Canonical A4 HTML for Preview, Print, and PDF (identical across all 3 channels)
   const generateCostTableHtml = () => {
     const compTitle = escapeHtml(companyProfile?.companyName || 'AB YAPI');
@@ -1053,52 +994,13 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
       })
       .join('');
 
-    const rowsHtml = filteredItems
-      .map((item) => {
-        const share = totalSum > 0 ? (item.total / totalSum) * 100 : 0;
-        return `<tr>
-          <td style="padding:7px;border:1px solid #cbd5e1;font-family:monospace;">${escapeHtml(item.id.toUpperCase())}</td>
-          <td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(getCategoryName(item.category))}</td>
-          <td style="padding:7px;border:1px solid #cbd5e1;font-weight:600;">${escapeHtml(item.name)}</td>
-          <td style="padding:7px;border:1px solid #cbd5e1;text-align:right;font-variant-numeric:tabular-nums;">${item.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} ${escapeHtml(item.unit)}</td>
-          <td style="padding:7px;border:1px solid #cbd5e1;text-align:right;font-variant-numeric:tabular-nums;">${sym}${(item.unitPrice * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</td>
-          <td style="padding:7px;border:1px solid #cbd5e1;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;">${sym}${(item.total * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</td>
-          <td style="padding:7px;border:1px solid #cbd5e1;text-align:right;font-variant-numeric:tabular-nums;">%${share.toFixed(1)}</td>
-        </tr>`;
-      })
-      .join('');
-
-    const filterSummaryParts: string[] = [];
-    if (filterCategory !== 'all') filterSummaryParts.push(`Grup: ${getCategoryName(filterCategory)}`);
-    if (searchQuery.trim()) filterSummaryParts.push(`Arama: "${searchQuery.trim()}"`);
-    const filterMetaHtml = filterSummaryParts.length > 0
-      ? ` · Aktif Filtre: ${escapeHtml(filterSummaryParts.join(' / '))}`
-      : '';
-
-    const tfootRowsHtml = isFiltered
-      ? `<tr>
-          <td colspan="5">Filtrelenen Kalemler Ara Toplamı (${filteredItems.length} kalem)</td>
-          <td class="num">${sym}${(filteredTotal * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</td>
-          <td class="num">%${filteredSharePercent.toFixed(1)}</td>
-        </tr>
-        <tr>
-          <td colspan="5">${safeManualExtraCost > 0 ? `Genel Toplam (Net İmalat: ${sym}${(netConstructionBudget * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} + Ortak Ek Gider: ${sym}${(safeManualExtraCost * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })})` : 'Kârsız İnşaat İmalat Cetveli Genel Toplamı'}</td>
-          <td class="num">${sym}${(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</td>
-          <td class="num">%100,0</td>
-        </tr>`
-      : `<tr>
-          <td colspan="5">${safeManualExtraCost > 0 ? `Kârsız İmalat + Ortak Ek Gider Genel Toplamı (Net İmalat: ${sym}${(netConstructionBudget * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })})` : 'Kârsız İnşaat İmalat Cetveli Genel Toplamı'}</td>
-          <td class="num">${sym}${(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}</td>
-          <td class="num">%100,0</td>
-        </tr>`;
-
     const hasParkingNotice = params.parkingFeeMode && params.parkingFeeMode !== 'none' && (results.parkingFeeActual || 0) > 0;
 
     return `<!DOCTYPE html>
 <html lang="tr">
 <head>
   <meta charset="UTF-8">
-  <title>${compTitle} - Maliyet ve Metraj Cetveli</title>
+  <title>${compTitle} - Maliyet Özeti</title>
   <style>
     @page { size: A4 portrait; margin: 12mm; }
     * { box-sizing: border-box; }
@@ -1120,8 +1022,8 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
 </head>
 <body>
   <section data-print-section="header" data-print-label="Proje Başlığı ve Maliyet Künyesi" data-print-required="true">
-    <h1>${compTitle} — İnşaat Maliyet ve Metraj Cetveli (${currency})</h1>
-    <div class="meta">Proje: ${projectAddr} · Tarih: ${calcDate} · Toplam Alan: ${totalArea.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} m² · Kur: ${effectiveUsdRate.toFixed(2)} TL/$${filterMetaHtml}</div>
+    <h1>${compTitle} — İnşaat Maliyet Özeti (${currency})</h1>
+    <div class="meta">Proje: ${projectAddr} · Tarih: ${calcDate} · Toplam Alan: ${totalArea.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} m² · Kur: ${effectiveUsdRate.toFixed(2)} TL/$</div>
   </section>
 
   <section data-print-section="kpi_summary" data-print-label="Özet Maliyet ve Grup Dağılımı">
@@ -1162,25 +1064,6 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
     </table>
   </section>
 
-  <section data-print-section="takeoff_table" data-print-label="İnşaat Malzeme Metraj ve İmalat Cetveli">
-    <h2>2. Detaylı İmalat ve Metraj Cetveli</h2>
-    <table>
-      <thead>
-        <tr>
-          <th>Kod</th>
-          <th>Grup</th>
-          <th>İmalat Kalemi</th>
-          <th class="num">Metraj</th>
-          <th class="num">Birim Fiyat</th>
-          <th class="num">Toplam Tutar</th>
-          <th class="num">Pay</th>
-        </tr>
-      </thead>
-      <tbody>${rowsHtml}</tbody>
-      <tfoot>${tfootRowsHtml}</tfoot>
-    </table>
-  </section>
-
   ${hasParkingNotice ? `
   <section data-print-section="parking_fee" data-print-label="Otopark Harcı Mevzuat Beyanı">
     <div class="notice-box">
@@ -1195,14 +1078,14 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
 
   const handlePrintCostTable = (filteredHtml?: string) => {
     const html = filteredHtml ?? generateCostTableHtml();
-    printHtmlContent(html, `${companyProfile?.companyName || 'AB_YAPI'}_Maliyet_Metraj_Cetveli`);
+    printHtmlContent(html, `${companyProfile?.companyName || 'AB_YAPI'}_Maliyet_Ozeti`);
   };
 
   const handleExportCostPdf = async (filteredHtml?: string) => {
     const html = filteredHtml ?? generateCostTableHtml();
     const safeComp = (companyProfile?.companyName || 'AB_YAPI').replace(/[^a-zA-Z0-9çÇğĞıİöÖşŞüÜ]/g, '_');
     const safeAddr = (params.projectAddress || 'Proje').replace(/[^a-zA-Z0-9çÇğĞıİöÖşŞüÜ]/g, '_').slice(0, 25);
-    const fileName = `${safeComp}_Maliyet_Metraj_Cetveli_${safeAddr}_${new Date().toISOString().slice(0, 10)}.pdf`;
+    const fileName = `${safeComp}_Maliyet_Ozeti_${safeAddr}_${new Date().toISOString().slice(0, 10)}.pdf`;
     await exportHtmlToPdf(html, fileName);
   };
 
@@ -1246,7 +1129,6 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
 
   return (
     <div className="space-y-6 pb-12 animate-fade-in" id="cost-details-container">
-      {!isTakeoffOnly && (
       <>
       {/* 1. TOP HEADER & METRIC BANNER */}
       <div className={`p-6 rounded-2xl border shadow-xs ${cardSurface}`}>
@@ -1258,10 +1140,10 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               </div>
               <div>
                 <h2 className={`text-lg font-bold tracking-tight ${headingText}`}>
-                  Maliyet &amp; Metraj Detay Analizi
+                  Maliyet Analizi
                 </h2>
                 <p className={`text-xs mt-0.5 ${mutedText}`}>
-                  Proje baz fiyatları ile kaba inşaat, ince işler, tesisat ve resmi harçların şeffaf metraj dökümü.
+                  Proje baz fiyatları ile kaba inşaat, ince işler, tesisat ve resmi harçların maliyet dökümü.
                 </p>
               </div>
             </div>
@@ -1318,28 +1200,12 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               )}
             </button>
 
-            {/* CSV Export */}
-            <button
-              type="button"
-              id="btn-export-csv"
-              onClick={handleExportCsv}
-              className={`min-h-10 flex items-center gap-1.5 px-3 py-2 border rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
-                isDark
-                  ? 'bg-emerald-950/50 hover:bg-emerald-900/60 text-emerald-300 border-emerald-700'
-                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
-              }`}
-              title="Metraj cetvelini Excel / CSV olarak indir"
-            >
-              <FileSpreadsheet className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Excel / CSV İndir</span>
-            </button>
-
             {/* Preview / Print / PDF */}
             <PrintAndPdfButtons
               onExportPdf={handleExportCostPdf}
               onPrint={handlePrintCostTable}
               getHtmlContent={generateCostTableHtml}
-              documentTitle="Maliyet ve Metraj Cetveli"
+              documentTitle="Maliyet Özeti"
               theme={theme}
             />
           </div>
@@ -1477,7 +1343,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                   Birim Fiyat &amp; Şantiye Rayiç Yönetim Masası
                 </h3>
                 <p className={`text-[11px] mt-0.5 ${isDark ? 'text-slate-400' : 'text-indigo-800/80'}`}>
-                  Aşağıdaki malzeme ve işçilik birim fiyatlarını güncellediğinizde tüm metraj cetveli ve toplam bütçe anında yeniden hesaplanır.
+                  Aşağıdaki malzeme ve işçilik birim fiyatlarını güncellediğinizde maliyet özeti ve toplam bütçe anında yeniden hesaplanır.
                 </p>
               </div>
               <div className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border shadow-xs shrink-0 ${
@@ -2441,9 +2307,6 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                 <Layers className="w-4 h-4 text-indigo-500" aria-hidden="true" />
                 İmalat Gruplarına Göre Maliyet Dağılımı
               </h3>
-              <p className={`text-[11px] mt-0.5 ${mutedText}`}>
-                Dilimlerin veya grup satırlarının üzerine tıklayarak ilgili imalat grubunun metraj cetvelini filtreleyebilirsiniz.
-              </p>
             </div>
 
             {/* Toggle chart type */}
@@ -2534,27 +2397,12 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               )}
             </div>
 
-            {/* Legend / Category Quick Select */}
+            {/* İmalat grubu özeti */}
             <div className="flex-1 w-full flex flex-col gap-2">
               {costGroups.map((group) => {
                 const percent = totalSum > 0 ? (group.total / totalSum) * 100 : 0;
-                const isSelected = filterCategory === group.key;
                 return (
-                  <button
-                    key={group.key}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => handleSelectCategoryFromChart(group.key, true)}
-                    className={`w-full text-left p-3 rounded-xl border transition-colors cursor-pointer text-xs flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                      isSelected
-                        ? isDark
-                          ? 'border-indigo-500 bg-indigo-950/50'
-                          : 'border-indigo-500 bg-indigo-50/70'
-                        : isDark
-                        ? 'border-slate-700 hover:border-slate-600 bg-slate-800/60'
-                        : 'border-slate-200/80 hover:border-slate-300 bg-slate-50/60'
-                    }`}
-                  >
+                  <div key={group.key} className={"w-full p-3 rounded-xl border text-xs flex items-center justify-between gap-2 " + (isDark ? "border-slate-700 bg-slate-800/60" : "border-slate-200/80 bg-slate-50/60")}>
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className="w-3 h-3 rounded-sm shrink-0" style={{ backgroundColor: group.color }} aria-hidden="true" />
                       <div className="min-w-0">
@@ -2572,7 +2420,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                       </span>
                       <span className={`text-[11px] font-semibold font-mono tabular-nums ${mutedText}`}>%{percent.toFixed(1)}</span>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -3109,254 +2957,6 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
         )}
       </div>
       </>
-      )}
-
-      {isCostOnly && (
-        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs ${subSurface}`}>
-          <div className={bodyText}>
-            <strong className={headingText}>Metraj &amp; Keşif Cetveli ({materialItems.length} kalem):</strong>{' '}
-            6. Aşama (Teknik Şartname ve Metraj) ile aynı hesaplama motorundan beslenir.
-          </div>
-          <button
-            type="button"
-            aria-expanded={showTakeoffInCostView}
-            onClick={() => setShowTakeoffInCostView((prev) => !prev)}
-            className={`min-h-9 px-3 py-1.5 rounded-lg border font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-              isDark
-                ? 'bg-slate-900 hover:bg-slate-700 text-slate-100 border-slate-700'
-                : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300'
-            }`}
-          >
-            {showTakeoffInCostView ? 'Metraj Cetvelini Gizle' : 'Metraj Cetvelini Burada Göster'}
-          </button>
-        </div>
-      )}
-
-      {/* 6. İNŞAAT MALZEME METRAJ VE İMALAT CETVELİ TABLOSU */}
-      {(!isCostOnly || showTakeoffInCostView) && (
-      <div ref={takeoffTableRef} className={`p-5 rounded-2xl border shadow-xs ${cardSurface}`}>
-        <div className={`flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4 pb-4 border-b ${dividerBorder}`}>
-          <div>
-            <h3 className={`text-sm font-bold flex items-center gap-2 ${headingText}`}>
-              <Package className="w-4 h-4 text-indigo-500" aria-hidden="true" />
-              İnşaat Malzeme Metraj ve İmalat Cetveli
-            </h3>
-            <p className={`text-xs mt-0.5 ${mutedText}`}>
-              Hesaplama motorundan türetilen net metrajlar, birim fiyatlar ve toplam maliyet dökümleri.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {isTakeoffOnly && (
-              <>
-                <div className={`flex items-center p-1 rounded-xl border ${segmentedBg}`} role="group" aria-label="Para birimi">
-                  <button
-                    type="button"
-                    aria-pressed={currency === 'TL'}
-                    onClick={() => setCurrency('TL')}
-                    className={`min-h-8 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                      currency === 'TL' ? segmentedActive : segmentedInactive
-                    }`}
-                  >
-                    ₺ TL
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={currency === 'USD'}
-                    onClick={() => setCurrency('USD')}
-                    className={`min-h-8 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                      currency === 'USD' ? segmentedActive : segmentedInactive
-                    }`}
-                  >
-                    $ USD
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleExportCsv}
-                  className={`min-h-9 flex items-center gap-1.5 px-3 py-1.5 border rounded-xl text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
-                    isDark
-                      ? 'bg-emerald-950/50 hover:bg-emerald-900/60 text-emerald-300 border-emerald-700'
-                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
-                  }`}
-                  title="Metraj cetvelini Excel / CSV olarak indir"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Excel / CSV</span>
-                </button>
-                <PrintAndPdfButtons
-                  onExportPdf={handleExportCostPdf}
-                  onPrint={handlePrintCostTable}
-                  getHtmlContent={generateCostTableHtml}
-                  documentTitle="Malzeme Metraj Cetveli"
-                  theme={theme}
-                />
-              </>
-            )}
-
-          {/* Category Filter Tabs */}
-          <div className={`flex flex-wrap items-center gap-1 p-1 rounded-xl border ${segmentedBg}`} role="group" aria-label="İmalat grubu filtresi">
-            {([
-              ['all', `Hepsi (${materialItems.length})`],
-              ['kaba', 'Kaba İnşaat'],
-              ['ince', 'İnce İşçilik'],
-              ['tesisat', 'Mekanik/Elektrik'],
-              ['resmi', 'Resmi/SGK'],
-              ['ortak', 'Ortak Gider'],
-            ] as const).map(([catKey, catLabel]) => (
-              <button
-                key={catKey}
-                type="button"
-                aria-pressed={filterCategory === catKey}
-                onClick={() => setFilterCategory(catKey)}
-                className={`min-h-8 px-3 py-1 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                  filterCategory === catKey ? segmentedActive : segmentedInactive
-                }`}
-              >
-                {catLabel}
-              </button>
-            ))}
-          </div>
-          </div>
-        </div>
-
-        {/* Tablo */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className={`border-b font-semibold uppercase tracking-wider text-[10px] ${dividerBorder} ${mutedText}`}>
-                <th className="py-3 px-3 w-12">Kod</th>
-                <th className="py-3 px-3">İmalat Kalemi &amp; Açıklaması</th>
-                <th className="py-3 px-3 text-right">Miktar / Metraj</th>
-                <th className="py-3 px-3 text-right">Birim Fiyat</th>
-                <th className="py-3 px-3 text-right">Toplam Tutar</th>
-                <th className="py-3 px-3 text-right">Maliyet Payı</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredItems.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className={`py-8 text-center font-medium ${mutedText}`}>
-                    Filtreye uygun metraj kalemi bulunamadı.
-                  </td>
-                </tr>
-              ) : (
-                filteredItems.map((item, index) => {
-                  const sharePercent = totalSum > 0 ? (item.total / totalSum) * 100 : 0;
-                  return (
-                    <tr
-                      key={item.id}
-                      className={`border-b transition-colors ${
-                        isDark
-                          ? `border-slate-800 hover:bg-slate-800/70 ${index % 2 === 1 ? 'bg-slate-800/30' : ''}`
-                          : `border-slate-100 hover:bg-indigo-50/20 ${index % 2 === 1 ? 'bg-slate-50/40' : ''}`
-                      }`}
-                    >
-                      <td className={`py-3 px-3 font-mono tabular-nums font-bold text-[11px] ${mutedText}`}>
-                        {item.id.toUpperCase()}
-                      </td>
-
-                      <td className="py-3 px-3">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <span className={`text-[11px] font-semibold ${mutedText}`}>
-                            {getCategoryName(item.category)} ·
-                          </span>
-                          <span className={`font-semibold text-xs ${headingText}`}>{item.name}</span>
-                        </div>
-                      </td>
-
-                      <td className={`py-3 px-3 text-right font-semibold font-mono tabular-nums ${bodyText}`}>
-                        {item.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} {item.unit}
-                      </td>
-
-                      <td className={`py-3 px-3 text-right font-medium font-mono tabular-nums ${mutedText}`}>
-                        {sym}
-                        {(item.unitPrice * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-                      </td>
-
-                      <td className={`py-3 px-3 text-right font-bold font-mono tabular-nums text-xs ${headingText}`}>
-                        {sym}
-                        {(item.total * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-                      </td>
-
-                      <td className="py-3 px-3 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <div className={`w-12 h-2 rounded-full overflow-hidden shrink-0 ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
-                            <div
-                              className="h-full rounded-full transition-all"
-                              style={{
-                                width: `${Math.min(100, Math.max(4, sharePercent * 4))}%`,
-                                backgroundColor:
-                                  item.category === 'kaba'
-                                    ? '#4f46e5'
-                                    : item.category === 'ince'
-                                    ? '#10b981'
-                                    : item.category === 'tesisat'
-                                    ? '#f59e0b'
-                                    : '#8b5cf6',
-                              }}
-                            />
-                          </div>
-                          <span className={`font-bold text-[11px] w-11 font-mono tabular-nums ${bodyText}`}>
-                            %{sharePercent.toFixed(1)}
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-            <tfoot>
-              {isFiltered ? (
-                <>
-                  <tr className="bg-indigo-950 text-white font-bold text-xs">
-                    <td className="py-3 px-3 rounded-tl-xl">FİLTRE</td>
-                    <td className="py-3 px-3" colSpan={3}>
-                      Filtrelenen Kalemler Ara Toplamı ({filteredItems.length} kalem)
-                    </td>
-                    <td className="py-3 px-3 text-right font-bold font-mono tabular-nums text-amber-300">
-                      {sym}
-                      {(filteredTotal * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-                    </td>
-                    <td className="py-3 px-3 rounded-tr-xl text-right font-mono tabular-nums text-indigo-200">
-                      %{filteredSharePercent.toFixed(1)}
-                    </td>
-                  </tr>
-                  <tr className="bg-slate-900 text-slate-300 font-semibold text-[11px] border-t border-slate-800">
-                    <td className="py-2.5 px-3 rounded-bl-xl">GENEL</td>
-                    <td className="py-2.5 px-3" colSpan={3}>
-                      {safeManualExtraCost > 0
-                        ? `Tüm Proje Genel Toplamı (Net İmalat: ${sym}${(netConstructionBudget * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} + Ortak Ek Gider: ${sym}${(safeManualExtraCost * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })})`
-                        : 'Kârsız İnşaat İmalat Cetveli Genel Toplamı'}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums text-white">
-                      {sym}
-                      {(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-                    </td>
-                    <td className="py-2.5 px-3 rounded-br-xl text-right font-mono tabular-nums text-slate-400">
-                      %100.0
-                    </td>
-                  </tr>
-                </>
-              ) : (
-                <tr className="bg-slate-900 text-white font-bold text-xs">
-                  <td className="py-3.5 px-3 rounded-l-xl">TOPLAM</td>
-                  <td className="py-3.5 px-3" colSpan={3}>
-                    {safeManualExtraCost > 0
-                      ? `Kârsız İmalat + Ortak Ek Gider Genel Toplamı (Net İmalat: ${sym}${(netConstructionBudget * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })})`
-                      : 'Kârsız İnşaat İmalat Cetveli Genel Toplamı'}
-                  </td>
-                  <td className="py-3.5 px-3 text-right font-bold font-mono tabular-nums text-amber-400">
-                    {sym}
-                    {(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-                  </td>
-                  <td className="py-3.5 px-3 rounded-r-xl text-right font-mono tabular-nums text-indigo-200">%100.0</td>
-                </tr>
-              )}
-            </tfoot>
-          </table>
-        </div>
 
         {/* OTOPARK HARCI BİLGİ VE MEVZUAT BEYANI */}
         {params.parkingFeeMode !== 'none' && (
@@ -3451,35 +3051,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             )}
           </div>
         )}
-      </div>
-      )}
 
-      {/* Otopark Harcı Maliyet Beyanı (cost modunda metraj tablosu kapalıyken de görünür kalır) */}
-      {isCostOnly && !showTakeoffInCostView && params.parkingFeeMode !== 'none' && (
-        <div className={`p-4 rounded-xl border space-y-2 ${
-          params.parkingFeeMode === 'included'
-            ? isDark
-              ? 'bg-emerald-950/35 border-emerald-800/70'
-              : 'bg-emerald-50/50 border-emerald-200'
-            : isDark
-            ? 'bg-amber-950/35 border-amber-800/70'
-            : 'bg-amber-50/50 border-amber-200'
-        }`}>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <span className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${
-              params.parkingFeeMode === 'included'
-                ? isDark ? 'text-emerald-300' : 'text-emerald-800'
-                : isDark ? 'text-amber-300' : 'text-amber-800'
-            }`}>
-              <Car className="w-4 h-4" />
-              Otopark Harcı Maliyet Özeti
-            </span>
-            <span className={`text-xs font-mono tabular-nums font-black ${headingText}`}>
-              {sym}{(results.parkingFeeActual !== undefined ? results.parkingFeeActual * rate : 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ({results.parkingDeficientSpaces?.toLocaleString('tr-TR') || 0} eksik araç)
-            </span>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
