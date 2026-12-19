@@ -1,9 +1,9 @@
 import {
-  CustomFacadeSide,
-  FootprintInputMode,
-  PolygonPoint,
-  FacadeDetailConfig,
-  GeometricValidationResult,
+CustomFacadeSide,
+FootprintInputMode,
+PolygonPoint,
+FacadeDetailConfig,
+GeometricValidationResult,
 } from '../types';
 
 export const DEFAULT_CUSTOM_FACADES_4: CustomFacadeSide[] = [
@@ -13,7 +13,7 @@ export const DEFAULT_CUSTOM_FACADES_4: CustomFacadeSide[] = [
   { id: 4, name: '4. Sol Yan Cephe (Komşu / Çekme Payı)', length: 18.0, windowCountPerFloor: 4, hasBalcony: false, balconyCountPerFloor: 0, isEntrance: false },
 ];
 
-export const DEFAULT_CUSTOM_FACADES_5: CustomFacadeSide[] = [
+const DEFAULT_CUSTOM_FACADES_5: CustomFacadeSide[] = [
   { id: 1, name: '1. Ön Cephe (Ana Yol)', length: 14.0, windowCountPerFloor: 3, hasBalcony: true, balconyCountPerFloor: 1, isEntrance: true },
   { id: 2, name: '2. Sağ Ön Köşe Cephe (Pah / Kırılım)', length: 6.0, windowCountPerFloor: 1, hasBalcony: false, balconyCountPerFloor: 0, isEntrance: false },
   { id: 3, name: '3. Sağ Yan Cephe', length: 13.0, windowCountPerFloor: 3, hasBalcony: true, balconyCountPerFloor: 1, isEntrance: false },
@@ -21,7 +21,7 @@ export const DEFAULT_CUSTOM_FACADES_5: CustomFacadeSide[] = [
   { id: 5, name: '5. Sol Yan Cephe', length: 18.0, windowCountPerFloor: 4, hasBalcony: false, balconyCountPerFloor: 0, isEntrance: false },
 ];
 
-export const DEFAULT_CUSTOM_FACADES_6: CustomFacadeSide[] = [
+const DEFAULT_CUSTOM_FACADES_6: CustomFacadeSide[] = [
   { id: 1, name: '1. Ön Cephe (Ana Kütle)', length: 16.0, windowCountPerFloor: 4, hasBalcony: true, balconyCountPerFloor: 1, isEntrance: true },
   { id: 2, name: '2. Sağ Yan Cephe (Boyuna)', length: 20.0, windowCountPerFloor: 4, hasBalcony: true, balconyCountPerFloor: 1, isEntrance: false },
   { id: 3, name: '3. Arka Cephe (Geniş Kanat)', length: 9.0, windowCountPerFloor: 2, hasBalcony: true, balconyCountPerFloor: 1, isEntrance: false },
@@ -30,7 +30,7 @@ export const DEFAULT_CUSTOM_FACADES_6: CustomFacadeSide[] = [
   { id: 6, name: '6. Sol Yan Cephe (Kısa Kanat)', length: 13.0, windowCountPerFloor: 3, hasBalcony: true, balconyCountPerFloor: 1, isEntrance: false },
 ];
 
-export const DEFAULT_CUSTOM_FACADES_8: CustomFacadeSide[] = [
+const DEFAULT_CUSTOM_FACADES_8: CustomFacadeSide[] = [
   { id: 1, name: '1. Ön Cephe (Ana Giriş)', length: 12.0, windowCountPerFloor: 3, hasBalcony: true, balconyCountPerFloor: 1, isEntrance: true },
   { id: 2, name: '2. Sağ Ön Köşe Cephesi', length: 4.0, windowCountPerFloor: 1, hasBalcony: false, balconyCountPerFloor: 0, isEntrance: false },
   { id: 3, name: '3. Sağ Yan Cephe', length: 14.0, windowCountPerFloor: 3, hasBalcony: true, balconyCountPerFloor: 1, isEntrance: false },
@@ -243,7 +243,7 @@ export function isPointInPolygon(px: number, py: number, points: PolygonPoint[])
 /**
  * Helper: Tests whether line segment p1-p2 intersects line segment p3-p4 (excluding endpoints).
  */
-export function checkLineSegmentsIntersect(
+function checkLineSegmentsIntersect(
   p1: PolygonPoint,
   p2: PolygonPoint,
   p3: PolygonPoint,
@@ -271,7 +271,7 @@ export function checkLineSegmentsIntersect(
 /**
  * Checks if a polygon contains any self-intersecting edges.
  */
-export function checkSelfIntersection(points: PolygonPoint[]): boolean {
+function checkSelfIntersection(points: PolygonPoint[]): boolean {
   if (!points || points.length < 4) return false;
   const n = points.length;
 
@@ -295,7 +295,7 @@ export function checkSelfIntersection(points: PolygonPoint[]): boolean {
 /**
  * Checks if all internal corners of the polygon are convex.
  */
-export function checkIsConvex(points: PolygonPoint[]): boolean {
+function checkIsConvex(points: PolygonPoint[]): boolean {
   if (!points || points.length < 3) return false;
   const n = points.length;
   let sign = 0;
@@ -326,7 +326,7 @@ export function checkIsConvex(points: PolygonPoint[]): boolean {
 /**
  * Checks if all edges are orthogonal (aligned within tolerance to 0°, 90°, 180°, 270°).
  */
-export function checkIsOrthogonal(points: PolygonPoint[], toleranceDeg = 6): boolean {
+function checkIsOrthogonal(points: PolygonPoint[], toleranceDeg = 6): boolean {
   if (!points || points.length < 3) return false;
   const edges = getPolygonEdges(points);
   for (const edge of edges) {
@@ -772,7 +772,7 @@ export function syncPolygonToCustomFacades(
 /**
  * Mathematically scales an edge's length by moving the target vertex along edge vector
  */
-export function updatePolygonEdgeLength(
+function updatePolygonEdgeLength(
   points: PolygonPoint[],
   edgeIndex: number,
   newLength: number

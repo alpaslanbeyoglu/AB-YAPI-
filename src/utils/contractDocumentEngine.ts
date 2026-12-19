@@ -1,17 +1,17 @@
 import {
-  CalculationResult,
-  CompanyProfile,
-  ContractConfig,
-  ContractCustomClause,
-  ContractDelayPenaltyMode,
-  ProjectParams,
+CalculationResult,
+CompanyProfile,
+ContractConfig,
+ContractCustomClause,
+ContractDelayPenaltyMode,
+ProjectParams,
 } from '../types';
-import { escapeCssString, escapeHtml, sanitizeUrl } from './customerOfferBoundary';
+import { escapeCssString,escapeHtml,sanitizeUrl } from './customerOfferBoundary';
 import { resolveContractProposalNumber } from './workflowConsistencyUtils';
 import {
-  buildEk1AnnexRows,
-  ContractContactValidationResult,
-  Ek1AnnexRow,
+buildEk1AnnexRows,
+ContractContactValidationResult,
+Ek1AnnexRow,
 } from './ek1LandShareEngine';
 
 export interface ResolvedContractConfig {
@@ -30,7 +30,7 @@ export interface ResolvedContractConfig {
   customClauses: ContractCustomClause[];
 }
 
-export interface ContractArticleDefinition {
+interface ContractArticleDefinition {
   id: string;
   sectionId: 'bolum_1' | 'bolum_2' | 'bolum_3' | 'bolum_4' | 'ozel_sartlar';
   sectionTitle: string;
@@ -45,9 +45,9 @@ export interface ContractArticleDefinition {
   customClauseId?: string;
 }
 
-export type ContractAnnexRow = Ek1AnnexRow;
+type ContractAnnexRow = Ek1AnnexRow;
 
-export interface ContractConsolidatedOwnerRow {
+interface ContractConsolidatedOwnerRow {
   ownerName: string;
   assignedFlatLabels: string;
   totalArea: number;
@@ -121,7 +121,7 @@ function clampNonNegative(val: unknown, fallback: number): number {
   return Math.max(0, num);
 }
 
-export function deriveDefaultCourtName(projectAddress?: string): string {
+function deriveDefaultCourtName(projectAddress?: string): string {
   const raw = (projectAddress || '').trim();
   if (!raw) return 'İstanbul';
   const slashParts = raw.split('/').map((p) => p.trim()).filter(Boolean);

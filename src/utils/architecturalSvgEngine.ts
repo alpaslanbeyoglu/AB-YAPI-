@@ -193,7 +193,7 @@ const THEMES: Record<StyleTheme, ThemeColors> = {
 /**
  * Turkish Zoning Code (Planlı Alanlar İmar Yönetmeliği) & TS 9111 Recommendations
  */
-export const TURKEY_ZONING_ENTRANCE_STANDARDS = {
+const TURKEY_ZONING_ENTRANCE_STANDARDS = {
   mainDoor: {
     title: 'Bina Ana Giriş Kapısı',
     regulationMin: 'Min. 1.50 m net',

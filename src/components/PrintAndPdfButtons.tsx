@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Printer, FileDown, Loader2, Eye } from 'lucide-react';
+import React,{ useEffect,useState } from 'react';
+import { Printer,FileDown,Loader2,Eye } from 'lucide-react';
 import { AppTheme } from '../types';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { applyPrintSectionFilter } from '../utils/printDocumentSections';

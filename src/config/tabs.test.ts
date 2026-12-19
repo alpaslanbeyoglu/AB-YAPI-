@@ -1,12 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe,expect,it } from 'vitest';
 import {
-  DEFAULT_TABS,
-  WORKBENCH_STAGES,
-  isProjectStudioTab,
-  mergeSavedTabsConfig,
-  resolveSidebarActiveStage,
-  serializeTabsConfig,
-  TabId,
+DEFAULT_TABS,
+WORKBENCH_STAGES,
+isProjectStudioTab,
+mergeSavedTabsConfig,
+resolveSidebarActiveStage,
+serializeTabsConfig,
+TabId,
 } from './tabs';
 
 describe('navigation tabs configuration and stage mapping', () => {

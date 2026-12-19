@@ -1,11 +1,11 @@
-import { describe, it, expect } from 'vitest';
-import { DEFAULT_PARAMS, calculateProject } from './calculatorEngine';
+import { describe,it,expect } from 'vitest';
+import { DEFAULT_PARAMS,calculateProject } from './calculatorEngine';
 import {
-  buildContractDocumentModel,
-  renderContractDocumentHtml,
-  resolveContractConfig,
+buildContractDocumentModel,
+renderContractDocumentHtml,
+resolveContractConfig,
 } from './contractDocumentEngine';
-import { extractPrintSections, applyPrintSectionFilter } from './printDocumentSections';
+import { extractPrintSections,applyPrintSectionFilter } from './printDocumentSections';
 import { ProjectParams } from '../types';
 
 function createBaseParams(overrides: Partial<ProjectParams> = {}): ProjectParams {

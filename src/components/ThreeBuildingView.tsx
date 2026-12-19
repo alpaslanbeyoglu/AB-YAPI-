@@ -1,58 +1,35 @@
-import { FACADE_ACCENTS, FACADE_WINDOW_PROFILES, getFacadeSceneOptions, getNeighborBuildingCount, getNeighborFloorCount } from '../utils/facadeSceneOptions';
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { FACADE_ACCENTS,FACADE_WINDOW_PROFILES,getFacadeSceneOptions,getNeighborBuildingCount,getNeighborFloorCount } from '../utils/facadeSceneOptions';
+import React,{ useEffect,useRef,useState,useCallback } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { USDZExporter } from 'three/examples/jsm/exporters/USDZExporter.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import {
-  RotateCcw,
-  Layers,
-  Eye,
-  Camera,
-  Compass,
-  Download,
-  Armchair,
-  Maximize2,
-  Box,
-  Home,
-  Sliders,
-  Smartphone,
-  Sparkles,
-  CheckCircle2,
-  Ruler,
-  Bug,
-  Palette,
-  ChevronDown,
-  ChevronUp,
-  Check,
-  Sun,
-  Clock,
-  Play,
-  Pause,
-  MapPin,
-  Globe,
-  Sunset,
-  Sunrise,
-  Moon,
-  Image as ImageIcon,
+RotateCcw,
+Layers,Camera,
+Compass,
+Download,Box,Smartphone,
+Sparkles,Bug,
+Palette,
+ChevronDown,
+ChevronUp,Sun,MapPin,Sunset,Moon,
+Image as ImageIcon
 } from 'lucide-react';
-import { BuildingModelParams, CameraPresetType, FacadeStyleType, LightingPresetType } from '../types';
-import { calculateFootprint, generateFacadeConfigs, getPolygonEdges, getPolygonBounds, isPointInPolygon, getPolygonCentroid, resolveThreeBuildingFootprint } from '../utils/footprintUtils';
-import { getFacadeStyleConfig, WALL_COLOR_PRESETS, ROOF_COLOR_PRESETS, ACCENT_COLOR_PRESETS, FRAME_COLOR_PRESETS, calculateBuildingMetrics } from '../utils/buildingModelUtils';
+import { BuildingModelParams,CameraPresetType,FacadeStyleType,LightingPresetType } from '../types';
+import { calculateFootprint,generateFacadeConfigs,getPolygonEdges,getPolygonBounds,isPointInPolygon,getPolygonCentroid,resolveThreeBuildingFootprint } from '../utils/footprintUtils';
+import { getFacadeStyleConfig,WALL_COLOR_PRESETS,ROOF_COLOR_PRESETS,ACCENT_COLOR_PRESETS } from '../utils/buildingModelUtils';
 import {
-  getRectangularInteriorBounds,
-  clampInteriorRect2D,
-  isRectInsideBounds2D,
-  clampLobbySpan,
-  clampFacadeElementSpan,
-  computeEntranceStepsLayout,
-  insetPolygon2D,
-  computeWindowWallLayout,
-  computeDoorWallPiers,
-  computePolygonEdgeBasis,
-  filterValidRoads,
-  computeRoadPlacement,
+getRectangularInteriorBounds,
+clampInteriorRect2D,
+isRectInsideBounds2D,clampFacadeElementSpan,
+computeEntranceStepsLayout,
+insetPolygon2D,
+computeWindowWallLayout,
+computeDoorWallPiers,
+computePolygonEdgeBasis,
+filterValidRoads,
+computeRoadPlacement
 } from '../utils/buildingGeometryClamp';
 import { PhotorealisticRenderModal } from './PhotorealisticRenderModal';
 
@@ -647,7 +624,6 @@ interface ThreeBuildingViewProps {
   sunTimeHour?: number;
   buildingRotation?: number;
   surfaceRotation?: number;
-  isSolarHeatmap?: boolean;
   forcedCameraPreset?: CameraPresetType;
   hideControls?: boolean;
   compactPreview?: boolean;
@@ -667,7 +643,6 @@ interface ThreeBuildingViewProps {
   onUpdateSunTimeHour?: (hour: number) => void;
   onUpdateBuildingRotation?: (rotation: number) => void;
   isPlayingSun?: boolean;
-  onToggleSunPlay?: () => void;
 }
 
 export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
@@ -679,7 +654,6 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
   sunTimeHour = 12.0,
   buildingRotation = 0,
   surfaceRotation,
-  isSolarHeatmap = false,
   forcedCameraPreset,
   hideControls = false,
   compactPreview = false,
@@ -695,7 +669,6 @@ export const ThreeBuildingView: React.FC<ThreeBuildingViewProps> = ({
   onUpdateSunTimeHour,
   onUpdateBuildingRotation,
   isPlayingSun = false,
-  onToggleSunPlay,
 }) => {
   const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [rendererAttempt, setRendererAttempt] = useState(0);

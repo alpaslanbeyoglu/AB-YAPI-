@@ -1,28 +1,28 @@
 import { ArchitecturalModelDetails } from './ArchitecturalModelDetails';
-import React, { useState, useEffect, useRef } from 'react';
+import React,{ useState,useEffect,useRef } from 'react';
 import {
-  Sliders,
-  ArrowRight,
-  CheckCircle2,
-  Eye,
-  Info,
-  AlertTriangle,
+Sliders,
+ArrowRight,
+CheckCircle2,
+Eye,
+Info,
+AlertTriangle,
 } from 'lucide-react';
-import { BuildingModelParams, ProjectParams, AppTheme } from '../types';
+import { BuildingModelParams,ProjectParams,AppTheme } from '../types';
 import { saveProjectScopedOffer3DPreview } from '../utils/workflowConsistencyUtils';
 import { getEffectiveModelUnitCount } from '../utils/cfoAndReportHelpers';
 import {
-  DEFAULT_BUILDING_PARAMS,
-  calculateBuildingMetrics,
-  WALL_COLOR_PRESETS,
-  ROOF_COLOR_PRESETS,
-  ACCENT_COLOR_PRESETS,
-  FRAME_COLOR_PRESETS,
-  FACADE_STYLES,
-  getFacadeStyleConfig,
-  MATERIAL_FINISH_OPTIONS,
-  WALL_PATTERN_OPTIONS,
-  ROOF_PATTERN_OPTIONS,
+DEFAULT_BUILDING_PARAMS,
+calculateBuildingMetrics,
+WALL_COLOR_PRESETS,
+ROOF_COLOR_PRESETS,
+ACCENT_COLOR_PRESETS,
+FRAME_COLOR_PRESETS,
+FACADE_STYLES,
+getFacadeStyleConfig,
+MATERIAL_FINISH_OPTIONS,
+WALL_PATTERN_OPTIONS,
+ROOF_PATTERN_OPTIONS,
 } from '../utils/buildingModelUtils';
 import { calculateFootprint } from '../utils/footprintUtils';
 

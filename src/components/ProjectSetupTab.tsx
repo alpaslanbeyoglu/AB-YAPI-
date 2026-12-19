@@ -1,83 +1,50 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+import React,{ useState,useMemo,useEffect,useRef } from 'react';
 import {
-  FlatItem,
-  ProjectParams,
-  ExistingBuilding,
-  ShopLocation,
-  AppTheme,
-  PolygonPoint,
-  FootprintInputMode,
-  CustomFacadeSide,
-  RoomType,
+FlatItem,
+ProjectParams,
+ExistingBuilding,
+ShopLocation,
+AppTheme,
+PolygonPoint,RoomType
 } from '../types';
 import {
-  FileUp,
-  FileDown,
-  Building2,
-  Home,
-  Store,
-  Car,
-  Ruler,
-  Plus,
-  Check,
-  CheckCircle2,
-  AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
-  Layers,
-  Layout,
-  DollarSign,
-  Users,
-  Percent,
-  Sliders,
-  Info,
-  Sparkles,
-  MapPin,
-  Maximize2,
-  ArrowDownUp,
-  ChevronDown,
-  ChevronUp,
-  X,
-  BarChart3,
-  Palette,
-  ShieldCheck,
-  Flame,
-  Droplets,
-  Wind,
-  Zap,
-  Bath,
-  Fan,
-  ChefHat,
-  Lock,
-  Printer,
-  FileCheck2,
-  FileText,
-  FileSpreadsheet,
-  ScrollText
+Home,Car,
+Ruler,
+Plus,
+Check,
+CheckCircle2,
+AlertTriangle,
+ArrowLeft,
+ArrowRight,Layout,
+DollarSign,Sliders,Sparkles,X,
+BarChart3,ShieldCheck,
+Flame,
+Droplets,
+Wind,
+Zap,
+Bath,
+Fan,
+ChefHat,
+Lock,FileCheck2,
+FileText,
+FileSpreadsheet
 } from 'lucide-react';
-import { AC_PRESET_OPTIONS, getAcOptionById } from '../utils/acOptions';
+import { AC_PRESET_OPTIONS,getAcOptionById } from '../utils/acOptions';
 import { ZoningAuditPanel } from './ZoningAuditPanel';
 import {
-  calculateCantileverDetails,
-  calculateFlatCount,
-  calculateProject,
-  calculateUnitAreaBreakdown,
-  synchronizeFlats,
+calculateCantileverDetails,
+calculateFlatCount,
+calculateProject,
+calculateUnitAreaBreakdown
 } from '../utils/calculatorEngine';
 import {
-  POLYGON_PRESETS,
-  calculatePolygonArea,
-  calculatePolygonPerimeter,
-  getPolygonBounds,
-  generateFacadeConfigs,
-  syncPolygonToCustomFacades,
-  calculateFootprint,
-  buildPolygonEditUpdate,
-  buildBaseAreaEditUpdate,
-  DEFAULT_CUSTOM_FACADES_4,
-  DEFAULT_CUSTOM_FACADES_5,
-  DEFAULT_CUSTOM_FACADES_6,
-  DEFAULT_CUSTOM_FACADES_8,
+POLYGON_PRESETS,
+calculatePolygonArea,
+calculatePolygonPerimeter,
+getPolygonBounds,calculateFootprint,
+buildPolygonEditUpdate,
+buildBaseAreaEditUpdate
 } from '../utils/footprintUtils';
 import { TabId } from '../config/tabs';
 import { WorkbenchHeader } from './ProjectWorkbench/WorkbenchHeader';
@@ -86,29 +53,29 @@ import { Stage1ProjectIdentity } from './ProjectWorkbench/Stage1ProjectIdentity'
 import { Stage2LandAndZoning } from './ProjectWorkbench/Stage2LandAndZoning';
 import { Stage4LandownerRegistry } from './ProjectWorkbench/Stage4LandownerRegistry';
 import {
-  WorkbenchLiveSummary,
-  evaluateWorkbenchProject,
-  WorkbenchNavigationRequest,
-  WorkbenchStageNavigationOptions,
-  resolveStage6SubViewForNavigation,
-  resolveStage8SubViewForNavigation,
-  resolveGuardedStageTarget,
-  buildStageReviewStampPatch,
+WorkbenchLiveSummary,
+evaluateWorkbenchProject,
+WorkbenchNavigationRequest,
+WorkbenchStageNavigationOptions,
+resolveStage6SubViewForNavigation,
+resolveStage8SubViewForNavigation,
+resolveGuardedStageTarget,
+buildStageReviewStampPatch,
 } from './ProjectWorkbench/WorkbenchLiveSummary';
-import { CostDetailsTab } from './CostDetailsTab';
-import { BuildingModelTab } from './BuildingModelTab';
-import { OwnersTab } from './OwnersTab';
-import { Stage8OfferContractWorkspace } from './Stage8OfferContract/Stage8OfferContractWorkspace';
-import { ConstructionProgressTab } from './ConstructionProgressTab';
-import { SpecificationTab } from './SpecificationTab';
-import { AdminReportTab } from './AdminReportTab';
+const CostDetailsTab = lazyWithRetry(() => import('./CostDetailsTab').then(m => ({ default: m.CostDetailsTab })));
+const BuildingModelTab = lazyWithRetry(() => import('./BuildingModelTab').then(m => ({ default: m.BuildingModelTab })));
+const OwnersTab = lazyWithRetry(() => import('./OwnersTab').then(m => ({ default: m.OwnersTab })));
+const Stage8OfferContractWorkspace = lazyWithRetry(() => import('./Stage8OfferContract/Stage8OfferContractWorkspace').then(m => ({ default: m.Stage8OfferContractWorkspace })));
+const ConstructionProgressTab = lazyWithRetry(() => import('./ConstructionProgressTab').then(m => ({ default: m.ConstructionProgressTab })));
+const SpecificationTab = lazyWithRetry(() => import('./SpecificationTab').then(m => ({ default: m.SpecificationTab })));
+const AdminReportTab = lazyWithRetry(() => import('./AdminReportTab').then(m => ({ default: m.AdminReportTab })));
 import { getInitialBuildingModelParams } from '../utils/buildingModelUtils';
-import { BuildingModelParams, SavedProjectData } from '../types';
+import { BuildingModelParams,SavedProjectData } from '../types';
 import {
-  isProjectAddressSaved,
-  parseClampedInteger,
-  parseOptionalPositiveNumber,
-  resolveArchitecturalStagePreview,
+isProjectAddressSaved,
+parseClampedInteger,
+parseOptionalPositiveNumber,
+resolveArchitecturalStagePreview,
 } from '../utils/workbenchHelpers';
 import { ConfirmModal } from './ConfirmModal';
 

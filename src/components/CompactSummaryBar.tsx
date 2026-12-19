@@ -1,17 +1,11 @@
-import React, { useState } from 'react';
-import { 
-  Building2, 
-  Maximize2, 
-  Layers, 
-  Home, 
-  DollarSign, 
-  TrendingUp, 
-  Calendar, 
-  Eye, 
-  EyeOff,
-  SlidersHorizontal
+import React,{ useState } from 'react';
+import {
+Building2,
+Maximize2,
+Layers,
+Home
 } from 'lucide-react';
-import { CalculationResult, AppTheme, ProjectParams } from '../types';
+import { CalculationResult,AppTheme,ProjectParams } from '../types';
 import { calculateCantileverDetails } from '../utils/calculatorEngine';
 
 interface CompactSummaryBarProps {

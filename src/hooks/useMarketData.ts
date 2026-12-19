@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect,useState } from 'react';
 import type { Exchange } from '../utils/companyPrices';
 
 const fxUrl = 'https://api.frankfurter.dev/v2/rates?base=USD&quotes=TRY&providers=TCMB';

@@ -1,25 +1,18 @@
-import React, { useState, useRef } from 'react';
+import React,{ useState,useRef } from 'react';
 import {
-  FileUp,
-  FileDown,
-  X,
-  UploadCloud,
-  CheckCircle2,
-  AlertTriangle,
-  Copy,
-  Check,
-  Building2,
-  Calendar,
-  Layers,
-  MapPin,
-  Sparkles,
-  RefreshCw,
-  FolderOpen,
-  ArrowRight,
-  Database,
-  FileText
+FileUp,
+FileDown,
+X,
+UploadCloud,
+CheckCircle2,
+AlertTriangle,
+Copy,
+Check,
+Building2,Sparkles,FolderOpen,
+ArrowRight,
+Database
 } from 'lucide-react';
-import { ProjectParams, BuildingModelParams, AppTheme, SavedProjectData } from '../types';
+import { ProjectParams,BuildingModelParams,AppTheme,SavedProjectData } from '../types';
 
 interface ProjectTransferModalProps {
   isOpen: boolean;

@@ -1,45 +1,44 @@
 import {
-  ProjectParams,
-  BuildingModelParams,
-  ProposalStatus,
-  OfferMeta,
-  FlatItem,
-  FlatCalcResult,
-  LandownerItem,
-  CalculationResult,
-  RoofType,
-  PolygonPoint,
+ProjectParams,
+BuildingModelParams,
+ProposalStatus,
+OfferMeta,
+FlatItem,
+FlatCalcResult,
+LandownerItem,
+CalculationResult,
+RoofType,
+PolygonPoint,
 } from '../types';
 import {
-  calculateCantileverDetails,
-  calculateFlatCount,
-  synchronizeFlats,
-  resolveCanonicalFlatOwnerIdentity,
-  resolveLandownerSharePercent,
-  computeBalancedLandownerLandAreas,
+calculateCantileverDetails,
+calculateFlatCount,
+synchronizeFlats,
+resolveCanonicalFlatOwnerIdentity,
+resolveLandownerSharePercent,
+computeBalancedLandownerLandAreas,
 } from './calculatorEngine';
 import {
-  distributeIntegerTotalByWeights,
-  getValidRegisteredLandowners,
-  resolveEffectiveLandownerShares,
+distributeIntegerTotalByWeights,
+getValidRegisteredLandowners,
+resolveEffectiveLandownerShares,
 } from './landownerRegistryEngine';
 import {
-  calculateFootprint,
-  calculatePolygonArea,
-  buildBaseAreaEditUpdate,
+calculateFootprint,
+calculatePolygonArea
 } from './footprintUtils';
 import {
-  appendOfferStatusHistory,
-  buildInitializedOfferMeta,
+appendOfferStatusHistory,
+buildInitializedOfferMeta,
 } from './customerOfferBoundary';
 import { getSafeProjectKey } from './syncKeys';
 import {
-  getSpecificationFlatConsentStatus,
-  SpecificationConsentStatus,
+getSpecificationFlatConsentStatus,
+SpecificationConsentStatus,
 } from './cfoAndReportHelpers';
 import {
-  calculateWeightedLandShares,
-  resolveOwnerForUnitById,
+calculateWeightedLandShares,
+resolveOwnerForUnitById,
 } from './ek1LandShareEngine';
 
 const ACCEPTED_PROPOSAL_STATUSES: ReadonlySet<ProposalStatus> = new Set<ProposalStatus>([
@@ -52,7 +51,7 @@ const ACCEPTED_PROPOSAL_STATUSES: ReadonlySet<ProposalStatus> = new Set<Proposal
  * K-3: Teklif durumu ('accepted' | 'contracted' | 'active_site') ve isOfferAccepted
  * bayrağından tutarlı teklif kabul durumunu türetir.
  */
-export function isAcceptedProposalStatus(status?: ProposalStatus | null): boolean {
+function isAcceptedProposalStatus(status?: ProposalStatus | null): boolean {
   return Boolean(status && ACCEPTED_PROPOSAL_STATUSES.has(status));
 }
 
@@ -211,7 +210,7 @@ export function sanitizeContractorFlatIds(
   return valid;
 }
 
-export function syncFlatsContractorShareFlags(
+function syncFlatsContractorShareFlags(
   flats: FlatItem[],
   sanitizedContractorIds: readonly number[]
 ): FlatItem[] {
@@ -254,7 +253,7 @@ export function syncFlatsContractorShareFlags(
  * Y-4: roofType ve roofAtticType alanlarının birbirleriyle ve eski kayıtlarla tutarlı
  * kalmasını sağlayan yardımcı fonksiyon.
  */
-export function resolveSynchronizedRoofAndAtticType(
+function resolveSynchronizedRoofAndAtticType(
   prev: Pick<ProjectParams, 'roofType' | 'roofAtticType'>,
   updates: Partial<Pick<ProjectParams, 'roofType' | 'roofAtticType'>>
 ): {
@@ -377,7 +376,7 @@ function scalePolygonPointsToTargetArea(
  * manuel alan (area), arsa payı (landShareNumerator), malik (ownerId, name, tc) ve finansal
  * verilerini kategori sırasına göre koruyan saf yardımcı fonksiyon.
  */
-export function preserveExistingFlatsOnSynchronize(
+function preserveExistingFlatsOnSynchronize(
   sourceFlats: readonly FlatItem[] | undefined,
   synchronizedFlats: readonly FlatItem[],
   options?: {
@@ -2408,7 +2407,7 @@ export function buildComfortSystemTakeoffItems(
 export const SPECIFICATION_EMPTY_COMFORT_MESSAGE =
   'İlave opsiyonel konfor donanımı seçilmemiştir; standart teknik şartname donanımları uygulanacaktır.';
 
-export type SpecificationComfortFeatureKey =
+type SpecificationComfortFeatureKey =
   | 'underfloorHeating'
   | 'waterFiltration'
   | 'acOption'
@@ -2858,7 +2857,7 @@ export function buildSpecificationParticipationRows(
 // ============================================================================
 
 export const OFFER_3D_PREVIEW_GLOBAL_STORAGE_KEY = 'ab_yapi_offer_3d_preview';
-export const OFFER_3D_PREVIEW_SCOPED_KEY_PREFIX = 'ab_yapi_offer_3d_preview_';
+const OFFER_3D_PREVIEW_SCOPED_KEY_PREFIX = 'ab_yapi_offer_3d_preview_';
 
 export interface Offer3DPreviewRecord {
   url: string;
@@ -2899,7 +2898,7 @@ export function resolveOffer3DPreviewProjectId(project: {
  * 3) Yalnızca proje adı anahtarı (`name`) — önce yalnızca `projectName` ile oluşturulup
  *    sonradan `projectAddress` eklenen projelerde görselin kaybolmaması için
  */
-export function resolveOffer3DPreviewCandidateKeys(project: {
+function resolveOffer3DPreviewCandidateKeys(project: {
   projectAddress?: string | null;
   projectName?: string | null;
 }): string[] {

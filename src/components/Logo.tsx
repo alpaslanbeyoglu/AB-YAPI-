@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React,{ useState } from 'react';
 import { Building2 } from 'lucide-react';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
 

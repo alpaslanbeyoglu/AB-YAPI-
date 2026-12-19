@@ -1,11 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe,it,expect } from 'vitest';
 import {
-  extractPrintSections,
-  applyPrintSectionFilter,
+extractPrintSections,
+applyPrintSectionFilter,
 } from './printDocumentSections';
 import { generateOfferHtml } from './offerReportExport';
-import { buildContractDocumentModel, renderContractDocumentHtml } from './contractDocumentEngine';
-import { calculateProject, DEFAULT_PARAMS } from './calculatorEngine';
+import { buildContractDocumentModel,renderContractDocumentHtml } from './contractDocumentEngine';
+import { calculateProject,DEFAULT_PARAMS } from './calculatorEngine';
 
 describe('printDocumentSections', () => {
   const sampleHtml = `<!DOCTYPE html>

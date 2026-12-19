@@ -1,19 +1,19 @@
-import React, { useState, useEffect } from 'react';
-import { useFirebaseSync, LicenseInfo } from '../context/FirebaseSyncContext';
+import React,{ useState,useEffect } from 'react';
+import { useFirebaseSync,LicenseInfo } from '../context/FirebaseSyncContext';
 import { ConfirmModal } from './ConfirmModal';
-import { 
-  ShieldCheck, 
-  UserPlus, 
-  Calendar, 
-  Trash2, 
-  UserCheck, 
-  UserMinus, 
-  Search, 
-  X, 
-  Clock, 
-  Building2, 
-  AlertCircle,
-  CheckCircle2
+import {
+ShieldCheck,
+UserPlus,
+Calendar,
+Trash2,
+UserCheck,
+UserMinus,
+Search,
+X,
+Clock,
+Building2,
+AlertCircle,
+CheckCircle2
 } from 'lucide-react';
 
 export const AdminLicenseManager: React.FC = () => {

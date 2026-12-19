@@ -1,4 +1,4 @@
-import { ProjectParams, CalculationResult } from '../types';
+import { ProjectParams,CalculationResult } from '../types';
 import { calculateProject } from './calculatorEngine';
 import { getAcOptionById } from './acOptions';
 
@@ -51,7 +51,7 @@ export const DUAL_OFFER_NAMING_PRESETS: DualOfferNamingPresetItem[] = [
   },
 ];
 
-export interface DualOfferFeatureDiff {
+interface DualOfferFeatureDiff {
   id: string;
   category?: 'climate' | 'water' | 'bathroom' | 'kitchen' | 'smart' | 'general';
   name: string;
@@ -64,7 +64,7 @@ export interface DualOfferFeatureDiff {
   costDeltaPerFlat: number;
 }
 
-export function getBaseParams(params: ProjectParams): ProjectParams {
+function getBaseParams(params: ProjectParams): ProjectParams {
   return {
     ...params,
     hasUnderfloorHeating: false,
@@ -81,7 +81,7 @@ export function getBaseParams(params: ProjectParams): ProjectParams {
   };
 }
 
-export function getPlusParams(params: ProjectParams): ProjectParams {
+function getPlusParams(params: ProjectParams): ProjectParams {
   const plusFeatures = params.plusOfferFeatures || {};
 
   return {
@@ -104,7 +104,7 @@ export function getPlusParams(params: ProjectParams): ProjectParams {
   };
 }
 
-export interface ContractorItemCostBreakdown {
+interface ContractorItemCostBreakdown {
   id: string;
   name: string;
   icon: string;

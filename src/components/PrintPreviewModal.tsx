@@ -1,26 +1,26 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React,{ useEffect,useMemo,useRef,useState } from 'react';
 import {
-  X,
-  Printer,
-  FileDown,
-  ZoomIn,
-  ZoomOut,
-  Loader2,
-  SlidersHorizontal,
-  CheckSquare,
-  RotateCcw,
+X,
+Printer,
+FileDown,
+ZoomIn,
+ZoomOut,
+Loader2,
+SlidersHorizontal,
+CheckSquare,
+RotateCcw,
 } from 'lucide-react';
 import { AppTheme } from '../types';
 import {
-  applyPrintSectionFilter,
-  extractPrintSections,
-  PrintDocumentSection,
+applyPrintSectionFilter,
+extractPrintSections,
+PrintDocumentSection,
 } from '../utils/printDocumentSections';
 import {
-  A4_MM,
-  A4_PX,
-  collectDocumentLayoutMetrics,
-  computeSmartPageSlices,
+A4_MM,
+A4_PX,
+collectDocumentLayoutMetrics,
+computeSmartPageSlices,
 } from '../utils/a4Pagination';
 import { printIframeElement } from '../utils/pdfExport';
 

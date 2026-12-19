@@ -1,8 +1,8 @@
-import { FACADE_ACCENTS, GROUND_FACADE_OPTIONS, FACADE_WINDOW_PROFILES, getFacadeSceneOptions, getNeighborBuildingCount, getNeighborFloorCount, MAX_NEIGHBOR_BUILDINGS, type FacadeSceneOptions } from '../utils/facadeSceneOptions';
+import { FACADE_ACCENTS,GROUND_FACADE_OPTIONS,FACADE_WINDOW_PROFILES,getFacadeSceneOptions,getNeighborBuildingCount,getNeighborFloorCount,MAX_NEIGHBOR_BUILDINGS,type FacadeSceneOptions } from '../utils/facadeSceneOptions';
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, DoorOpen, Layers, LayoutGrid, Navigation, Plus, Ruler, Sparkles, Trash2 } from 'lucide-react';
-import type { AppTheme, BuildingModelParams, CustomFacadeSide, FacadeDetailConfig, RoadConfig, RoadType } from '../types';
-import { generateFacadeConfigs, getDefaultCustomFacades, getPolygonEdges, resolveThreeBuildingFootprint, syncPolygonToCustomFacades } from '../utils/footprintUtils';
+import { ChevronDown,ChevronUp,DoorOpen,Layers,LayoutGrid,Navigation,Plus,Ruler,Sparkles,Trash2 } from 'lucide-react';
+import type { AppTheme,BuildingModelParams,CustomFacadeSide,FacadeDetailConfig,RoadConfig,RoadType } from '../types';
+import { generateFacadeConfigs,getDefaultCustomFacades,getPolygonEdges,resolveThreeBuildingFootprint,syncPolygonToCustomFacades } from '../utils/footprintUtils';
 
 const ROAD_TYPES_DATA: { id: RoadType; label: string; width: number; color: string }[] = [
   { id: 'street', label: 'Sokak', width: 7, color: '#64748b' },

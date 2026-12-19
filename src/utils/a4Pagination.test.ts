@@ -1,8 +1,8 @@
-import { describe, it, expect } from 'vitest';
-import { A4_MM, A4_PX, computeSmartPageSlices } from './a4Pagination';
-import { calculateProject, DEFAULT_PARAMS } from './calculatorEngine';
+import { describe,it,expect } from 'vitest';
+import { A4_MM,A4_PX,computeSmartPageSlices } from './a4Pagination';
+import { calculateProject,DEFAULT_PARAMS } from './calculatorEngine';
 import { generateOfferHtml } from './offerReportExport';
-import { buildContractDocumentModel, renderContractDocumentHtml } from './contractDocumentEngine';
+import { buildContractDocumentModel,renderContractDocumentHtml } from './contractDocumentEngine';
 
 describe('a4Pagination', () => {
   it('defines consistent A4 portrait geometry (210x297mm, 14/12/16mm margins, 186x267mm usable)', () => {

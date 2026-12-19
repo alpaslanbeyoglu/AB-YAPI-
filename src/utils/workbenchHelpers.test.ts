@@ -1,17 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { describe,expect,it } from 'vitest';
 import {
-  buildTransformationStatusUpdate,
-  isPlaceholderProjectName,
-  isProjectAddressSaved,
-  parseClampedInteger,
-  parseOptionalPositiveNumber,
-  resolveArchitecturalStagePreview,
-  resolveSelectedProjectType,
-  resolveStage1ContractPreview,
-  resolveStage2ZoningPreview,
-  sanitizeContractorIdsAgainstFlats,
+buildTransformationStatusUpdate,
+isPlaceholderProjectName,
+isProjectAddressSaved,
+parseClampedInteger,
+parseOptionalPositiveNumber,
+resolveArchitecturalStagePreview,
+resolveSelectedProjectType,
+resolveStage1ContractPreview,
+resolveStage2ZoningPreview,
+sanitizeContractorIdsAgainstFlats,
 } from './workbenchHelpers';
-import { FlatItem, ProjectParams, SavedProjectData } from '../types';
+import { FlatItem,ProjectParams,SavedProjectData } from '../types';
 import { DEFAULT_PARAMS } from './calculatorEngine';
 
 describe('workbenchHelpers', () => {

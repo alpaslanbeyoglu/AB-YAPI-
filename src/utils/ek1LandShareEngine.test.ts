@@ -1,22 +1,22 @@
-import { describe, expect, it } from 'vitest';
-import { FlatItem, LandownerItem, ProjectParams } from '../types';
-import { calculateProject, DEFAULT_PARAMS } from './calculatorEngine';
-import { buildContractDocumentModel, renderContractDocumentHtml } from './contractDocumentEngine';
+import { describe,expect,it } from 'vitest';
+import { FlatItem,LandownerItem,ProjectParams } from '../types';
+import { calculateProject,DEFAULT_PARAMS } from './calculatorEngine';
+import { buildContractDocumentModel,renderContractDocumentHtml } from './contractDocumentEngine';
 import { buildCustomerOfferPayload } from './customerOfferBoundary';
 import {
-  applyCalculatorParamsUpdate,
-  enforceSingleGrantPerOwnerOnFlats,
-  transferOwnerCreditToFlat,
-  transferOwnerGrantToFlat,
+applyCalculatorParamsUpdate,
+enforceSingleGrantPerOwnerOnFlats,
+transferOwnerCreditToFlat,
+transferOwnerGrantToFlat,
 } from './workflowConsistencyUtils';
 import { buildLandownerRegistrySummary } from './landownerRegistryEngine';
 import {
-  buildEk1AnnexRows,
-  calculateWeightedLandShares,
-  isValidContractPhone,
-  isValidContractTcOrTaxNo,
-  resolveOwnerForUnitById,
-  validateContractOwnerContactRequirements,
+buildEk1AnnexRows,
+calculateWeightedLandShares,
+isValidContractPhone,
+isValidContractTcOrTaxNo,
+resolveOwnerForUnitById,
+validateContractOwnerContactRequirements,
 } from './ek1LandShareEngine';
 
 function createSixUnitProject(overrides?: Partial<ProjectParams>): ProjectParams {

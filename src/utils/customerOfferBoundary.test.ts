@@ -1,24 +1,24 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, it, expect } from 'vitest';
-import { DEFAULT_PARAMS, calculateProject } from './calculatorEngine';
+import { describe,it,expect } from 'vitest';
+import { DEFAULT_PARAMS,calculateProject } from './calculatorEngine';
 import {
-  buildCustomerOfferPayload,
-  buildInitializedOfferMeta,
-  createOfferVersionSnapshot,
-  appendOfferStatusHistory,
-  resolveOfferMetadata,
-  resolveSelectedDualFeatureIds,
-  generateCustomerWhatsAppSummary,
-  findForbiddenCustomerKeys,
-  escapeHtml,
-  escapeCssString,
-  sanitizeUrl,
+buildCustomerOfferPayload,
+buildInitializedOfferMeta,
+createOfferVersionSnapshot,
+appendOfferStatusHistory,
+resolveOfferMetadata,
+resolveSelectedDualFeatureIds,
+generateCustomerWhatsAppSummary,
+findForbiddenCustomerKeys,
+escapeHtml,
+escapeCssString,
+sanitizeUrl,
 } from './customerOfferBoundary';
-import { generateOfferHtml, generateOfferHtmlFromPayload } from './offerReportExport';
+import { generateOfferHtml,generateOfferHtmlFromPayload } from './offerReportExport';
 import { computeDualOffer } from './dualOfferUtils';
 import { Stage8OfferContractWorkspace } from '../components/Stage8OfferContract/Stage8OfferContractWorkspace';
-import { CompanyProfile, ProjectParams, CalculationResult } from '../types';
+import { CompanyProfile,ProjectParams,CalculationResult } from '../types';
 
 const SECRET_INTERNAL_NOTE = 'GIZLI_SIRKET_NOTU_KAR_MARJI_OZEL_998877';
 

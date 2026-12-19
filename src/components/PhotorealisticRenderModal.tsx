@@ -1,27 +1,20 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React,{ useState,useEffect } from 'react';
 import {
-  X,
-  Camera,
-  Sun,
-  Sunset,
-  Sunrise,
-  Moon,
-  Sparkles,
-  Download,
-  Copy,
-  Check,
-  Maximize2,
-  RefreshCw,
-  Layers,
-  Compass,
-  Building2,
-  Sliders,
-  Image as ImageIcon,
-  CheckCircle2,
-  Share2,
+X,
+Camera,
+Sun,
+Sunset,Moon,
+Sparkles,
+Download,
+Copy,
+Check,RefreshCw,Compass,
+Building2,
+Sliders,
+Image as ImageIcon,
+CheckCircle2
 } from 'lucide-react';
-import { BuildingModelParams, CameraPresetType, FacadeStyleType, LightingPresetType } from '../types';
-import { FACADE_STYLES, calculateBuildingMetrics, getFacadeStyleConfig } from '../utils/buildingModelUtils';
+import { BuildingModelParams,CameraPresetType,FacadeStyleType,LightingPresetType } from '../types';
+import { FACADE_STYLES,calculateBuildingMetrics,getFacadeStyleConfig } from '../utils/buildingModelUtils';
 import { resolveThreeBuildingFootprint } from '../utils/footprintUtils';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
 import { processLogoForPageEmbed } from '../utils/logoProcessor';

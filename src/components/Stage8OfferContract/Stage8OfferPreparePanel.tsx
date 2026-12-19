@@ -1,22 +1,22 @@
-import React, { useState } from 'react';
+import React,{ useState } from 'react';
 import {
-  AlertTriangle,
-  ArrowUpRight,
-  Image as ImageIcon,
-  Layers,
-  Plus,
-  Trash2,
-  Upload,
+AlertTriangle,
+ArrowUpRight,
+Image as ImageIcon,
+Layers,
+Plus,
+Trash2,
+Upload,
 } from 'lucide-react';
-import { AppTheme, CalculationResult, ProjectParams } from '../../types';
+import { AppTheme,CalculationResult,ProjectParams } from '../../types';
 import {
-  DEFAULT_INFLATION_NOTICE_TEXT,
-  DEFAULT_INFLATION_NOTICE_TITLE,
-  DEFAULT_INTRO_TEXT,
+DEFAULT_INFLATION_NOTICE_TEXT,
+DEFAULT_INFLATION_NOTICE_TITLE,
+DEFAULT_INTRO_TEXT,
 } from '../../utils/customerOfferBoundary';
 import { DUAL_OFFER_NAMING_PRESETS } from '../../utils/dualOfferUtils';
 import { AC_PRESET_OPTIONS } from '../../utils/acOptions';
-import { OFFER_SCOPE_COST_ITEMS, OfferScopeMode } from '../../utils/offerScope';
+import { OFFER_SCOPE_COST_ITEMS,OfferScopeMode } from '../../utils/offerScope';
 import type { Offer3DPreviewRecord } from '../../utils/workflowConsistencyUtils';
 import type { WorkbenchIssue } from '../ProjectWorkbench/WorkbenchLiveSummary';
 

@@ -1,60 +1,46 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React,{ useState,useEffect,useRef,useMemo } from 'react';
 import * as d3 from 'd3';
 import {
-  Sparkles,
-  TrendingUp,
-  Hammer,
-  Layers,
-  Scale,
-  DollarSign,
-  Briefcase,
-  HardHat,
-  ChevronDown,
-  ChevronUp,
-  ChevronRight,
-  Info,
-  Package,
-  Settings2,
-  Coins,
-  Wrench,
-  Calculator,
-  CheckCircle2,
-  Building,
-  Search,
-  X,
-  Tag,
-  ArrowDownRight,
-  Download,
-  RefreshCw,
-  Sliders,
-  ShieldCheck,
-  FileSpreadsheet,
-  Car,
-  Pencil,
-  Check,
-  RotateCcw,
+Sparkles,
+TrendingUp,
+Hammer,
+Layers,Briefcase,ChevronDown,
+ChevronUp,Info,
+Package,
+Settings2,Calculator,
+CheckCircle2,
+Building,
+Search,
+X,
+Tag,Sliders,
+ShieldCheck,
+FileSpreadsheet,
+Car,
+Pencil,
+Check,
+RotateCcw
 } from 'lucide-react';
-import { ProjectParams, CalculationResult, AppTheme } from '../types';
-import { getSteelTypeName, getConcreteGradeName } from '../utils/calculatorEngine';
+import { ProjectParams,CalculationResult,AppTheme } from '../types';
+import { getSteelTypeName,getConcreteGradeName } from '../utils/calculatorEngine';
 import {
-  buildComfortSystemTakeoffItems,
-  buildCommonCategoryTakeoffItems,
-  buildKitchenAndDoorTakeoffItems,
-  computeTakeoffCategoryTotals,
+buildComfortSystemTakeoffItems,
+buildCommonCategoryTakeoffItems,
+buildKitchenAndDoorTakeoffItems,
+computeTakeoffCategoryTotals,
 } from '../utils/workflowConsistencyUtils';
 import { DEFAULT_PARAMS as BASE_COSTS } from '../utils/calculatorEngine';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
-import { getConcreteBasePrice, getReinforcementBasePrice } from '../utils/companyPrices';
+import { getConcreteBasePrice,getReinforcementBasePrice } from '../utils/companyPrices';
 import {
-  buildCompanyProfilePricePatch,
-  buildCompanyProfilePriceResetPatch,
-  computeEffectiveUnitPriceFromBase,
-  getCommodityPriceSpec,
-  getCurrentBasePriceForItem,
-  getSavedCompanyPriceForItem,
-  parsePriceInput,
+buildCompanyProfilePricePatch,
+buildCompanyProfilePriceResetPatch,
+computeEffectiveUnitPriceFromBase,
+getCommodityPriceSpec,
+getCurrentBasePriceForItem,
+getSavedCompanyPriceForItem,
+parsePriceInput,
 } from '../utils/commodityPricePersistence';
-import { exportHtmlToPdf, printHtmlContent } from '../utils/pdfExport';
+import { exportHtmlToPdf,printHtmlContent } from '../utils/pdfExport';
 import { escapeHtml } from '../utils/cfoAndReportHelpers';
 import { PrintAndPdfButtons } from './PrintAndPdfButtons';
 

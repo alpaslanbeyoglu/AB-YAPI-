@@ -1,21 +1,21 @@
-import { ProjectParams, CalculationResult, FlatCalcResult, CashFlowRow, FlatItem, FloorStructureSummary, UnitBreakdownSummary, LandownerItem, OwnerConsolidatedSummary } from '../types';
+import { ProjectParams,CalculationResult,FlatCalcResult,CashFlowRow,FlatItem,FloorStructureSummary,UnitBreakdownSummary,LandownerItem,OwnerConsolidatedSummary } from '../types';
 import { calculateNetDebt } from './debtUtils';
-import { DEFAULT_CUSTOM_FACADES_4, calculateFootprint, FootprintCalculationResult } from './footprintUtils';
+import { DEFAULT_CUSTOM_FACADES_4,calculateFootprint,FootprintCalculationResult } from './footprintUtils';
 import { getAcOptionById } from './acOptions';
 import { getCompletedProjectsText } from './completedProjectsData';
 import {
-  calculateWeightedLandShares,
-  normalizeLandShareDenominator,
-  normalizeShopLandShareCoefficient,
+calculateWeightedLandShares,
+normalizeLandShareDenominator,
+normalizeShopLandShareCoefficient,
 } from './ek1LandShareEngine';
 import {
-  computeBalancedLandownerLandAreasPrecise,
-  resolveExactLandownerSharePercent,
-  resolveEffectiveLandownerShares,
-  distributeIntegerTotalByWeights,
+computeBalancedLandownerLandAreasPrecise,
+resolveExactLandownerSharePercent,
+resolveEffectiveLandownerShares,
+distributeIntegerTotalByWeights,
 } from './landownerRegistryEngine';
 
-export function isPlaceholderOwnerName(name?: string | null): boolean {
+function isPlaceholderOwnerName(name?: string | null): boolean {
   if (!name) return true;
   const trimmed = name.trim();
   if (!trimmed) return true;
@@ -137,7 +137,7 @@ export function resolveCanonicalFlatOwnerIdentity(
  * - `basementLinkedToShop === false`: bodrum ayrı bağımsız bölüm olarak üretilir (otopark hariç).
  * - `basementLinkedToShop === undefined`: eski kayıtlarla geriye dönük uyumluluk (shopLocation / basementConfig / basementPurpose).
  */
-export function resolveBasementLinkageMode(options: {
+function resolveBasementLinkageMode(options: {
   hasGroundFloorShop?: boolean;
   basementCount?: number;
   basementLinkedToShop?: boolean;
@@ -200,7 +200,7 @@ export function resolveBasementLinkageMode(options: {
   };
 }
 
-export interface FacadeCantileverDetail {
+interface FacadeCantileverDetail {
   index: number;
   name: string;
   length: number;
@@ -580,7 +580,7 @@ export function getInitialProjectParams(customAddress = 'Yeni Kentsel Dönüşü
   };
 }
 
-export function generateInitialFlats(baseArea: number, floorCount: number, flatCount: number, transStatus: string) {
+function generateInitialFlats(baseArea: number, floorCount: number, flatCount: number, transStatus: string) {
   const total = baseArea * floorCount;
   const avg = flatCount > 0 ? parseFloat((total / flatCount).toFixed(1)) : 100;
   const denom = 1000;
@@ -1168,7 +1168,7 @@ export function calculateFlatCount(params: ProjectParams): number {
   return totalCalculatedUnits;
 }
 
-export function getFloorStructureSummary(params: ProjectParams): FloorStructureSummary {
+function getFloorStructureSummary(params: ProjectParams): FloorStructureSummary {
   const aboveGround = Math.max(1, params.floorCount || 5);
   const normalFloors = Math.max(0, aboveGround - 1);
   const basementFloors = Math.max(0, params.basementCount !== undefined ? params.basementCount : 1);
@@ -1199,7 +1199,7 @@ export function getFloorStructureSummary(params: ProjectParams): FloorStructureS
   };
 }
 
-export function getUnitBreakdownSummary(params: ProjectParams, flatResults?: FlatCalcResult[]): UnitBreakdownSummary {
+function getUnitBreakdownSummary(params: ProjectParams, flatResults?: FlatCalcResult[]): UnitBreakdownSummary {
   const flats = flatResults || params.flats || [];
   const totalUnits = flats.length > 0 ? flats.length : calculateFlatCount(params);
   

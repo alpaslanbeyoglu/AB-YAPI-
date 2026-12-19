@@ -1,18 +1,18 @@
-import React, { useState } from 'react';
-import { ProjectParams, CalculationResult, AppTheme } from '../types';
-import { exportHtmlToPdf, printHtmlContent } from '../utils/pdfExport';
+import React,{ useState } from 'react';
+import { ProjectParams,CalculationResult,AppTheme } from '../types';
+import { exportHtmlToPdf,printHtmlContent } from '../utils/pdfExport';
 import { PrintAndPdfButtons } from './PrintAndPdfButtons';
 import { Logo } from './Logo';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
 import { CfoFinancialStrategyModule } from './CfoFinancialStrategyModule';
 import { getConcreteGradeName } from '../utils/calculatorEngine';
 import {
-  buildCfoTimelinePhases,
-  calculateLiquidityScore,
-  calculateSimulatedMinimumReserve,
-  escapeHtml,
-  formatSafeUsd,
-  getLiquidityHealthStatus,
+buildCfoTimelinePhases,
+calculateLiquidityScore,
+calculateSimulatedMinimumReserve,
+escapeHtml,
+formatSafeUsd,
+getLiquidityHealthStatus,
 } from '../utils/cfoAndReportHelpers';
 
 interface AdminReportTabProps {

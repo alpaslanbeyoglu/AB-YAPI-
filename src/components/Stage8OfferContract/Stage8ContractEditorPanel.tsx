@@ -1,34 +1,34 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React,{ useEffect,useMemo,useState } from 'react';
 import {
-  AlertCircle,
-  CheckCircle2,
-  Copy,
-  FileDown,
-  Lock,
-  Plus,
-  RotateCcw,
-  Search,
-  Trash2,
-  X,
+AlertCircle,
+CheckCircle2,
+Copy,
+FileDown,
+Lock,
+Plus,
+RotateCcw,
+Search,
+Trash2,
+X,
 } from 'lucide-react';
 import {
-  AppTheme,
-  CalculationResult,
-  ContractConfig,
-  ContractDelayPenaltyMode,
-  ProjectParams,
+AppTheme,
+CalculationResult,
+ContractConfig,
+ContractDelayPenaltyMode,
+ProjectParams,
 } from '../../types';
 import { useCompanyProfile } from '../../context/CompanyProfileContext';
 import {
-  buildContractDocumentModel,
-  buildContractPlainText,
-  DEFAULT_DEED_TRANSFER_STAGES,
+buildContractDocumentModel,
+buildContractPlainText,
+DEFAULT_DEED_TRANSFER_STAGES,
 } from '../../utils/contractDocumentEngine';
 
 import {
-  MAX_SHOP_LAND_SHARE_COEFFICIENT,
-  MIN_SHOP_LAND_SHARE_COEFFICIENT,
-  normalizeShopLandShareCoefficient,
+MAX_SHOP_LAND_SHARE_COEFFICIENT,
+MIN_SHOP_LAND_SHARE_COEFFICIENT,
+normalizeShopLandShareCoefficient,
 } from '../../utils/ek1LandShareEngine';
 
 interface Stage8ContractEditorPanelProps {

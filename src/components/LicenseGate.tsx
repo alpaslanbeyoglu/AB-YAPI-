@@ -1,15 +1,15 @@
-import React, { useState } from 'react';
+import React,{ useState } from 'react';
 import { useFirebaseSync } from '../context/FirebaseSyncContext';
 import {
-  ShieldAlert,
-  LogOut,
-  Mail,
-  Loader2,
-  Building2,
-  ExternalLink,
-  AlertCircle,
-  Copy,
-  Check,
+ShieldAlert,
+LogOut,
+Mail,
+Loader2,
+Building2,
+ExternalLink,
+AlertCircle,
+Copy,
+Check,
 } from 'lucide-react';
 
 interface LicenseGateProps {

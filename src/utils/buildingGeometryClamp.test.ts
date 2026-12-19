@@ -1,19 +1,19 @@
-import { describe, it, expect } from 'vitest';
+import { describe,it,expect } from 'vitest';
 import {
-  getRectangularInteriorBounds,
-  clampInteriorRect2D,
-  isRectInsideBounds2D,
-  clampLobbySpan,
-  clampFacadeElementSpan,
-  computeEntranceStepsLayout,
-  insetPolygon2D,
-  computeWindowWallLayout,
-  computeDoorWallPiers,
-  computePolygonEdgeBasis,
-  filterValidRoads,
-  computeRoadPlacement,
+getRectangularInteriorBounds,
+clampInteriorRect2D,
+isRectInsideBounds2D,
+clampLobbySpan,
+clampFacadeElementSpan,
+computeEntranceStepsLayout,
+insetPolygon2D,
+computeWindowWallLayout,
+computeDoorWallPiers,
+computePolygonEdgeBasis,
+filterValidRoads,
+computeRoadPlacement,
 } from './buildingGeometryClamp';
-import { calculateBuildingMetrics, DEFAULT_BUILDING_PARAMS } from './buildingModelUtils';
+import { calculateBuildingMetrics,DEFAULT_BUILDING_PARAMS } from './buildingModelUtils';
 
 describe('buildingGeometryClamp', () => {
   it('clips overflowing bathroom floor slab strictly inside exterior wall bounds', () => {

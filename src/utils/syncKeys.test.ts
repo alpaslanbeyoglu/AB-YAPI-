@@ -1,17 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe,expect,it } from 'vitest';
 import { DEFAULT_COMPANY_PROFILE } from '../context/CompanyProfileContext';
 import {
-  buildCompanyProfileCloudPayload,
-  buildCompanyProfileCoreCloudPayload,
-  COMPANY_PROFILE_EXTENDED_KEYS,
-  COMPANY_PROFILE_MAP_KEYS,
-  COMPANY_PROFILE_STRING_LIMITS,
-  extractCompanyProfileExtensions,
-  getSafeProfileKey,
-  mergeCompanyProfileWithExtensions,
-  validateCompanyProfileForCloud,
+buildCompanyProfileCloudPayload,
+buildCompanyProfileCoreCloudPayload,
+COMPANY_PROFILE_EXTENDED_KEYS,
+COMPANY_PROFILE_MAP_KEYS,
+COMPANY_PROFILE_STRING_LIMITS,
+extractCompanyProfileExtensions,
+getSafeProfileKey,
+mergeCompanyProfileWithExtensions,
+validateCompanyProfileForCloud,
 } from './syncKeys';
 
 describe('CompanyProfile Cloud Payload & Rules Synchronicity', () => {

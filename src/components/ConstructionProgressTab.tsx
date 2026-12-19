@@ -1,93 +1,67 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React,{ useState,useEffect,useMemo,useRef } from 'react';
 import {
-  Activity,
-  CheckCircle2,
-  Clock,
-  Calendar,
-  AlertTriangle,
-  Building2,
-  Send,
-  Share2,
-  Printer,
-  FileDown,
-  Eye,
-  EyeOff,
-  Plus,
-  Trash2,
-  Sparkles,
-  Phone,
-  MessageCircle,
-  Mail,
-  Copy,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Image,
-  Upload,
-  Layers,
-  ArrowRight,
-  ShieldCheck,
-  Award,
-  RefreshCw,
-  TrendingUp,
-  Users,
-  HardHat,
-  FileText,
-  Smartphone,
-  CheckCheck,
-  SlidersHorizontal,
-  History,
-  Globe,
-  HelpCircle,
-  Edit3,
-  Share,
-  Search,
-  X,
-  Filter,
-  Briefcase,
-  FolderPlus,
-  PlusCircle,
-  Layers3,
-  ArrowRightCircle,
-  RotateCcw,
-  CheckCircle,
-  Building,
+Activity,
+CheckCircle2,
+Clock,
+Calendar,
+AlertTriangle,
+Building2,
+Send,
+Share2,Eye,
+EyeOff,
+Plus,
+Trash2,
+Sparkles,
+Phone,
+MessageCircle,
+Mail,
+Copy,
+Check,ShieldCheck,RefreshCw,
+TrendingUp,
+Users,
+HardHat,
+FileText,
+Smartphone,
+CheckCheck,
+SlidersHorizontal,
+History,Edit3,Search,
+X,FolderPlus,
+PlusCircle,RotateCcw,
+CheckCircle,
+Building
 } from 'lucide-react';
-import { sanitizeCustomerMessageText, countTypoOccurrences } from '../utils/textSanitizer';
+import { sanitizeCustomerMessageText } from '../utils/textSanitizer';
 import {
-  ProjectParams,
-  CalculationResult,
-  AppTheme,
-  ConstructionStage,
-  ConstructionProgressLog,
-  ConstructionStageStatus,
-  ConstructionPeriodType,
-  ClientNotificationDraft,
-  ConstructionProgressProjectState,
-  Subcontractor,
-  SubcontractorPayment,
-  SavedProjectData
+ProjectParams,
+CalculationResult,
+AppTheme,
+ConstructionStage,
+ConstructionProgressLog,
+ConstructionStageStatus,
+ConstructionPeriodType,Subcontractor,
+SubcontractorPayment,
+SavedProjectData
 } from '../types';
-import { calculateProject, DEFAULT_PARAMS } from '../utils/calculatorEngine';
+import { calculateProject,DEFAULT_PARAMS } from '../utils/calculatorEngine';
 import { projectBasePrices } from '../utils/companyPrices';
 import { latestExchange } from '../hooks/useMarketData';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
 import { useFirebaseSync } from '../context/FirebaseSyncContext';
 import {
-  resolveProjectProgressKeys,
-  getLocalProgressItemByKeys,
-  setLocalProgressItemByKeys,
+resolveProjectProgressKeys,
+getLocalProgressItemByKeys,
+setLocalProgressItemByKeys,
 } from '../utils/syncKeys';
 import {
-  buildOfferAcceptanceTransitionPatch,
-  resolveContractProposalNumber,
-  resolveEffectiveOfferAccepted,
+buildOfferAcceptanceTransitionPatch,
+resolveContractProposalNumber,
+resolveEffectiveOfferAccepted,
 } from '../utils/workflowConsistencyUtils';
 import {
-  appendOfferStatusHistory,
-  buildInitializedOfferMeta,
+appendOfferStatusHistory,
+buildInitializedOfferMeta,
 } from '../utils/customerOfferBoundary';
-import { exportHtmlToPdf, printHtmlContent } from '../utils/pdfExport';
+import { exportHtmlToPdf,printHtmlContent } from '../utils/pdfExport';
 import { cloneElementToStandaloneHtml } from '../utils/printDocumentSections';
 import { escapeHtml } from '../utils/cfoAndReportHelpers';
 import { PrintAndPdfButtons } from './PrintAndPdfButtons';

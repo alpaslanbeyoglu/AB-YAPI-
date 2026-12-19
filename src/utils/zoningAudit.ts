@@ -1,15 +1,15 @@
-import { BuildingModelParams, ExistingBuilding, ProjectParams } from '../types';
-import { calculateBuildingMetrics, DEFAULT_BUILDING_PARAMS } from './buildingModelUtils';
+import { BuildingModelParams,ExistingBuilding,ProjectParams } from '../types';
+import { calculateBuildingMetrics,DEFAULT_BUILDING_PARAMS } from './buildingModelUtils';
 import { calculateUnitAreaBreakdown } from './calculatorEngine';
 
-export type AuditSectionStatus = 'PASS' | 'WARN' | 'INFO';
+type AuditSectionStatus = 'PASS' | 'WARN' | 'INFO';
 
-export interface ZoningAuditItem {
+interface ZoningAuditItem {
   label: string;
   val: string;
 }
 
-export interface ZoningAuditSection {
+interface ZoningAuditSection {
   id: string;
   number: number;
   title: string;
@@ -19,7 +19,7 @@ export interface ZoningAuditSection {
   content: ZoningAuditItem[];
 }
 
-export interface IstanbulContextFlags {
+interface IstanbulContextFlags {
   isFatihDistrict: boolean;
   isEminonuExcludedZone: boolean;
   isBosphorusZone: boolean;

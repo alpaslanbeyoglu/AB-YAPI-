@@ -1,18 +1,18 @@
-import { describe, it, expect } from 'vitest';
+import { describe,it,expect } from 'vitest';
 import {
-  calculateLiquidityScore,
-  getLiquidityHealthStatus,
-  calculateSimulatedMinimumReserve,
-  buildCfoTimelinePhases,
-  escapeHtml,
-  formatSafeUsd,
-  getSpecificationFlatConsentStatus,
-  getCantileverDirectionLabel,
-  getFloorAreaDistributionSummary,
-  resolveCompanyStampSrc,
-  getEffectiveModelUnitCount,
+calculateLiquidityScore,
+getLiquidityHealthStatus,
+calculateSimulatedMinimumReserve,
+buildCfoTimelinePhases,
+escapeHtml,
+formatSafeUsd,
+getSpecificationFlatConsentStatus,
+getCantileverDirectionLabel,
+getFloorAreaDistributionSummary,
+resolveCompanyStampSrc,
+getEffectiveModelUnitCount,
 } from './cfoAndReportHelpers';
-import { CalculationResult, ProjectParams } from '../types';
+import { CalculationResult,ProjectParams } from '../types';
 
 describe('cfoAndReportHelpers', () => {
   it('computes liquidity score and maps dynamic health status accurately', () => {

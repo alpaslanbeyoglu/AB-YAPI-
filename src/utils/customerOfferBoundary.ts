@@ -1,16 +1,16 @@
 import {
-  ProjectParams,
-  CalculationResult,
-  CompanyProfile,
-  ProposalStatus,
-  OfferMeta,
-  OfferVersionSnapshot,
-  OfferStatusHistoryEntry,
-  CustomerOfferPayload,
-  CustomerOfferInnovativeOption,
-  CustomerOfferDualData,
-  CustomerOfferLandownerRow,
-  CustomerOfferUnitRow,
+ProjectParams,
+CalculationResult,
+CompanyProfile,
+ProposalStatus,
+OfferMeta,
+OfferVersionSnapshot,
+OfferStatusHistoryEntry,
+CustomerOfferPayload,
+CustomerOfferInnovativeOption,
+CustomerOfferDualData,
+CustomerOfferLandownerRow,
+CustomerOfferUnitRow,
 } from '../types';
 import { getAcOptionById } from './acOptions';
 import { computeDualOffer } from './dualOfferUtils';
@@ -18,26 +18,26 @@ import { getCompletedProjectsText } from './completedProjectsData';
 import { sanitizeCustomerMessageText } from './textSanitizer';
 import { OFFER_SCOPE_COST_ITEMS } from './offerScope';
 import {
-  getConcreteGradeName,
-  getSteelTypeName,
-  calculateUnitAreaBreakdown,
-  resolveLandownerSharePercent,
-  computeBalancedLandownerLandAreas,
+getConcreteGradeName,
+getSteelTypeName,
+calculateUnitAreaBreakdown,
+resolveLandownerSharePercent,
+computeBalancedLandownerLandAreas,
 } from './calculatorEngine';
 import { resolveEffectiveLandownerShares } from './landownerRegistryEngine';
 
-export const DEFAULT_OFFER_VALIDITY_DAYS = 30;
+const DEFAULT_OFFER_VALIDITY_DAYS = 30;
 
 export const DEFAULT_INTRO_TEXT =
   "1960'lardan bugüne uzanan köklü inşaat tecrübemiz ve üçüncü nesil dinamizmimizle, kentsel dönüşüm projelerimizde hem güvenliği hem de modern konfor standartlarını en üst düzeyde buluşturuyoruz. Sektördeki yarım asrı aşan birikimimizle tasarladığımız bu projede, bütçe dostu akılcı çözümler sunarken, en güncel deprem yönetmeliklerine ve güvenlik standartlarına tavizsiz şekilde uyuyoruz. Depreme tam dayanıklı mühendislik anlayışımızı, yaşamı kolaylaştıran modern mimari detaylarla harmanlayarak sizler için uzun ömürlü, değerli ve huzurlu yaşam alanları inşa ediyoruz.";
 
-export const DEFAULT_COMPANY_HISTORY_TEXT =
+const DEFAULT_COMPANY_HISTORY_TEXT =
   "1960’lı yıllarda kurucumuz Emin Ahmetbeyoğlu’nun vizyonuyla temelleri atılan inşaat serüvenimiz, yarım asrı aşan tecrübesiyle sektördeki köklü yürüyüşünü sürdürmektedir. İkinci kuşak temsilcilerimiz Faruk Ahmetbeyoğlu ve aile büyüklerimizin öncülüğünde; Laleli, Fatih, Kocamustafapaşa, Silivrikapı, Samatya ve Yedikule gibi İstanbul’un tarihi suriçi bölgelerinde onlarca nitelikli projeye imza atarak şehrin dokusuna kalıcı değerler kattık.\n\n2010’lu yıllarda piyasa dinamiklerindeki değişimleri doğru okuyarak kurumsal yatırımlarımızı sağlık ve tarım gibi stratejik sektörlere de yönlendirdik ve vizyonumuzu daha da genişlettik. Bugün ise edindiğimiz bu çok yönlü kurumsal tecrübe ve artan sektörel talepler doğrultusunda, üçüncü nesil olarak inşaat markamızı çağın gereksinimlerine uygun, dinamik ve yenilikçi bir altyapıyla yeniden yapılandırıyoruz.\n\nGeçmişten aldığımız güven mirasını, geleceğin teknolojileriyle harmanlayarak kaldığımız yerden, daha güçlü bir şekilde üretmeye devam ediyoruz.";
 
-export const DEFAULT_COMPANY_MISSION =
+const DEFAULT_COMPANY_MISSION =
   'Köklerimizden aldığımız tecrübeyi modern mühendislik çözümleriyle birleştirerek; insan odaklı, yapısal güvenliği merkeze alan ve yaşam standartlarını daima yukarı taşıyan projeler üretmektir.';
 
-export const DEFAULT_COMPANY_VISION =
+const DEFAULT_COMPANY_VISION =
   'Geleneksel inşaat kültürümüzü modern mimari trendlerle zenginleştirerek, müşterilerimiz için hem yüksek kaliteli hem de ulaşılabilir ve akılcı yaşam alanları inşa eden öncü bir marka olmaktır.';
 
 export const DEFAULT_INFLATION_NOTICE_TITLE = 'Sabit Fiyat ve Vade Güvencesi';
@@ -49,7 +49,7 @@ export const DEFAULT_INFLATION_NOTICE_TEXT =
  * Müşteri çıktılarında (CustomerOfferPayload) yapısal olarak KESİNLİKLE bulunmaması gereken
  * şirket içi gizli alan anahtarları.
  */
-export const FORBIDDEN_CUSTOMER_KEYS = [
+const FORBIDDEN_CUSTOMER_KEYS = [
   'subTotalCost',
   'profitRate',
   'profitAmount',
@@ -186,7 +186,7 @@ function stableNumericCode(seed: string): string {
  * Kalıcı teklif numarası üretir (Örn: ABY-2026-4821).
  * seedText verilirse (eski projeler için) tutarlı deterministik kod üretir.
  */
-export function generatePersistentProposalNumber(
+function generatePersistentProposalNumber(
   companyName?: string,
   seedText?: string,
   seedDate?: Date

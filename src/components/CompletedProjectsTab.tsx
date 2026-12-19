@@ -1,34 +1,34 @@
-import React, { useState, useMemo } from 'react';
+import React,{ useState,useMemo } from 'react';
 import {
-  Building2,
-  Search,
-  Plus,
-  MapPin,
-  Trash2,
-  CheckCircle2,
-  X,
-  RotateCcw,
-  ExternalLink,
-  AlertCircle,
-  ChevronDown,
-  ChevronUp,
+Building2,
+Search,
+Plus,
+MapPin,
+Trash2,
+CheckCircle2,
+X,
+RotateCcw,
+ExternalLink,
+AlertCircle,
+ChevronDown,
+ChevronUp,
 } from 'lucide-react';
 import { AppTheme } from '../types';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
 import { Logo } from './Logo';
 import { ConfirmModal } from './ConfirmModal';
 import { PrintAndPdfButtons } from './PrintAndPdfButtons';
-import { exportHtmlToPdf, printHtmlContent } from '../utils/pdfExport';
+import { exportHtmlToPdf,printHtmlContent } from '../utils/pdfExport';
 import { escapeHtml } from '../utils/cfoAndReportHelpers';
 import {
-  ProjectItem,
-  loadCompletedProjects,
-  saveCompletedProjects,
-  removeCompletedProject,
-  restoreDefaultCompletedProjects,
-  readDeletedDefaultProjectIds,
-  parseSafeCoordinates,
-  buildSafeMapsUrl,
+ProjectItem,
+loadCompletedProjects,
+saveCompletedProjects,
+removeCompletedProject,
+restoreDefaultCompletedProjects,
+readDeletedDefaultProjectIds,
+parseSafeCoordinates,
+buildSafeMapsUrl,
 } from '../utils/completedProjectsData';
 
 interface CompletedProjectsTabProps {

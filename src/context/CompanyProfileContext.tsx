@@ -1,9 +1,9 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { CompanyProfile, CompanyProfilePrintOptions } from '../types';
+import React,{ createContext,useContext,useState,useEffect } from 'react';
+import { CompanyProfile,CompanyProfilePrintOptions } from '../types';
 import { useFirebaseSync } from './FirebaseSyncContext';
-import { mergeCompanyProfiles, validateCompanyProfileForCloud } from '../utils/syncKeys';
+import { mergeCompanyProfiles,validateCompanyProfileForCloud } from '../utils/syncKeys';
 
-export const DEFAULT_PRINT_OPTIONS: CompanyProfilePrintOptions = {
+const DEFAULT_PRINT_OPTIONS: CompanyProfilePrintOptions = {
   showLogo: true,
   showLegalName: true,
   showSlogan: true,

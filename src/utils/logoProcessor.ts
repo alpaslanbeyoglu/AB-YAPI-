@@ -1,4 +1,4 @@
-export type LogoEmbedMode =
+type LogoEmbedMode =
   | 'adaptive_clean'   // Removes bg + adapts dark text for dark surfaces while keeping brand colors
   | 'natural_clean'    // Removes bg + keeps exact original colors with soft surface halo
   | 'gold_emboss'      // Removes bg + turns logo into metallic gold/white corporate emboss

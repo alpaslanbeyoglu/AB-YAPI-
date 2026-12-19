@@ -1,19 +1,19 @@
-import React, { useMemo } from 'react';
-import { ProjectParams, CalculationResult, AppTheme } from '../../types';
+import React,{ useMemo } from 'react';
+import { ProjectParams,CalculationResult,AppTheme } from '../../types';
 import {
-  BarChart3,
-  ShieldAlert,
-  CheckCircle2,
-  AlertTriangle,
-  AlertCircle,
-  ArrowRight,
-  FileText,
-  Lock,
+BarChart3,
+ShieldAlert,
+CheckCircle2,
+AlertTriangle,
+AlertCircle,
+ArrowRight,
+FileText,
+Lock,
 } from 'lucide-react';
 import {
-  evaluateWorkbenchProject,
-  WorkbenchEvaluation,
-  WorkbenchStageNavigationOptions,
+evaluateWorkbenchProject,
+WorkbenchEvaluation,
+WorkbenchStageNavigationOptions,
 } from '../../utils/stageGatekeeper';
 
 export * from '../../utils/stageGatekeeper';

@@ -1,15 +1,15 @@
-import { describe, it, expect } from 'vitest';
+import { describe,it,expect } from 'vitest';
 import {
-  INITIAL_PROJECTS,
-  loadCompletedProjects,
-  saveCompletedProjects,
-  removeCompletedProject,
-  restoreDefaultCompletedProjects,
-  readDeletedDefaultProjectIds,
-  parseSafeCoordinates,
-  buildSafeMapsUrl,
-  getCompletedProjectsText,
-  ProjectItem,
+INITIAL_PROJECTS,
+loadCompletedProjects,
+saveCompletedProjects,
+removeCompletedProject,
+restoreDefaultCompletedProjects,
+readDeletedDefaultProjectIds,
+parseSafeCoordinates,
+buildSafeMapsUrl,
+getCompletedProjectsText,
+ProjectItem,
 } from './completedProjectsData';
 
 const createMemoryStorage = (): Storage => {

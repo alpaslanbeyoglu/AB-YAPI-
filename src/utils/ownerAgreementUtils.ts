@@ -1,4 +1,4 @@
-import type { ProjectParams, FlatItem } from '../types';
+import type { ProjectParams,FlatItem } from '../types';
 import { resolveEffectiveLandownerShares } from './landownerRegistryEngine';
 import { syncFlatLandSharesFromLandowners } from './workflowConsistencyUtils';
 

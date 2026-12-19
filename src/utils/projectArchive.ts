@@ -1,9 +1,9 @@
 import type { SavedProjectData } from '../types';
 import { DEFAULT_PARAMS } from './calculatorEngine';
-import { getLegacySafeProjectKey, getSafeProjectKey, transliterateTurkish } from './syncKeys';
+import { getLegacySafeProjectKey,getSafeProjectKey,transliterateTurkish } from './syncKeys';
 
 export const ARCHIVE_RETAIN_PURGE_ID = 'retain_kasim_gurani_gungoren_6529_6557_v1';
-export const MAX_DELETION_MARKERS = 400;
+const MAX_DELETION_MARKERS = 400;
 
 const RESERVED_FIRESTORE_KEY_RE = /^__.*__$/;
 

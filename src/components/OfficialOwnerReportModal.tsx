@@ -1,13 +1,13 @@
-import React, { useState, useRef } from 'react';
+import React,{ useState,useRef } from 'react';
 import {
-  FileText,
-  X,
-  CheckCircle2,
-  Share2,
+FileText,
+X,
+CheckCircle2,
+Share2,
 } from 'lucide-react';
-import { ProjectParams, CalculationResult } from '../types';
+import { ProjectParams,CalculationResult } from '../types';
 import { formatIndependentUnitTitle } from '../utils/workflowConsistencyUtils';
-import { exportHtmlToPdf, printHtmlContent } from '../utils/pdfExport';
+import { exportHtmlToPdf,printHtmlContent } from '../utils/pdfExport';
 import { cloneElementToStandaloneHtml } from '../utils/printDocumentSections';
 import { PrintAndPdfButtons } from './PrintAndPdfButtons';
 

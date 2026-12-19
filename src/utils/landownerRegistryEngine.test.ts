@@ -1,29 +1,29 @@
-import { describe, expect, it } from 'vitest';
-import { DEFAULT_PARAMS, calculateProject } from './calculatorEngine';
+import { describe,expect,it } from 'vitest';
+import { DEFAULT_PARAMS,calculateProject } from './calculatorEngine';
 import {
-  buildLandownerRegistrySummary,
-  computeBalancedLandownerLandAreasPrecise,
-  distributeIntegerTotalByWeights,
-  formatLandAreaSqmDisplay,
-  formatOwnerSharePercentDisplay,
-  formatTotalSharePercentDisplay,
-  getValidRegisteredLandowners,
-  resolveEffectiveLandownerShares,
-  resolveExactLandownerSharePercent,
+buildLandownerRegistrySummary,
+computeBalancedLandownerLandAreasPrecise,
+distributeIntegerTotalByWeights,
+formatLandAreaSqmDisplay,
+formatOwnerSharePercentDisplay,
+formatTotalSharePercentDisplay,
+getValidRegisteredLandowners,
+resolveEffectiveLandownerShares,
+resolveExactLandownerSharePercent,
 } from './landownerRegistryEngine';
 import {
-  applyCalculatorParamsUpdate,
-  distributeCentralLandShares,
-  normalizeLandownerSharesTo100,
-  resizeLandownerRegistryPreservingShares,
-  syncFlatLandSharesFromLandowners,
-  syncFlatsWithLandownerRegistry,
-  syncLandownersAndDistributeFlats,
-  updateCentralOwnerSharePercent,
+applyCalculatorParamsUpdate,
+distributeCentralLandShares,
+normalizeLandownerSharesTo100,
+resizeLandownerRegistryPreservingShares,
+syncFlatLandSharesFromLandowners,
+syncFlatsWithLandownerRegistry,
+syncLandownersAndDistributeFlats,
+updateCentralOwnerSharePercent,
 } from './workflowConsistencyUtils';
 import { evaluateWorkbenchProject } from './stageGatekeeper';
 import { buildCustomerOfferPayload } from './customerOfferBoundary';
-import type { FlatItem, LandownerItem, ProjectParams } from '../types';
+import type { FlatItem,LandownerItem,ProjectParams } from '../types';
 
 function createOzbeylarScenario(): ProjectParams {
   const base = applyCalculatorParamsUpdate(DEFAULT_PARAMS, {

@@ -9,7 +9,7 @@ export interface RoofInfo {
   architecturalNote: string;
 }
 
-export const ROOF_DEFINITIONS: Record<RoofType, RoofInfo> = {
+const ROOF_DEFINITIONS: Record<RoofType, RoofInfo> = {
   gable: {
     type: 'gable',
     title: 'Kırma Çatı (Ahşap / Çelik Karkas, Isı Yalıtımlı Kiremit Kaplama)',
@@ -63,21 +63,13 @@ export function getRoofInfo(roofType?: RoofType | string | null): RoofInfo {
   return ROOF_DEFINITIONS.gable;
 }
 
-export function getRoofTypeLabel(roofType?: RoofType | string | null): string {
-  return getRoofInfo(roofType).title;
-}
 
-export function getRoofTypeShortTitle(roofType?: RoofType | string | null): string {
-  return getRoofInfo(roofType).shortTitle;
-}
 
-export function getRoofTypeBadge(roofType?: RoofType | string | null): string {
-  return getRoofInfo(roofType).badge;
-}
 
-export function getRoofTypeDescription(roofType?: RoofType | string | null): string {
-  return getRoofInfo(roofType).technicalSpecification;
-}
+
+
+
+
 
 export function getRoomTypeDescription(roomType?: string): string {
   switch (roomType) {

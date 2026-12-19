@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.cjs",
     "lint": "tsc --noEmit",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-ab-yapi-rules \"npx vitest run firestore.rules.test.ts\""
+    "test:rules": "firebase emulators:exec --only firestore --project demo-ab-yapi-rules \"npx vitest run firestore.rules.test.ts\"",
+    "test": "vitest run src"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -35,7 +36,6 @@
     "@types/node": "^22.14.0",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
-    "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",

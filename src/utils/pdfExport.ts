@@ -2,11 +2,11 @@ import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
 
 import {
-  A4_MM,
-  A4_PX,
-  collectDocumentLayoutMetrics,
-  computeSmartPageSlices,
-  findRepeatingHeaderElement,
+A4_MM,
+A4_PX,
+collectDocumentLayoutMetrics,
+computeSmartPageSlices,
+findRepeatingHeaderElement,
 } from './a4Pagination';
 
 export interface PdfExportOptions {
@@ -20,7 +20,7 @@ export interface PdfExportOptions {
 /**
  * Downloads a standalone formatted HTML document
  */
-export function downloadHtmlFile(htmlContent: string, filename: string): void {
+function downloadHtmlFile(htmlContent: string, filename: string): void {
   const cleanFilename = filename.endsWith('.html') ? filename : `${filename}.html`;
   const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -323,7 +323,7 @@ export function printHtmlContent(htmlContent: string, documentTitle: string): vo
  * Converts a modern CSS color function (such as oklch, oklab, color()) to an sRGB format (rgb/rgba/hex)
  * using a temporary canvas context, falling back to pure JS OKLCH/OKLAB conversion math if canvas context is unavailable.
  */
-export function convertSingleColor(fullColorCall: string): string {
+function convertSingleColor(fullColorCall: string): string {
   if (!fullColorCall) return 'rgb(71, 85, 105)';
 
   // 1. Try native canvas 2D fillStyle conversion
@@ -439,7 +439,7 @@ export function convertSingleColor(fullColorCall: string): string {
  * Parses CSS text and replaces all occurrences of unsupported color functions (oklch, oklab, lch, lab, color)
  * with supported sRGB values.
  */
-export function sanitizeCssColors(cssText: string): string {
+function sanitizeCssColors(cssText: string): string {
   if (!cssText) return '';
   return cssText.replace(/(?:oklch|oklab|lch|lab|color)\s*\([^)]+\)/gi, (match) => {
     return convertSingleColor(match);
@@ -460,7 +460,7 @@ function hasUnsupportedColor(text: string): boolean {
 /**
  * Cleans style tags in the host document before html2canvas runs.
  */
-export function sanitizeMainDocumentStyles(): void {
+function sanitizeMainDocumentStyles(): void {
   const styleElements = Array.from(document.querySelectorAll('style'));
   for (const style of styleElements) {
     if (style.textContent && hasUnsupportedColor(style.textContent)) {
@@ -473,7 +473,7 @@ export function sanitizeMainDocumentStyles(): void {
  * Sanitizes all stylesheets and DOM elements in clonedDoc to prevent html2canvas
  * from throwing "Attempting to parse an unsupported color function 'oklch'".
  */
-export function sanitizeClonedDocColors(clonedDoc: Document, clonedElement?: HTMLElement): void {
+function sanitizeClonedDocColors(clonedDoc: Document, clonedElement?: HTMLElement): void {
   // 1. Process <link rel="stylesheet"> tags: inline them as <style> so oklch can be scrubbed
   const linkTags = Array.from(clonedDoc.querySelectorAll('link[rel="stylesheet"]')) as HTMLLinkElement[];
   for (const link of linkTags) {
@@ -665,7 +665,7 @@ function renderPdfFooterStrip(
  * Uses high-resolution rendering, standard A4 margins (14/12/16mm), smart non-cutting pagination,
  * and repeats the corporate letterhead (antet) at the top of every non-cover page.
  */
-export async function exportElementToPdf(
+async function exportElementToPdf(
   element: HTMLElement,
   filename: string = 'belge.pdf',
   options?: PdfExportOptions

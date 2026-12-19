@@ -1,26 +1,26 @@
-import React, { useState, useId } from 'react';
-import { ProjectParams, CalculationResult, AppTheme } from '../types';
+import React,{ useState,useId } from 'react';
+import { ProjectParams,CalculationResult,AppTheme } from '../types';
 import {
-  TrendingUp,
-  ShieldAlert,
-  Clock,
-  Banknote,
-  Building2,
-  CheckCircle2,
-  FileCheck,
-  Zap,
-  ArrowUpRight,
-  ArrowDownRight,
-  Scale,
-  Calendar,
-  Lightbulb,
-  Sliders,
+TrendingUp,
+ShieldAlert,
+Clock,
+Banknote,
+Building2,
+CheckCircle2,
+FileCheck,
+Zap,
+ArrowUpRight,
+ArrowDownRight,
+Scale,
+Calendar,
+Lightbulb,
+Sliders,
 } from 'lucide-react';
 import {
-  buildCfoTimelinePhases,
-  calculateLiquidityScore,
-  calculateSimulatedMinimumReserve,
-  getLiquidityHealthStatus,
+buildCfoTimelinePhases,
+calculateLiquidityScore,
+calculateSimulatedMinimumReserve,
+getLiquidityHealthStatus,
 } from '../utils/cfoAndReportHelpers';
 
 interface CfoFinancialStrategyModuleProps {

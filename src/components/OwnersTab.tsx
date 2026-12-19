@@ -1,108 +1,85 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React,{ useState,useMemo,useEffect,useRef } from 'react';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
 import { DEFAULT_URBAN_SUPPORT_REFERENCE } from '../utils/companyPrices';
 import {
-  Users,
-  Coins,
-  ShieldCheck,
-  ShieldAlert,
-  Car,
-  Box,
-  CreditCard,
-  ChevronDown,
-  ChevronUp,
-  Sliders,
-  DollarSign,
-  Briefcase,
-  FileText,
-  UserCheck,
-  Building,
-  Building2,
-  CheckCircle2,
-  Trash2,
-  Calendar,
-  Layers,
-  Sparkles,
-  Clock,
-  Search,
-  Filter,
-  LayoutGrid,
-  Table as TableIcon,
-  Download,
-  ArrowUpDown,
-  Check,
-  X,
-  Plus,
-  RefreshCw,
-  Printer,
-  Scale,
-  Compass,
-  Award,
-  TrendingUp,
-  AlertTriangle,
-  Info,
-  ExternalLink,
-  Store,
-  Home,
-  Wrench,
-  Equal,
-  Phone,
-  Mail,
-  UserPlus,
-  Edit3,
-  ArrowRight,
-  AlertCircle,
-  PieChart,
-  Lock,
+Users,
+Coins,
+ShieldCheck,CreditCard,
+ChevronDown,
+ChevronUp,
+Sliders,UserCheck,
+Building,
+Building2,
+CheckCircle2,Calendar,
+Layers,
+Sparkles,
+Clock,
+Search,LayoutGrid,
+Table as TableIcon,
+Download,Check,
+X,RefreshCw,
+Printer,
+Scale,
+Compass,
+Award,
+TrendingUp,
+AlertTriangle,ExternalLink,
+Store,
+Home,
+Wrench,
+Equal,Edit3,
+ArrowRight,
+AlertCircle,
+PieChart
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { renderElementToCanvas } from '../utils/pdfExport';
-import { ProjectParams, CalculationResult, FlatItem, AppTheme, FlatCalcResult, LandownerItem } from '../types';
+import { ProjectParams,CalculationResult,FlatItem,AppTheme,FlatCalcResult,LandownerItem } from '../types';
 import { OfficialOwnerReportModal } from './OfficialOwnerReportModal';
 import { calculateFootprint } from '../utils/footprintUtils';
 import {
-  calculateCantileverDetails,
-  calculateFlatCount,
-  resolveCanonicalFlatOwnerIdentity,
+calculateCantileverDetails,
+calculateFlatCount,
+resolveCanonicalFlatOwnerIdentity,
 } from '../utils/calculatorEngine';
 import {
-  syncLandownersAndDistributeFlats,
-  transferOwnerGrantToFlat,
-  transferOwnerCreditToFlat,
-  enforceSingleGrantPerOwnerOnFlats,
-  equalizeFloorAreasPreservingManualValues,
-  isExplicitlyUnassignedFlat,
-  recalculateCentralLandSharesFromFlats,
-  ensureUnifiedOwnersAndFlatsSync,
-  distributeCentralLandShares,
-  updateCentralFlatLandShare,
-  updateCentralOwnerSharePercent,
-  updateUnifiedOwnerFieldOnFlat,
-  formatLandownerDisplayName,
-  resolveLandownerSharePercent,
-  syncFlatLandSharesFromLandowners,
-  normalizeLandownerSharesTo100,
-  syncFlatsWithLandownerRegistry,
-  isPlaceholderOwnerTc,
-  FLAT_TYPE_SELECT_OPTIONS,
-  FlatTypeSelectValue,
-  resolveFlatTypeSelectValue,
-  buildFlatTypeTransitionUpdate,
-  formatIndependentUnitTitle,
+syncLandownersAndDistributeFlats,
+transferOwnerGrantToFlat,
+transferOwnerCreditToFlat,
+enforceSingleGrantPerOwnerOnFlats,
+equalizeFloorAreasPreservingManualValues,
+isExplicitlyUnassignedFlat,
+recalculateCentralLandSharesFromFlats,
+ensureUnifiedOwnersAndFlatsSync,
+distributeCentralLandShares,
+updateCentralFlatLandShare,
+updateCentralOwnerSharePercent,
+updateUnifiedOwnerFieldOnFlat,
+formatLandownerDisplayName,
+resolveLandownerSharePercent,
+syncFlatLandSharesFromLandowners,
+normalizeLandownerSharesTo100,
+syncFlatsWithLandownerRegistry,
+isPlaceholderOwnerTc,
+FLAT_TYPE_SELECT_OPTIONS,
+FlatTypeSelectValue,
+resolveFlatTypeSelectValue,
+buildFlatTypeTransitionUpdate,
+formatIndependentUnitTitle,
 } from '../utils/workflowConsistencyUtils';
 import { sanitizeContractorIdsAgainstFlats } from '../utils/workbenchHelpers';
 import {
-  calculateWeightedLandShares,
-  normalizeLandShareDenominator,
+calculateWeightedLandShares,
+normalizeLandShareDenominator,
 } from '../utils/ek1LandShareEngine';
 import {
-  formatOwnerSharePercentDisplay,
-  formatTotalSharePercentDisplay,
-  getValidRegisteredLandowners,
-  resolveEffectiveLandownerShares,
+formatOwnerSharePercentDisplay,
+formatTotalSharePercentDisplay,
+getValidRegisteredLandowners,
+resolveEffectiveLandownerShares,
 } from '../utils/landownerRegistryEngine';
 
-export const isPlaceholderOwnerName = (name?: string): boolean => {
+const isPlaceholderOwnerName = (name?: string): boolean => {
   const trimmed = (name || '').trim();
   if (!trimmed) return true;
   return /^(atanmamış|atanmamis|boş|bos|seçilmedi|secilmedi|-)$/i.test(trimmed);
@@ -179,7 +156,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
 
   // Multi-select state for bulk actions on specific flats
   const [selectedFlatIds, setSelectedFlatIds] = useState<Set<number>>(new Set());
-  const [customBulkAmount, setCustomBulkAmount] = useState<number>(0);
 
   // Stage 7 uses the company home page as the single source for grant and loan amounts.
   // Bring older projects forward when their support panel is opened, then keep them in sync.
@@ -308,7 +284,6 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   const [isSerefiyeOpen, setIsSerefiyeOpen] = useState(false);
   const [isOwnersGridOpen, setIsOwnersGridOpen] = useState(true);
   const [isBulkControlOpen, setIsBulkControlOpen] = useState(false);
-  const [financialStabilityNotice, setFinancialStabilityNotice] = useState(true);
 
   // Stage 4: Landowner Registry Overview & Scenario Panel States
   const [isLandownerPanelOpen, setIsLandownerPanelOpen] = useState(true);

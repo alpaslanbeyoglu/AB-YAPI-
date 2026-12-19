@@ -22,7 +22,7 @@ export const A4_MM = {
   contentHeight: 297 - 14 - 16, // 267mm
 } as const;
 
-export const PX_PER_MM = 96 / 25.4; // ~3.779527559 px/mm
+const PX_PER_MM = 96 / 25.4; // ~3.779527559 px/mm
 
 export const A4_PX = {
   width: A4_MM.width * PX_PER_MM, // ~793.7px

@@ -9,9 +9,9 @@ export interface ProjectItem {
   status?: 'completed' | 'ongoing';
 }
 
-export const COMPLETED_PROJECTS_STORAGE_KEY = 'abyapi_completed_projects';
-export const DELETED_DEFAULT_PROJECTS_STORAGE_KEY = 'abyapi_completed_projects_deleted_ids';
-export const MAX_DEFAULT_PROJECT_ID = 22;
+const COMPLETED_PROJECTS_STORAGE_KEY = 'abyapi_completed_projects';
+const DELETED_DEFAULT_PROJECTS_STORAGE_KEY = 'abyapi_completed_projects_deleted_ids';
+const MAX_DEFAULT_PROJECT_ID = 22;
 
 export const INITIAL_PROJECTS: ProjectItem[] = [
   { id: 1, title: "AB-YAPI Merkez Ofis", address: "Kocamustafapaşa Mah. İstanbul", district: "Fatih / İstanbul", lat: "41.004813", lng: "28.933724", isOffice: true },

@@ -1,32 +1,32 @@
-import React, { useState, useMemo } from 'react';
+import React,{ useState,useMemo } from 'react';
 import {
-  Download,
-  Trash2,
-  MapPin,
-  Building2,
-  FileUp,
-  Search,
-  X,
-  Activity,
-  Plus,
+Download,
+Trash2,
+MapPin,
+Building2,
+FileUp,
+Search,
+X,
+Activity,
+Plus,
 } from 'lucide-react';
-import { SavedProjectData, AppTheme } from '../types';
+import { SavedProjectData,AppTheme } from '../types';
 import { TabId } from '../config/tabs';
-import { getLocalProgressItemByKeys, resolveProjectProgressKeys } from '../utils/syncKeys';
+import { getLocalProgressItemByKeys,resolveProjectProgressKeys } from '../utils/syncKeys';
 import { ConfirmModal } from './ConfirmModal';
 import { getCurrentArchiveProjects } from '../utils/projectArchive';
 import {
-  ProjectFilterStatus,
-  resolveProjectStatus,
-  getProjectStatusBucket,
-  matchesProjectStatusFilter,
-  getProjectStatusMeta,
-  getProjectModelLabel,
-  getProjectFlatCount,
-  getProjectTimestamp,
-  formatProjectDate,
-  formatShortBudget,
-  aggregatePortfolioMetrics,
+ProjectFilterStatus,
+resolveProjectStatus,
+getProjectStatusBucket,
+matchesProjectStatusFilter,
+getProjectStatusMeta,
+getProjectModelLabel,
+getProjectFlatCount,
+getProjectTimestamp,
+formatProjectDate,
+formatShortBudget,
+aggregatePortfolioMetrics,
 } from '../utils/projectStatus';
 
 interface HistoryTabProps {

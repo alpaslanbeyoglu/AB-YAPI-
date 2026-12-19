@@ -64,7 +64,7 @@ export interface PolygonPoint {
   y: number; // Metre cinsinden Y (veya Z derinlik) koordinatı
 }
 
-export interface GeometricValidationMetrics {
+interface GeometricValidationMetrics {
   area: number;
   perimeter: number;
   edgeCount: number;
@@ -94,7 +94,7 @@ export interface GeometricValidationResult {
   };
 }
 
-export type BalconyType =
+type BalconyType =
   | 'standard'        // Açık Konsol Balkon (Klasik Çıkma)
   | 'cantilever'      // Açık Konsol Balkon
   | 'glass_enclosed'  // Katlanır Cam Balkon (Camlama / Kış Bahçesi - TR Mimarisinde En Yaygın)
@@ -199,9 +199,9 @@ export type LightingPresetType = 'sunset' | 'midday' | 'sunrise' | 'blue_hour' |
 
 export type ShopLocation = 'ground' | 'basement' | 'both';
 
-export type MunicipalIncentiveDistrict = 'none' | 'gungoren' | 'kadikoy' | 'esenler' | 'zeytinburnu' | 'custom';
+type MunicipalIncentiveDistrict = 'none' | 'gungoren' | 'kadikoy' | 'esenler' | 'zeytinburnu' | 'custom';
 
-export interface MunicipalIncentiveConfig {
+interface MunicipalIncentiveConfig {
   enabled: boolean;
   district: MunicipalIncentiveDistrict;
   customDistrictName?: string;
@@ -229,9 +229,9 @@ export interface ExistingBuilding {
   note?: string; // Ek açıklama / ada parsel notu
 }
 
-export type CantileverDirection = 'open_facades' | 'front_back' | 'front' | 'all' | 'custom';
+type CantileverDirection = 'open_facades' | 'front_back' | 'front' | 'all' | 'custom';
 
-export interface BasementUnit {
+interface BasementUnit {
   id: string;
   type: 'commercial_shop' | 'shelter' | 'parking' | 'residential' | 'storage' | 'shop_storage';
   count: number;
@@ -623,7 +623,7 @@ export interface CalculationResult {
   paymentPlanType?: 'stages' | 'installments' | 'hybrid';
   installmentCount?: number;
   totalMonthlyInstallments?: number;
-  
+
   // Costs
   officialCost: number;
   sgkSalesCost: number;
@@ -785,7 +785,7 @@ export interface RoadConfig {
   width?: number; // Yol genişliği (m)
 }
 
-export type PredefinedViewDirection = 'front' | 'rear' | 'right' | 'left' | 'top' | 'iso';
+type PredefinedViewDirection = 'front' | 'rear' | 'right' | 'left' | 'top' | 'iso';
 export type CameraPresetType = PredefinedViewDirection | 'side';
 
 export type FlatDistributionMode =
@@ -794,9 +794,9 @@ export type FlatDistributionMode =
   | 'asymmetric_master' // 1 Adet Geniş Master Daire (%40) + Kalan Daireler Eşit (%20'şer)
   | 'custom_proportions'; // Özel / Tablodan Yönetilen Dağılım
 
-export type MaterialFinishType = 'matte' | 'satin' | 'glossy';
+type MaterialFinishType = 'matte' | 'satin' | 'glossy';
 export type WallPatternType = 'smooth' | 'stone' | 'brick' | 'concrete' | 'wood_slat' | 'composite_panel';
-export type RoofPatternType = 'tiles' | 'metal_seam' | 'shingle';
+type RoofPatternType = 'tiles' | 'metal_seam' | 'shingle';
 
 export interface BuildingModelParams {
   facadeWidth: number;       // Ön cephe genişliği (m)
@@ -937,18 +937,9 @@ export interface ConstructionProgressLog {
   isSharedWithClients?: boolean;
 }
 
-export interface ClientNotificationDraft {
-  channel: 'whatsapp' | 'sms' | 'email';
-  recipientType: 'all' | 'individual';
-  selectedFlatId?: number;
-  recipientName?: string;
-  recipientPhone?: string;
-  templateType: 'weekly' | 'monthly' | 'milestone' | 'custom';
-  messageSubject?: string;
-  messageBody: string;
-}
 
-export interface ConstructionProgressProjectState {
+
+interface ConstructionProgressProjectState {
   projectAddress: string;
   contractDate: string; // Teklif kabul / Sözleşme tarihi
   startDate: string; // Şantiye başlama tarihi
@@ -961,7 +952,7 @@ export interface ConstructionProgressProjectState {
   lastUpdated: string;
 }
 
-export type SubcontractorPaymentType = 'cash' | 'bank' | 'check' | 'other';
+type SubcontractorPaymentType = 'cash' | 'bank' | 'check' | 'other';
 
 export interface SubcontractorPayment {
   id: string;
@@ -992,7 +983,7 @@ export interface Subcontractor {
 // MÜTEAHHİT YÖNETİM MERKEZİ (CRM, CARİ & FİNANS) ŞEMALARI
 // -------------------------------------------------------------
 
-export type CRMContactRole = 'landowner' | 'buyer' | 'subcontractor' | 'supplier' | 'consultant';
+type CRMContactRole = 'landowner' | 'buyer' | 'subcontractor' | 'supplier' | 'consultant';
 
 export type ProposalStatus =
   | 'draft'
@@ -1015,7 +1006,7 @@ export interface OfferStatusHistoryEntry {
   note?: string;
 }
 
-export interface CustomerOfferBranding {
+interface CustomerOfferBranding {
   companyName: string;
   legalName: string;
   slogan: string;
@@ -1095,7 +1086,7 @@ export interface CustomerOfferInnovativeOption {
   scopeBadge?: string;
 }
 
-export interface CustomerOfferDualFeature {
+interface CustomerOfferDualFeature {
   id: string;
   name: string;
   icon: string;
@@ -1122,7 +1113,7 @@ export interface CustomerOfferDualData {
   features: CustomerOfferDualFeature[];
 }
 
-export interface CustomerOfferImageAttachment {
+interface CustomerOfferImageAttachment {
   url: string;
   caption: string;
 }
@@ -1290,26 +1281,9 @@ export interface ContractConfig {
   customClauses?: ContractCustomClause[];
 }
 
-export interface UnifiedCRMContact {
-  id: string;
-  name: string;
-  companyName?: string;
-  role: CRMContactRole;
-  roleLabel: string;
-  phone: string;
-  email?: string;
-  address?: string;
-  taxNumber?: string;
-  taxOffice?: string;
-  iban?: string;
-  associatedProjectAddress?: string;
-  totalReceivable?: number; // Müteahhitten alacak / Borç bakiyesi (₺)
-  totalPayable?: number;    // Müteahhide ödenecek bakiye (₺)
-  notes?: string;
-  createdAt: string;
-}
 
-export type ProjectLifecycleStatus = 
+
+type ProjectLifecycleStatus =
   | 'lead'          // Ön Görüşme / Keşif Aşaması
   | 'feasibility'   // Fizibilite & Maliyet Hesabı
   | 'proposal'      // Teklif Verildi / Karar Bekleniyor
@@ -1317,21 +1291,3 @@ export type ProjectLifecycleStatus =
   | 'active_site'   // Aktif Şantiye / İnşaat Yapımında
   | 'completed'     // İskan Alındı / Teslim Edildi (Referans)
   | 'archived';     // Arşivlendi
-
-export interface UnifiedContractorProject {
-  id: string;
-  version: string;
-  title: string;
-  projectAddress: string;
-  status: ProjectLifecycleStatus;
-  statusLabel: string;
-  customerName?: string;
-  customerPhone?: string;
-  createdAt: string;
-  updatedAt: string;
-  params: ProjectParams;
-  results: CalculationResult;
-  buildingModel?: BuildingModelParams;
-  construction?: ConstructionProgressProjectState;
-}
-

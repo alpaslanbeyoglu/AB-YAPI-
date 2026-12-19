@@ -1,36 +1,36 @@
-import { describe, it, expect } from 'vitest';
-import { DEFAULT_PARAMS, calculateProject } from './calculatorEngine';
+import { describe,it,expect } from 'vitest';
+import { DEFAULT_PARAMS,calculateProject } from './calculatorEngine';
 import {
-  applyCalculatorParamsUpdate,
-  enforceSingleGrantPerOwnerOnFlats,
-  transferOwnerGrantToFlat,
-  syncFlatLandSharesFromLandowners,
-  normalizeLandownerSharesTo100,
-  buildSpecificationParticipationRows,
-  getSelectedSpecificationComfortFeatures,
-  buildComfortSystemTakeoffItems,
-  formatSpecificationBasementSummary,
+applyCalculatorParamsUpdate,
+enforceSingleGrantPerOwnerOnFlats,
+transferOwnerGrantToFlat,
+syncFlatLandSharesFromLandowners,
+normalizeLandownerSharesTo100,
+buildSpecificationParticipationRows,
+getSelectedSpecificationComfortFeatures,
+buildComfortSystemTakeoffItems,
+formatSpecificationBasementSummary,
 } from './workflowConsistencyUtils';
 import {
-  evaluateWorkbenchProject,
-  resolveGuardedStageTarget,
-  resolveGuardedTabTarget,
-  buildStageReviewStampPatch,
-  resolveArchiveLandingTarget,
+evaluateWorkbenchProject,
+resolveGuardedStageTarget,
+resolveGuardedTabTarget,
+buildStageReviewStampPatch,
+resolveArchiveLandingTarget,
 } from './stageGatekeeper';
-import { buildCfoTimelinePhases, calculateLiquidityScore } from './cfoAndReportHelpers';
+import { buildCfoTimelinePhases,calculateLiquidityScore } from './cfoAndReportHelpers';
 import {
-  buildCustomerOfferPayload,
-  findForbiddenCustomerKeys,
-  generateCustomerWhatsAppSummary,
+buildCustomerOfferPayload,
+findForbiddenCustomerKeys,
+generateCustomerWhatsAppSummary,
 } from './customerOfferBoundary';
 import { generateOfferHtmlFromPayload } from './offerReportExport';
 import { computeDualOffer } from './dualOfferUtils';
 import {
-  buildContractDocumentModel,
-  renderContractDocumentHtml,
+buildContractDocumentModel,
+renderContractDocumentHtml,
 } from './contractDocumentEngine';
-import type { LandownerItem, ProjectParams } from '../types';
+import type { LandownerItem,ProjectParams } from '../types';
 
 /**
  * Karma Senaryo (Faz 1: 1–4. Aşamalar):

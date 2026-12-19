@@ -1,4 +1,4 @@
-import type { CompanyProfile, ProjectParams } from '../types';
+import type { CompanyProfile,ProjectParams } from '../types';
 import { DEFAULT_PARAMS } from './calculatorEngine';
 
 export const priceGroups = {
@@ -21,7 +21,7 @@ export const priceGroups = {
   },
 } as const;
 export type PriceKey = { [G in keyof typeof priceGroups]: keyof typeof priceGroups[G] }[keyof typeof priceGroups];
-export type ExtendedPriceKey =
+type ExtendedPriceKey =
   | 'underfloorHeatingPricePerM2'
   | 'waterFiltrationPrice'
   | 'acCustomPricePerFlat'
@@ -34,7 +34,7 @@ export type ExtendedPriceKey =
   | 'porcelainCountertopPricePerFlat'
   | 'soilImprovementCostPerBaseM2';
 export type AnyCompanyPriceKey = PriceKey | ExtendedPriceKey;
-export const EXTENDED_PRICE_KEYS: readonly ExtendedPriceKey[] = [
+const EXTENDED_PRICE_KEYS: readonly ExtendedPriceKey[] = [
   'underfloorHeatingPricePerM2',
   'waterFiltrationPrice',
   'acCustomPricePerFlat',
@@ -49,7 +49,7 @@ export const EXTENDED_PRICE_KEYS: readonly ExtendedPriceKey[] = [
 ];
 export type BasePrice = { amount: number; currency: 'TRY' | 'USD'; month: string; source: string };
 export type Exchange = { rate: number; date: string };
-export type Catalog = Partial<Record<AnyCompanyPriceKey, BasePrice>>;
+type Catalog = Partial<Record<AnyCompanyPriceKey, BasePrice>>;
 export type LaborReference = { minimumMonthlyWage: number; minimumWageType: 'net' | 'gross'; artisanDailyPercent: number; updatedAt: string };
 export type ConcreteGradeKey = Exclude<NonNullable<ProjectParams['concreteGrade']>, 'custom'>;
 export type ReinforcementKey = 's420_nervurlu' | 'b500c_nervurlu' | 'hasir_celik';

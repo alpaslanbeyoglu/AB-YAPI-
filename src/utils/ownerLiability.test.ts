@@ -1,6 +1,6 @@
 import { splitOwnerUnitForContractor } from './ownerAgreementUtils';
-import { describe, it, expect } from 'vitest';
-import { DEFAULT_PARAMS, calculateProject } from './calculatorEngine';
+import { describe,it,expect } from 'vitest';
+import { DEFAULT_PARAMS,calculateProject } from './calculatorEngine';
 import { applyCalculatorParamsUpdate } from './workflowConsistencyUtils';
 
 function scenario() {

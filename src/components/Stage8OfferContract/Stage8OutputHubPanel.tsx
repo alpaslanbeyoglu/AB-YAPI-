@@ -1,32 +1,32 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React,{ useEffect,useMemo,useRef,useState } from 'react';
 import {
-  AlertCircle,
-  CheckCircle2,
-  CheckSquare,
-  Copy,
-  ExternalLink,
-  FileDown,
-  Loader2,
-  Maximize2,
-  MessageSquare,
-  Printer,
-  RotateCcw,
-  ZoomIn,
-  ZoomOut,
+AlertCircle,
+CheckCircle2,
+CheckSquare,
+Copy,
+ExternalLink,
+FileDown,
+Loader2,
+Maximize2,
+MessageSquare,
+Printer,
+RotateCcw,
+ZoomIn,
+ZoomOut,
 } from 'lucide-react';
 import { AppTheme } from '../../types';
 import { ContractContactValidationResult } from '../../utils/ek1LandShareEngine';
 import {
-  applyPrintSectionFilter,
-  extractPrintSections,
-  PrintDocumentSection,
+applyPrintSectionFilter,
+extractPrintSections,
+PrintDocumentSection,
 } from '../../utils/printDocumentSections';
 import { PrintPreviewModal } from '../PrintPreviewModal';
 import {
-  A4_MM,
-  A4_PX,
-  collectDocumentLayoutMetrics,
-  computeSmartPageSlices,
+A4_MM,
+A4_PX,
+collectDocumentLayoutMetrics,
+computeSmartPageSlices,
 } from '../../utils/a4Pagination';
 import { printIframeElement } from '../../utils/pdfExport';
 

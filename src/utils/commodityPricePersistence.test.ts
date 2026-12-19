@@ -1,19 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { describe,expect,it } from 'vitest';
 import { DEFAULT_COMPANY_PROFILE } from '../context/CompanyProfileContext';
-import { calculateProject, DEFAULT_PARAMS } from './calculatorEngine';
+import { calculateProject,DEFAULT_PARAMS } from './calculatorEngine';
 import {
-  getConcreteBasePrice,
-  getReinforcementBasePrice,
-  projectBasePrices,
+getConcreteBasePrice,
+getReinforcementBasePrice,
+projectBasePrices,
 } from './companyPrices';
 import {
-  buildCompanyProfilePricePatch,
-  buildCompanyProfilePriceResetPatch,
-  computeEffectiveUnitPriceFromBase,
-  getCommodityPriceSpec,
-  getCurrentBasePriceForItem,
-  getSavedCompanyPriceForItem,
-  parsePriceInput,
+buildCompanyProfilePricePatch,
+buildCompanyProfilePriceResetPatch,
+computeEffectiveUnitPriceFromBase,
+getCommodityPriceSpec,
+getCurrentBasePriceForItem,
+getSavedCompanyPriceForItem,
+parsePriceInput,
 } from './commodityPricePersistence';
 
 describe('commodityPricePersistence', () => {

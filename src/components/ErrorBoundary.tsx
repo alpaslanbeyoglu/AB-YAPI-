@@ -1,5 +1,5 @@
-import React, { ErrorInfo, ReactNode } from 'react';
-import { AlertTriangle, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
+import React,{ ErrorInfo,ReactNode } from 'react';
+import { AlertTriangle,RefreshCw,RotateCcw,Trash2 } from 'lucide-react';
 
 interface Props {
   children: ReactNode;

@@ -1,27 +1,27 @@
-import React, { useMemo, useState } from 'react';
+import React,{ useMemo,useState } from 'react';
 import { splitOwnerUnitForContractor } from '../../utils/ownerAgreementUtils';
 import {
-  ChevronDown,
-  ChevronUp,
-  Trash2,
-  UserPlus,
-  Users,
+ChevronDown,
+ChevronUp,
+Trash2,
+UserPlus,
+Users,
 } from 'lucide-react';
-import { AppTheme, LandownerItem, ProjectParams } from '../../types';
+import { AppTheme,LandownerItem,ProjectParams } from '../../types';
 import {
-  formatIndependentUnitTitle,
-  formatLandownerDisplayName,
-  normalizeLandownerSharesTo100,
-  resizeLandownerRegistryPreservingShares,
-  syncFlatLandSharesFromLandowners,
-  syncFlatsWithLandownerRegistry,
-  syncLandownersAndDistributeFlats,
+formatIndependentUnitTitle,
+formatLandownerDisplayName,
+normalizeLandownerSharesTo100,
+resizeLandownerRegistryPreservingShares,
+syncFlatLandSharesFromLandowners,
+syncFlatsWithLandownerRegistry,
+syncLandownersAndDistributeFlats,
 } from '../../utils/workflowConsistencyUtils';
 import {
-  buildLandownerRegistrySummary,
-  formatLandAreaSqmDisplay,
-  formatOwnerSharePercentDisplay,
-  formatTotalSharePercentDisplay,
+buildLandownerRegistrySummary,
+formatLandAreaSqmDisplay,
+formatOwnerSharePercentDisplay,
+formatTotalSharePercentDisplay,
 } from '../../utils/landownerRegistryEngine';
 
 interface Stage4LandownerRegistryProps {

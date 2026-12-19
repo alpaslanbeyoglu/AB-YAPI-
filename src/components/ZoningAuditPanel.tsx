@@ -1,14 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React,{ useMemo,useState } from 'react';
 import {
-  ShieldCheck,
-  AlertTriangle,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Info,
-  Landmark,
+ShieldCheck,
+AlertTriangle,
+CheckCircle2,
+ChevronDown,
+ChevronUp,
+Info,
+Landmark,
 } from 'lucide-react';
-import { AppTheme, BuildingModelParams, ProjectParams } from '../types';
+import { AppTheme,BuildingModelParams,ProjectParams } from '../types';
 import { evaluateZoningAudit } from '../utils/zoningAudit';
 
 interface ZoningAuditPanelProps {

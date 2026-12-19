@@ -1,16 +1,4 @@
-/**
- * Turkish Construction Terminology & Spelling Sanitizer
- * Automatically detects and corrects common construction spelling errors
- * in client-facing notifications, proposals, and WhatsApp broadcasts.
- * 
- * Specifically fixes typos like 'imaalat' -> 'imalat'.
- */
 
-export interface TextSanitizationResult {
-  cleanedText: string;
-  hasCorrections: boolean;
-  correctionsCount: number;
-}
 
 /**
  * Sanitizes construction texts, specifically correcting "imaalat" typos to "imalat".
@@ -45,14 +33,4 @@ export function sanitizeCustomerMessageText(rawText: string): string {
   sanitized = sanitized.replace(/\bharfiyat([a-zçğıöşü]*)\b/g, 'hafriyat$1');
 
   return sanitized;
-}
-
-/**
- * Checks if a text contains any "imaalat" or common typos
- */
-export function countTypoOccurrences(text: string): number {
-  if (!text) return 0;
-  const imaalatMatches = text.match(/imaalat/gi) || [];
-  const harfiyatMatches = text.match(/harfiyat/gi) || [];
-  return imaalatMatches.length + harfiyatMatches.length;
 }

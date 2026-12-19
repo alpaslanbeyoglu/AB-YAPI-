@@ -1,27 +1,27 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React,{ useEffect,useRef,useState } from 'react';
 import {
-  X,
-  Eye,
-  EyeOff,
-  ArrowUp,
-  ArrowDown,
-  RotateCcw,
-  Sun,
-  Moon,
-  Layers,
-  FileUp,
-  FileDown,
-  Cloud,
-  LogIn,
-  LogOut,
-  ShieldCheck,
-  Check,
+X,
+Eye,
+EyeOff,
+ArrowUp,
+ArrowDown,
+RotateCcw,
+Sun,
+Moon,
+Layers,
+FileUp,
+FileDown,
+Cloud,
+LogIn,
+LogOut,
+ShieldCheck,
+Check,
 } from 'lucide-react';
 import {
-  DEFAULT_TABS,
-  TAB_CATEGORIES,
-  TabConfig,
-  mergeSavedTabsConfig,
+DEFAULT_TABS,
+TAB_CATEGORIES,
+TabConfig,
+mergeSavedTabsConfig,
 } from '../config/tabs';
 import { AppTheme } from '../types';
 import { useFirebaseSync } from '../context/FirebaseSyncContext';

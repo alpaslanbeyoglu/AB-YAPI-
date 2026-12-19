@@ -1,49 +1,31 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React,{ useState,useRef,useEffect,useCallback } from 'react';
 import {
-  MousePointer,
-  Move,
-  Plus,
-  Trash2,
-  RotateCcw,
-  RotateCw,
-  Maximize2,
-  Grid,
-  CheckCircle2,
-  Sparkles,
-  Compass,
-  Home,
-  Sliders,
-  Eye,
-  Info,
-  ZoomIn,
-  ZoomOut,
-  Navigation,
-  CornerDownRight,
-  Ruler,
-  Split,
-  Crosshair,
-  ArrowRight,
-  ArrowUp,
-  ArrowDown,
-  ArrowLeft,
-  Building2,
-  Check,
+MousePointer,
+Move,Trash2,
+RotateCcw,
+RotateCw,
+Maximize2,Sparkles,ZoomIn,
+ZoomOut,Ruler,Crosshair,
+ArrowRight,
+ArrowUp,
+ArrowDown,
+ArrowLeft
 } from 'lucide-react';
 import {
-  PolygonPoint,
-  AppTheme,
+PolygonPoint,
+AppTheme,
 } from '../types';
 import {
-  POLYGON_PRESETS,
-  calculatePolygonArea,
-  calculatePolygonPerimeter,
-  getPolygonEdges,
-  getPolygonBounds,
-  normalizePolygonAndAlignToGrid,
-  validatePolygonFootprint,
-  getSquareSvgViewportMetrics,
-  clientCoordsToBaseSvg,
-  clientCoordsToWorldMeters,
+POLYGON_PRESETS,
+calculatePolygonArea,
+calculatePolygonPerimeter,
+getPolygonEdges,
+getPolygonBounds,
+normalizePolygonAndAlignToGrid,
+validatePolygonFootprint,
+getSquareSvgViewportMetrics,
+clientCoordsToBaseSvg,
+clientCoordsToWorldMeters,
 } from '../utils/footprintUtils';
 
 export interface InteractiveFootprintCanvasProps {
@@ -57,7 +39,7 @@ export interface InteractiveFootprintCanvasProps {
   onSelectEdgeIndex?: (index: number | null) => void;
 }
 
-export type CanvasToolMode = 'select' | 'addPoint' | 'pan';
+type CanvasToolMode = 'select' | 'addPoint' | 'pan';
 
 export const InteractiveFootprintCanvas: React.FC<InteractiveFootprintCanvasProps> = ({
   points: propPoints,

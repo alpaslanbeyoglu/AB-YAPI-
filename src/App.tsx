@@ -1,12 +1,9 @@
-import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, Suspense } from 'react';
+import React,{ useState,useEffect,useLayoutEffect,useMemo,useRef,useCallback,Suspense } from 'react';
 import {
-  CheckCircle2,
-  AlertCircle,
-  Settings2,
-  Menu as MenuIcon,
-  Check,
-  ShieldCheck,
-  X,
+CheckCircle2,
+AlertCircle,
+Settings2,ShieldCheck,
+X
 } from 'lucide-react';
 import { Header } from './components/Header';
 import { SidebarNav } from './components/SidebarNav';
@@ -16,38 +13,26 @@ import { TabLoadingSkeleton } from './components/TabLoadingSkeleton';
 
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useFirebaseSync } from './context/FirebaseSyncContext';
-import { getSafeProjectKey, getLegacySafeProjectKey, resolveProjectProgressKeys } from './utils/syncKeys';
+import { getSafeProjectKey,getLegacySafeProjectKey,resolveProjectProgressKeys } from './utils/syncKeys';
 
 // Primary tabs imported directly for instant, rock-solid mobile & Safari initial paint
 import { ProjectSetupTab } from './components/ProjectSetupTab';
 import { LiteMobileView } from './components/LiteMobileView';
 import { ProjectTransferModal } from './components/ProjectTransferModal';
 import {
-  evaluateWorkbenchProject,
-  WorkbenchNavigationRequest,
-  WorkbenchStageNavigationOptions,
-  WorkbenchEvaluation,
-  isStage6CostFocusField,
-  resolveGuardedStageTarget,
-  resolveGuardedTabTarget,
-  resolveArchiveLandingTarget,
-  buildStageReviewStampPatch,
+evaluateWorkbenchProject,
+WorkbenchNavigationRequest,
+WorkbenchStageNavigationOptions,
+WorkbenchEvaluation,
+isStage6CostFocusField,
+resolveGuardedStageTarget,
+resolveGuardedTabTarget,
+resolveArchiveLandingTarget,
+buildStageReviewStampPatch,
 } from './components/ProjectWorkbench/WorkbenchLiveSummary';
 
 // Resilient lazy loader for secondary tabs that retries once on network hiccups
-function lazyWithRetry<T extends React.ComponentType<any>>(
-  factory: () => Promise<{ default: T }>
-) {
-  return React.lazy(async () => {
-    try {
-      return await factory();
-    } catch (err) {
-      console.warn('Sekme modülü yüklenirken ağ gecikmesi, tekrar deneniyor...', err);
-      await new Promise((res) => setTimeout(res, 1200));
-      return await factory();
-    }
-  });
-}
+import { lazyWithRetry } from './utils/lazyWithRetry';
 
 const BuildingModelTab = lazyWithRetry(() => import('./components/BuildingModelTab').then(m => ({ default: m.BuildingModelTab })));
 const CostDetailsTab = lazyWithRetry(() => import('./components/CostDetailsTab').then(m => ({ default: m.CostDetailsTab })));
@@ -62,52 +47,49 @@ const HistoryTab = lazyWithRetry(() => import('./components/HistoryTab').then(m 
 const MenuSettingsModal = lazyWithRetry(() => import('./components/MenuSettingsModal').then(m => ({ default: m.MenuSettingsModal })));
 
 import {
-  DEFAULT_TABS,
-  TabConfig,
-  TabId,
-  TAB_CATEGORIES,
-  STANDALONE_TAB_TO_WORKBENCH_STAGE,
-  isProjectStudioTab,
-  mergeSavedTabsConfig,
-  resolveSidebarActiveStage,
-  serializeTabsConfig,
+DEFAULT_TABS,
+TabConfig,
+TabId,
+TAB_CATEGORIES,
+STANDALONE_TAB_TO_WORKBENCH_STAGE,
+isProjectStudioTab,
+mergeSavedTabsConfig,
+resolveSidebarActiveStage,
+serializeTabsConfig,
 } from './config/tabs';
 
 
-import { DEFAULT_PARAMS, calculateProject, synchronizeFlats, calculateFlatCount, calculateCantileverDetails, getInitialProjectParams } from './utils/calculatorEngine';
-import { DEFAULT_BUILDING_PARAMS, getInitialBuildingModelParams } from './utils/buildingModelUtils';
+import { DEFAULT_PARAMS,calculateProject,synchronizeFlats,calculateFlatCount,calculateCantileverDetails,getInitialProjectParams } from './utils/calculatorEngine';
+import { DEFAULT_BUILDING_PARAMS,getInitialBuildingModelParams } from './utils/buildingModelUtils';
 import { calculateFootprint } from './utils/footprintUtils';
-import { mergeProjectLists, shouldApplyCloudActiveState } from './utils/syncKeys';
+import { mergeProjectLists,shouldApplyCloudActiveState } from './utils/syncKeys';
 import {
-  ARCHIVE_RETAIN_PURGE_ID,
-  getArchiveDeletionKeys,
-  getCurrentArchiveProjects,
-  getProjectDeletionKeys,
-  isArchiveProjectDeleted,
-  isLegacyAutomaticArchiveEntry,
-  isProjectDeletedByMarkers,
-  isRetainedArchiveProject,
-  mergeCompletedPurges,
-  mergeDeletionMarkers,
-  partitionProjectsForRetainPurge,
-  removeMatchingArchiveProjects,
-  sanitizeCompletedPurges,
-  sanitizeDeletionMarkers,
+ARCHIVE_RETAIN_PURGE_ID,
+getArchiveDeletionKeys,
+getCurrentArchiveProjects,
+getProjectDeletionKeys,
+isArchiveProjectDeleted,
+isLegacyAutomaticArchiveEntry,
+isProjectDeletedByMarkers,
+isRetainedArchiveProject,
+mergeCompletedPurges,
+mergeDeletionMarkers,
+partitionProjectsForRetainPurge,
+removeMatchingArchiveProjects,
+sanitizeCompletedPurges,
+sanitizeDeletionMarkers,
 } from './utils/projectArchive';
 import {
-  applyCalculatorParamsUpdate,
-  applyBuildingModelUpdateToProjectParams,
-  sanitizeContractorFlatIds,
-  syncFlatsContractorShareFlags,
-  syncProjectParamsToBuildingModel,
+applyCalculatorParamsUpdate,
+applyBuildingModelUpdateToProjectParams,syncProjectParamsToBuildingModel
 } from './utils/workflowConsistencyUtils';
 import { isProjectAddressSaved } from './utils/workbenchHelpers';
 import {
-  ProjectParams,
-  CalculationResult,
-  SavedProjectData,
-  BuildingModelParams,
-  AppTheme,
+ProjectParams,
+CalculationResult,
+SavedProjectData,
+BuildingModelParams,
+AppTheme,
 } from './types';
 
 import { useCompanyProfile } from './context/CompanyProfileContext';

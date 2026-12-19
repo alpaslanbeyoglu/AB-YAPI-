@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { CheckCircle2, History, Lock, Plus, Save } from 'lucide-react';
-import { AppTheme, OfferMeta, ProjectParams, ProposalStatus } from '../../types';
+import React,{ useState } from 'react';
+import { CheckCircle2,History,Lock,Plus,Save } from 'lucide-react';
+import { AppTheme,OfferMeta,ProjectParams,ProposalStatus } from '../../types';
 import { formatTurkishDate } from '../../utils/customerOfferBoundary';
 
 export const OFFER_STATUS_OPTIONS: Array<{

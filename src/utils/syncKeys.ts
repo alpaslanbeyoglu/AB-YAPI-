@@ -1,4 +1,4 @@
-import type { CompanyProfile, SavedProjectData } from '../types';
+import type { CompanyProfile,SavedProjectData } from '../types';
 
 const TURKISH_CHAR_MAP: Record<string, string> = {
   ç: 'c',
@@ -33,11 +33,11 @@ function fnv1aHex(input: string): string {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-export function getLegacySafeKey(raw: string | undefined | null, fallback: string): string {
+function getLegacySafeKey(raw: string | undefined | null, fallback: string): string {
   return (raw || fallback).replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
 }
 
-export function getSafeSlugKey(raw: string | undefined | null, fallback: string): string {
+function getSafeSlugKey(raw: string | undefined | null, fallback: string): string {
   const trimmed = (raw || '').trim();
   if (!trimmed) {
     return `${fallback}_00000000`;
@@ -327,7 +327,7 @@ export function setLocalProgressItemByKeys(
   }
 }
 
-export function getLocalProgressItem(
+function getLocalProgressItem(
   safeKey: string,
   legacyKey: string,
   suffix: string
@@ -338,7 +338,7 @@ export function getLocalProgressItem(
   );
 }
 
-export function parseTimestampMs(iso?: string | null): number {
+function parseTimestampMs(iso?: string | null): number {
   if (!iso || typeof iso !== 'string') return 0;
   const parsed = Date.parse(iso);
   return Number.isFinite(parsed) ? parsed : 0;

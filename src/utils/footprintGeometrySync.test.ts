@@ -1,22 +1,22 @@
-import { describe, it, expect } from 'vitest';
+import { describe,it,expect } from 'vitest';
 import {
-  POLYGON_PRESETS,
-  buildPolygonEditUpdate,
-  buildFacadeEditUpdate,
-  buildBaseAreaEditUpdate,
-  calculateFootprint,
-  calculateInteractiveQuadrilateral,
-  buildQuadrilateralPolygon,
-  getDefaultCustomFacades,
-  isAxisAlignedRectanglePolygon,
-  resolveThreeBuildingFootprint,
-  calculatePolygonArea,
-  clientCoordsToBaseSvg,
-  clientCoordsToWorldMeters,
-  InteractiveFacadeUpdateResult,
+POLYGON_PRESETS,
+buildPolygonEditUpdate,
+buildFacadeEditUpdate,
+buildBaseAreaEditUpdate,
+calculateFootprint,
+calculateInteractiveQuadrilateral,
+buildQuadrilateralPolygon,
+getDefaultCustomFacades,
+isAxisAlignedRectanglePolygon,
+resolveThreeBuildingFootprint,
+calculatePolygonArea,
+clientCoordsToBaseSvg,
+clientCoordsToWorldMeters,
+InteractiveFacadeUpdateResult,
 } from './footprintUtils';
 import { DEFAULT_PARAMS } from './calculatorEngine';
-import { BuildingModelParams, PolygonPoint, ProjectParams } from '../types';
+import { BuildingModelParams,PolygonPoint,ProjectParams } from '../types';
 import { getInitialBuildingModelParams } from './buildingModelUtils';
 
 /**

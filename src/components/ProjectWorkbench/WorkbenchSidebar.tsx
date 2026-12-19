@@ -1,14 +1,14 @@
-import React, { useMemo } from 'react';
-import { ProjectParams, CalculationResult, AppTheme } from '../../types';
+import React,{ useMemo } from 'react';
+import { ProjectParams,CalculationResult,AppTheme } from '../../types';
 import { WORKBENCH_STAGES } from '../../config/tabs';
-import { evaluateWorkbenchProject, StageStatus, WorkbenchEvaluation } from './WorkbenchLiveSummary';
+import { evaluateWorkbenchProject,StageStatus,WorkbenchEvaluation } from './WorkbenchLiveSummary';
 import {
-  CheckCircle2,
-  Clock,
-  AlertCircle,
-  ChevronRight,
-  PanelLeftClose,
-  Lock,
+CheckCircle2,
+Clock,
+AlertCircle,
+ChevronRight,
+PanelLeftClose,
+Lock,
 } from 'lucide-react';
 
 interface WorkbenchSidebarProps {

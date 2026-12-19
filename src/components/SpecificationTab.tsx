@@ -1,21 +1,21 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { CheckCircle2, ShieldCheck, FileText, FileSpreadsheet, Copy, Search, X } from 'lucide-react';
-import { ProjectParams, CalculationResult, AppTheme } from '../types';
-import { exportHtmlToPdf, printHtmlContent } from '../utils/pdfExport';
+import React,{ useState,useRef,useEffect } from 'react';
+import { CheckCircle2,ShieldCheck,FileText,FileSpreadsheet,Copy,Search,X } from 'lucide-react';
+import { ProjectParams,CalculationResult,AppTheme } from '../types';
+import { exportHtmlToPdf,printHtmlContent } from '../utils/pdfExport';
 import { cloneElementToStandaloneHtml } from '../utils/printDocumentSections';
 import { PrintAndPdfButtons } from './PrintAndPdfButtons';
 import { Logo } from './Logo';
-import { getRoofInfo, getRoomTypeDescription } from '../utils/roofUtils';
+import { getRoofInfo,getRoomTypeDescription } from '../utils/roofUtils';
 import {
-  getSelectedSpecificationComfortFeatures,
-  formatSpecificationBasementSummary,
-  buildSpecificationParticipationRows,
-  SPECIFICATION_EMPTY_COMFORT_MESSAGE,
+getSelectedSpecificationComfortFeatures,
+formatSpecificationBasementSummary,
+buildSpecificationParticipationRows,
+SPECIFICATION_EMPTY_COMFORT_MESSAGE,
 } from '../utils/workflowConsistencyUtils';
 import {
-  getCantileverDirectionLabel,
-  getFloorAreaDistributionSummary,
-  resolveCompanyStampSrc,
+getCantileverDirectionLabel,
+getFloorAreaDistributionSummary,
+resolveCompanyStampSrc,
 } from '../utils/cfoAndReportHelpers';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
 

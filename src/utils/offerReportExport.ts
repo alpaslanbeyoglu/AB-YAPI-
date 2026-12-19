@@ -1,13 +1,13 @@
 import {
-  ProjectParams,
-  CalculationResult,
-  CompanyProfile,
-  CustomerOfferPayload,
+ProjectParams,
+CalculationResult,
+CompanyProfile,
+CustomerOfferPayload,
 } from '../types';
 import {
-  buildCustomerOfferPayload,
-  escapeHtml,
-  escapeCssString,
+buildCustomerOfferPayload,
+escapeHtml,
+escapeCssString,
 } from './customerOfferBoundary';
 
 /**

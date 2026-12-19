@@ -1,19 +1,19 @@
-import { describe, it, expect } from 'vitest';
+import { describe,it,expect } from 'vitest';
 import {
-  evaluateWorkbenchProject,
-  WorkbenchIssue,
-  Stage6SubView,
-  Stage8SubView,
-  STAGE6_COST_FOCUS_FIELD_IDS,
-  isStage6CostFocusField,
-  resolveStage6SubViewForNavigation,
-  resolveStage8SubViewForNavigation,
-  resolveGuardedStageTarget,
-  resolveGuardedTabTarget,
-  buildStageReviewStampPatch,
+evaluateWorkbenchProject,
+WorkbenchIssue,
+Stage6SubView,
+Stage8SubView,
+STAGE6_COST_FOCUS_FIELD_IDS,
+isStage6CostFocusField,
+resolveStage6SubViewForNavigation,
+resolveStage8SubViewForNavigation,
+resolveGuardedStageTarget,
+resolveGuardedTabTarget,
+buildStageReviewStampPatch,
 } from '../components/ProjectWorkbench/WorkbenchLiveSummary';
 import { mapIssueToTarget } from '../components/CompanyProfileTab';
-import { DEFAULT_PARAMS, calculateProject } from './calculatorEngine';
+import { DEFAULT_PARAMS,calculateProject } from './calculatorEngine';
 import { ProjectParams } from '../types';
 
 function makeValidProject(overrides: Partial<ProjectParams> = {}): ProjectParams {

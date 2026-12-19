@@ -1,46 +1,25 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { getLocalProgressItemByKeys, resolveProjectProgressKeys } from '../utils/syncKeys';
+import React,{ useState,useMemo } from 'react';
+import { getLocalProgressItemByKeys,resolveProjectProgressKeys } from '../utils/syncKeys';
 import {
-  Calculator,
-  HardHat,
-  Users,
-  FileText,
-  Smartphone,
-  Monitor,
-  CheckCircle2,
-  Clock,
-  Send,
-  Copy,
-  Phone,
-  MessageCircle,
-  Camera,
-  Plus,
-  ChevronRight,
-  TrendingUp,
-  Building2,
-  Calendar,
-  Layers,
-  Share2,
-  Save,
-  Check,
-  AlertCircle,
-  Search,
-  Filter,
-  ArrowRightLeft,
-  DollarSign,
-  Briefcase,
-  FileUp,
-  X
+Calculator,
+HardHat,
+Users,
+FileText,
+Smartphone,
+Monitor,Send,
+Copy,
+Phone,
+MessageCircle,
+Camera,Save,
+Check,Search,DollarSign,FileUp,
+X
 } from 'lucide-react';
 import {
-  ProjectParams,
-  CalculationResult,
-  AppTheme,
-  FlatItem,
-  ConstructionStage,
-  ConstructionStageStatus,
-  ConstructionProgressLog,
-  CompanyProfile
+ProjectParams,
+CalculationResult,
+AppTheme,ConstructionStage,
+ConstructionStageStatus,
+ConstructionProgressLog
 } from '../types';
 import { useCompanyProfile } from '../context/CompanyProfileContext';
 import { Logo } from './Logo';

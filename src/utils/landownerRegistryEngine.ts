@@ -1,7 +1,7 @@
-import type { FlatItem, LandownerItem, ProjectParams } from '../types';
+import type { FlatItem,LandownerItem,ProjectParams } from '../types';
 import { calculateWeightedLandShares } from './ek1LandShareEngine';
 
-export const SHARE_TOTAL_EPSILON = 0.005;
+const SHARE_TOTAL_EPSILON = 0.005;
 
 export interface EffectiveLandownerSharesResult {
   validLandowners: LandownerItem[];
@@ -100,7 +100,7 @@ export function resolveExactLandownerSharePercent(
  * (örn. 6 malik × 16.67 = 100.02 veya 3 malik × 33.33 = 99.99).
  * Manuel farklı değerlerde (örn. 60/40 veya 10×6=60) asla tetiklenmez.
  */
-export function isLegacyRoundedEqualShareSet(rawShares: readonly number[]): boolean {
+function isLegacyRoundedEqualShareSet(rawShares: readonly number[]): boolean {
   const n = rawShares.length;
   if (n < 2) return false;
   const exactEqual = 100 / n;

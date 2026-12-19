@@ -11,15 +11,15 @@ export const OFFER_SCOPE_COST_ITEMS = [
   { id: 'soilAndShoring', label: 'Zemin iyileştirme, iksa ve kazık giderleri' },
 ] as const;
 
-export type OfferScopeCostId = typeof OFFER_SCOPE_COST_ITEMS[number]['id'];
+type OfferScopeCostId = typeof OFFER_SCOPE_COST_ITEMS[number]['id'];
 
-export const OFFER_SCOPE_MODE_LABELS: Record<OfferScopeMode, string> = {
+const OFFER_SCOPE_MODE_LABELS: Record<OfferScopeMode, string> = {
   included: 'Teklife dahil',
   excluded: 'Teklif dışında',
   unspecified: 'Belirtilmedi',
 };
 
-export function buildIndexedPriceClause(index: string, intervalMonths: number): string {
+function buildIndexedPriceClause(index: string, intervalMonths: number): string {
   const indexLabel = index === 'tufe'
     ? 'TÜFE'
     : index === 'yi_ufe'

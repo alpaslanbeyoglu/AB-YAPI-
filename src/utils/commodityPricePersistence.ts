@@ -1,14 +1,14 @@
-import type { CalculationResult, CompanyProfile, ProjectParams } from '../types';
+import type { CalculationResult,CompanyProfile,ProjectParams } from '../types';
 import { DEFAULT_PARAMS } from './calculatorEngine';
 import type {
-  AnyCompanyPriceKey,
-  BasePrice,
-  ConcreteGradeKey,
-  ConstructionMaterialPriceCatalog,
-  ReinforcementKey,
+AnyCompanyPriceKey,
+BasePrice,
+ConcreteGradeKey,
+ConstructionMaterialPriceCatalog,
+ReinforcementKey,
 } from './companyPrices';
 
-export type CommodityFactorType = 'kaba' | 'ince' | 'multiplier' | 'none';
+type CommodityFactorType = 'kaba' | 'ince' | 'multiplier' | 'none';
 
 export interface CommodityPriceSpec {
   itemId: string;
@@ -40,7 +40,7 @@ const REINFORCEMENT_KEYS: readonly ReinforcementKey[] = [
   'hasir_celik',
 ];
 
-export const COMMODITY_PRICE_SPECS: Record<string, CommodityPriceSpec> = {
+const COMMODITY_PRICE_SPECS: Record<string, CommodityPriceSpec> = {
   // Kaba İnşaat
   k1: {
     itemId: 'k1',
@@ -348,7 +348,7 @@ export function getCommodityPriceSpec(itemId: string): CommodityPriceSpec | null
   return COMMODITY_PRICE_SPECS[itemId] ?? null;
 }
 
-export function getCurrentMonthIstanbul(date: Date = new Date()): string {
+function getCurrentMonthIstanbul(date: Date = new Date()): string {
   return date.toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' }).slice(0, 7);
 }
 

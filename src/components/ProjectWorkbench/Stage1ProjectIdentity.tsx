@@ -1,21 +1,21 @@
-import React, { useMemo } from 'react';
+import React,{ useMemo } from 'react';
 import {
-  AlertTriangle,
-  ArrowRight,
-  CheckCircle2,
-  FileCheck2,
-  Info,
-  MapPin,
-  ShieldCheck,
+AlertTriangle,
+ArrowRight,
+CheckCircle2,
+FileCheck2,
+Info,
+MapPin,
+ShieldCheck,
 } from 'lucide-react';
-import { AppTheme, ProjectParams } from '../../types';
+import { AppTheme,ProjectParams } from '../../types';
 import { evaluateZoningAudit } from '../../utils/zoningAudit';
 import {
-  PROJECT_TYPE_OPTIONS,
-  buildTransformationStatusUpdate,
-  isPlaceholderProjectName,
-  resolveSelectedProjectType,
-  resolveStage1ContractPreview,
+PROJECT_TYPE_OPTIONS,
+buildTransformationStatusUpdate,
+isPlaceholderProjectName,
+resolveSelectedProjectType,
+resolveStage1ContractPreview,
 } from '../../utils/workbenchHelpers';
 import { WorkbenchEvaluation } from './WorkbenchLiveSummary';
 

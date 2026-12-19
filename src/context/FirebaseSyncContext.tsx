@@ -1,48 +1,48 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React,{ createContext,useContext,useState,useEffect,useCallback,useRef } from 'react';
 import {
-  User,
-  onIdTokenChanged,
-  signInWithPopup,
-  signInWithRedirect,
-  getRedirectResult,
-  signOut as firebaseSignOut,
+User,
+onIdTokenChanged,
+signInWithPopup,
+signInWithRedirect,
+getRedirectResult,
+signOut as firebaseSignOut,
 } from 'firebase/auth';
 import {
-  collection,
-  doc,
-  setDoc,
-  getDocs,
-  deleteDoc,
-  getDoc,
-  getDocFromServer,
+collection,
+doc,
+setDoc,
+getDocs,
+deleteDoc,
+getDoc,
+getDocFromServer,
 } from 'firebase/firestore';
-import { auth, db, googleProvider } from '../lib/firebase';
-import { SavedProjectData, CompanyProfile } from '../types';
+import { auth,db,googleProvider } from '../lib/firebase';
+import { SavedProjectData,CompanyProfile } from '../types';
 import {
-  getSafeProjectKey,
-  getLegacySafeProjectKey,
-  getSafeProfileKey,
-  getLegacySafeProfileKey,
-  resolveProjectProgressKeys,
-  getLocalProgressItemByKeys,
-  buildCompanyProfileCloudPayload,
-  buildCompanyProfileCoreCloudPayload,
-  extractCompanyProfileExtensions,
-  mergeCompanyProfileWithExtensions,
-  validateCompanyProfileForCloud,
-  FIRESTORE_DOC_BYTE_LIMIT,
-  getUtf8ByteSize,
+getSafeProjectKey,
+getLegacySafeProjectKey,
+getSafeProfileKey,
+getLegacySafeProfileKey,
+resolveProjectProgressKeys,
+getLocalProgressItemByKeys,
+buildCompanyProfileCloudPayload,
+buildCompanyProfileCoreCloudPayload,
+extractCompanyProfileExtensions,
+mergeCompanyProfileWithExtensions,
+validateCompanyProfileForCloud,
+FIRESTORE_DOC_BYTE_LIMIT,
+getUtf8ByteSize,
 } from '../utils/syncKeys';
 import {
-  getProjectDeletionKeys,
-  normalizeArchiveAddressKey,
+getProjectDeletionKeys,
+normalizeArchiveAddressKey,
 } from '../utils/projectArchive';
 
-export { getSafeProjectKey, getSafeProfileKey };
+;
 
 const VALID_FIRESTORE_DOC_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
-export enum OperationType {
+enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
   DELETE = 'delete',
@@ -112,21 +112,21 @@ export interface LicenseInfo {
   createdAt: string;
 }
 
-export type AuthUser = {
+type AuthUser = {
   uid: string;
   email: string | null;
   displayName: string | null;
   photoURL: string | null;
 };
 
-export interface CloudActiveState {
+interface CloudActiveState {
   params: any;
   buildingModel: any;
   uiState: any;
   updatedAt?: string;
 }
 
-export interface CloudPurgeResult {
+interface CloudPurgeResult {
   purged: Array<{ project: SavedProjectData; docId: string }>;
   kept: SavedProjectData[];
   failedDocIds: string[];
@@ -188,7 +188,7 @@ const FirebaseSyncContext: React.Context<FirebaseSyncContextType | null> =
  * Recursively cleans and removes `undefined` properties or converts `undefined` array items to null
  * so Firestore setDoc / updateDoc operations never throw "Unsupported field value: undefined".
  */
-export function sanitizeForFirestore<T>(data: T): T {
+function sanitizeForFirestore<T>(data: T): T {
   if (data === undefined) {
     return null as unknown as T;
   }

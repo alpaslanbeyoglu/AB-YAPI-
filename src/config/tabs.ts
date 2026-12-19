@@ -1,27 +1,27 @@
 import {
-  FileText,
-  FileSpreadsheet,
-  ScrollText,
-  BarChart3,
-  Box,
-  Compass,
-  Building,
-  Users,
-  Building2,
-  Activity,
-  Briefcase,
-  Layers,
-  Home,
-  DollarSign,
-  Hammer,
-  LucideIcon
+FileText,
+FileSpreadsheet,
+ScrollText,
+BarChart3,
+Box,
+Compass,
+Building,
+Users,
+Building2,
+Activity,
+Briefcase,
+Layers,
+Home,
+DollarSign,
+Hammer,
+LucideIcon
 } from 'lucide-react';
 
 export type TabId = 'profile' | 'malikler' | 'tamamlanan' | 'kurulum' | 'model' | 'sartname' | 'maliyet' | 'surec' | 'raporlar' | 'teklif' | 'sozlesme' | 'gecmis';
 
 export type TabCategoryId = 'contractor_core' | 'project_studio';
 
-export interface SubTabConfig {
+interface SubTabConfig {
   id: string;
   label: string;
   step?: number;

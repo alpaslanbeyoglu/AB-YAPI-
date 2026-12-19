@@ -1,13 +1,13 @@
 import {
-  CalculationResult,
-  FlatCalcResult,
-  FlatItem,
-  LandownerItem,
-  ProjectParams,
+CalculationResult,
+FlatCalcResult,
+FlatItem,
+LandownerItem,
+ProjectParams,
 } from '../types';
 
-export const DEFAULT_LAND_SHARE_DENOMINATOR = 1000;
-export const DEFAULT_SHOP_LAND_SHARE_COEFFICIENT = 1.0;
+const DEFAULT_LAND_SHARE_DENOMINATOR = 1000;
+const DEFAULT_SHOP_LAND_SHARE_COEFFICIENT = 1.0;
 export const MIN_SHOP_LAND_SHARE_COEFFICIENT = 0.5;
 export const MAX_SHOP_LAND_SHARE_COEFFICIENT = 3.0;
 
@@ -17,7 +17,7 @@ export interface WeightedLandShareUnitInput {
   flatType?: FlatItem['flatType'];
 }
 
-export interface WeightedLandShareEntry {
+interface WeightedLandShareEntry {
   unitId: number;
   area: number;
   isCommercial: boolean;
@@ -75,7 +75,7 @@ export interface Ek1AnnexRow {
   netRemainingDebt: number;
 }
 
-export interface ContractContactValidationIssue {
+interface ContractContactValidationIssue {
   flatId: number;
   unitTitle: string;
   ownerName: string;
@@ -103,7 +103,7 @@ export interface Ek1AnnexBuildResult {
 /**
  * Ticari bağımsız bölüm (zemin dükkân veya bodrum işyeri) kontrolü.
  */
-export function isCommercialUnitType(flatType?: FlatItem['flatType']): boolean {
+function isCommercialUnitType(flatType?: FlatItem['flatType']): boolean {
   return flatType === 'shop' || flatType === 'basement_shop';
 }
 

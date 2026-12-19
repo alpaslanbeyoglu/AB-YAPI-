@@ -1,4 +1,4 @@
-import { ProposalStatus, SavedProjectData } from '../types';
+import { ProposalStatus,SavedProjectData } from '../types';
 
 export type ProjectStatusBucket = 'active_site' | 'presented' | 'draft' | 'archived';
 export type ProjectFilterStatus = 'all' | ProjectStatusBucket;
@@ -37,7 +37,7 @@ export const matchesProjectStatusFilter = (
   return getProjectStatusBucket(resolveProjectStatus(proj)) === filter;
 };
 
-export const isProjectAcceptedOrActive = (proj: SavedProjectData): boolean =>
+const isProjectAcceptedOrActive = (proj: SavedProjectData): boolean =>
   getProjectStatusBucket(resolveProjectStatus(proj)) === 'active_site';
 
 export const getProjectStatusMeta = (

@@ -1,6 +1,6 @@
-import { initializeApp, getApps, getApp } from 'firebase/app';
+import { initializeApp,getApps,getApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth,GoogleAuthProvider } from 'firebase/auth';
 import config from '../../firebase-applet-config.json';
 
 // Initialize Firebase App
@@ -26,4 +26,4 @@ googleProvider.setCustomParameters({
   prompt: 'select_account'
 });
 
-export { app, db, auth, googleProvider };
+export {  db, auth, googleProvider };

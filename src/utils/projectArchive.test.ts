@@ -1,20 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { describe,expect,it } from 'vitest';
 import type { SavedProjectData } from '../types';
 import { DEFAULT_PARAMS } from './calculatorEngine';
 import {
-  ARCHIVE_RETAIN_PURGE_ID,
-  getArchiveDeletionKeys,
-  getCurrentArchiveProjects,
-  getProjectDeletionKeys,
-  isArchiveProjectDeleted,
-  isProjectDeletedByMarkers,
-  isRetainedArchiveProject,
-  mergeCompletedPurges,
-  mergeDeletionMarkers,
-  normalizeArchiveAddressKey,
-  partitionProjectsForRetainPurge,
-  removeMatchingArchiveProjects,
-  sanitizeDeletionMarkers,
+ARCHIVE_RETAIN_PURGE_ID,
+getArchiveDeletionKeys,
+getCurrentArchiveProjects,
+getProjectDeletionKeys,
+isArchiveProjectDeleted,
+isProjectDeletedByMarkers,
+isRetainedArchiveProject,
+mergeCompletedPurges,
+mergeDeletionMarkers,
+normalizeArchiveAddressKey,
+partitionProjectsForRetainPurge,
+removeMatchingArchiveProjects,
+sanitizeDeletionMarkers,
 } from './projectArchive';
 
 function makeProject(

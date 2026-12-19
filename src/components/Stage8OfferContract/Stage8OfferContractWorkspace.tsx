@@ -1,53 +1,53 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React,{ useEffect,useMemo,useState } from 'react';
 import {
-  ArrowRight,
-  CheckCircle2,
-  FileText,
-  History,
-  Printer,
-  Save,
-  ScrollText,
+ArrowRight,
+CheckCircle2,
+FileText,
+History,
+Printer,
+Save,
+ScrollText,
 } from 'lucide-react';
-import { AppTheme, CalculationResult, ProjectParams, ProposalStatus } from '../../types';
+import { AppTheme,CalculationResult,ProjectParams,ProposalStatus } from '../../types';
 import { useCompanyProfile } from '../../context/CompanyProfileContext';
 import {
-  appendOfferStatusHistory,
-  buildCustomerOfferPayload,
-  buildInitializedOfferMeta,
-  computeValidUntilIso,
-  createOfferVersionSnapshot,
-  formatTurkishDate,
-  generateCustomerWhatsAppSummary,
+appendOfferStatusHistory,
+buildCustomerOfferPayload,
+buildInitializedOfferMeta,
+computeValidUntilIso,
+createOfferVersionSnapshot,
+formatTurkishDate,
+generateCustomerWhatsAppSummary,
 } from '../../utils/customerOfferBoundary';
 import { generateOfferHtmlFromPayload } from '../../utils/offerReportExport';
 import {
-  buildContractDocumentModel,
-  renderContractDocumentHtml,
+buildContractDocumentModel,
+renderContractDocumentHtml,
 } from '../../utils/contractDocumentEngine';
-import { exportHtmlToPdf, printHtmlContent } from '../../utils/pdfExport';
+import { exportHtmlToPdf,printHtmlContent } from '../../utils/pdfExport';
 import { sanitizeCustomerMessageText } from '../../utils/textSanitizer';
 import {
-  doesOffer3DPreviewMatchProject,
-  loadProjectScopedOffer3DPreview,
-  Offer3DPreviewRecord,
-  resolveOffer3DPreviewProjectId,
+doesOffer3DPreviewMatchProject,
+loadProjectScopedOffer3DPreview,
+Offer3DPreviewRecord,
+resolveOffer3DPreviewProjectId,
 } from '../../utils/workflowConsistencyUtils';
 import type { WorkbenchEvaluation } from '../ProjectWorkbench/WorkbenchLiveSummary';
 import {
-  OfferAttachmentImage,
-  Stage8OfferPreparePanel,
+OfferAttachmentImage,
+Stage8OfferPreparePanel,
 } from './Stage8OfferPreparePanel';
 import { Stage8ContractEditorPanel } from './Stage8ContractEditorPanel';
 import {
-  OutputDocumentKind,
-  Stage8OutputHubPanel,
+OutputDocumentKind,
+Stage8OutputHubPanel,
 } from './Stage8OutputHubPanel';
 import {
-  OFFER_STATUS_OPTIONS,
-  Stage8TrackingPanel,
+OFFER_STATUS_OPTIONS,
+Stage8TrackingPanel,
 } from './Stage8TrackingPanel';
 
-export type Stage8TabId = 'offer' | 'contract' | 'output' | 'tracking';
+type Stage8TabId = 'offer' | 'contract' | 'output' | 'tracking';
 
 export interface Stage8OfferContractWorkspaceProps {
   params: ProjectParams;

@@ -1,11 +1,11 @@
-import { ProjectParams, CalculationResult } from '../types';
-import { STANDALONE_TAB_TO_WORKBENCH_STAGE, TabId } from '../config/tabs';
-import { calculateBuildingMetrics, DEFAULT_BUILDING_PARAMS } from './buildingModelUtils';
+import { ProjectParams,CalculationResult } from '../types';
+import { STANDALONE_TAB_TO_WORKBENCH_STAGE,TabId } from '../config/tabs';
+import { calculateBuildingMetrics,DEFAULT_BUILDING_PARAMS } from './buildingModelUtils';
 import { isExplicitlyUnassignedFlat } from './workflowConsistencyUtils';
 import { isPlaceholderProjectName } from './workbenchHelpers';
 import {
-  formatTotalSharePercentDisplay,
-  resolveEffectiveLandownerShares,
+formatTotalSharePercentDisplay,
+resolveEffectiveLandownerShares,
 } from './landownerRegistryEngine';
 
 export type StageStatus =
@@ -24,7 +24,7 @@ export interface WorkbenchIssue {
   message: string;
 }
 
-export interface StageEvaluation {
+interface StageEvaluation {
   id: number;
   status: StageStatus;
   isOptional: boolean;
@@ -109,7 +109,7 @@ const STAGE_TITLES_SHORT: Record<number, string> = {
   9: '9. Aşama (Proje & Şantiye)',
 };
 
-export function computeStageUpstreamFingerprints(
+function computeStageUpstreamFingerprints(
   params: ProjectParams,
   results: CalculationResult
 ): Record<number, string> {

@@ -1,19 +1,19 @@
 import React from 'react';
 import { DEFAULT_TABS } from '../../config/tabs';
-import { ProjectParams, CalculationResult, AppTheme } from '../../types';
+import { ProjectParams,CalculationResult,AppTheme } from '../../types';
 import { resolveSelectedProjectType } from '../../utils/workbenchHelpers';
-import { WorkbenchEvaluation, WorkbenchStageNavigationOptions } from './WorkbenchLiveSummary';
+import { WorkbenchEvaluation,WorkbenchStageNavigationOptions } from './WorkbenchLiveSummary';
 import {
-  FileUp,
-  Save,
-  FileText,
-  CheckCircle2,
-  Clock,
-  ArrowRight,
-  MapPin,
-  AlertCircle,
-  PanelLeftOpen,
-  PanelLeftClose,
+FileUp,
+Save,
+FileText,
+CheckCircle2,
+Clock,
+ArrowRight,
+MapPin,
+AlertCircle,
+PanelLeftOpen,
+PanelLeftClose,
 } from 'lucide-react';
 
 const projectStages = DEFAULT_TABS.find((tab) => tab.id === 'kurulum')?.subTabs ?? [];

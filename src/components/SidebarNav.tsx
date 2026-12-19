@@ -1,22 +1,22 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React,{ useEffect,useRef,useState } from 'react';
 import {
-  Building2,
-  Check,
-  ChevronRight,
-  ChevronsUpDown,
-  Lock,
-  PanelLeft,
-  PanelLeftClose,
-  Plus,
-  Settings2,
+Building2,
+Check,
+ChevronRight,
+ChevronsUpDown,
+Lock,
+PanelLeft,
+PanelLeftClose,
+Plus,
+Settings2,
 } from 'lucide-react';
 import { Logo } from './Logo';
-import { STANDALONE_TAB_TO_WORKBENCH_STAGE, TabCategoryId, TabConfig, TabId } from '../config/tabs';
-import { AppTheme, SavedProjectData } from '../types';
+import { STANDALONE_TAB_TO_WORKBENCH_STAGE,TabCategoryId,TabConfig,TabId } from '../config/tabs';
+import { AppTheme,SavedProjectData } from '../types';
 import { normalizeArchiveAddressKey } from '../utils/projectArchive';
 import { WorkbenchEvaluation } from './ProjectWorkbench/WorkbenchLiveSummary';
 
-export interface CategorizedTabGroup {
+interface CategorizedTabGroup {
   id: TabCategoryId;
   label: string;
   badge: string;
