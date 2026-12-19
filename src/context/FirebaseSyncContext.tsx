@@ -176,7 +176,13 @@ interface FirebaseSyncContextType {
   deleteLicense: (email: string) => Promise<void>;
 }
 
-const FirebaseSyncContext = createContext<FirebaseSyncContextType | null>(null);
+const FIREBASE_SYNC_CONTEXT_KEY = Symbol.for('ab_yapi.FirebaseSyncContext');
+const FirebaseSyncContext: React.Context<FirebaseSyncContextType | null> =
+  ((globalThis as Record<symbol, unknown>)[FIREBASE_SYNC_CONTEXT_KEY] as
+    | React.Context<FirebaseSyncContextType | null>
+    | undefined) ??
+  (((globalThis as Record<symbol, unknown>)[FIREBASE_SYNC_CONTEXT_KEY] =
+    createContext<FirebaseSyncContextType | null>(null)) as React.Context<FirebaseSyncContextType | null>);
 
 /**
  * Recursively cleans and removes `undefined` properties or converts `undefined` array items to null

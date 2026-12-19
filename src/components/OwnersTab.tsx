@@ -68,6 +68,7 @@ import {
 import {
   syncLandownersAndDistributeFlats,
   transferOwnerGrantToFlat,
+  transferOwnerCreditToFlat,
   enforceSingleGrantPerOwnerOnFlats,
   equalizeFloorAreasPreservingManualValues,
   isExplicitlyUnassignedFlat,
@@ -94,6 +95,12 @@ import {
   calculateWeightedLandShares,
   normalizeLandShareDenominator,
 } from '../utils/ek1LandShareEngine';
+import {
+  formatOwnerSharePercentDisplay,
+  formatTotalSharePercentDisplay,
+  getValidRegisteredLandowners,
+  resolveEffectiveLandownerShares,
+} from '../utils/landownerRegistryEngine';
 
 export const isPlaceholderOwnerName = (name?: string): boolean => {
   const trimmed = (name || '').trim();
@@ -397,7 +404,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     });
     const updatedFlats =
       mirrorOwnerIdentity || flatTypeChanged
-        ? enforceSingleGrantPerOwnerOnFlats(rawUpdatedFlats, params.landowners, params.contractorFlatIds)
+        ? enforceSingleGrantPerOwnerOnFlats(rawUpdatedFlats, params.landowners, params.contractorFlatIds, params)
         : rawUpdatedFlats;
     onChangeParams({
       ...params,
@@ -531,6 +538,16 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     if (onCalculate) onCalculate();
   };
 
+  const handleTransferCreditToFlat = (flatId: number) => {
+    const patch = transferOwnerCreditToFlat(params, flatId);
+    onChangeParams({
+      ...params,
+      ...patch,
+    });
+    setAllocationNotice(`6306 Kentsel Dönüşüm tek kredi hakkı Bölüm No ${flatId} üzerine taşındı (1 Malik = En Fazla 1 Kredi).`);
+    if (onCalculate) onCalculate();
+  };
+
   const handleLandownerCountAndDistribute = (nextCount: number, forceRedistribute = false) => {
     const synced = syncLandownersAndDistributeFlats(
       {
@@ -547,7 +564,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       flats: synced.flats,
     });
     setAllocationNotice(
-      `Toplam ${nextCount} malik için bağımsız bölümler dağıtıldı ve 6306 tek hibe kuralı (1 Malik = 1 Hibe) uygulandı.`
+      `Toplam ${nextCount} malik için bağımsız bölümler dağıtıldı ve 6306 tek hibe/kredi kuralı (1 Malik = 1 Bölüm) uygulandı.`
     );
     if (onCalculate) onCalculate();
   };
@@ -581,6 +598,16 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   };
 
   const handleToggleFlatCredit = (idx: number, enable: boolean) => {
+    const targetFlat = params.flats[idx];
+    if (enable && targetFlat) {
+      const patch = transferOwnerCreditToFlat(params, targetFlat.id);
+      onChangeParams({
+        ...params,
+        ...patch,
+      });
+      if (onCalculate) onCalculate();
+      return;
+    }
     const updatedFlats = params.flats.map((flat, i) => {
       if (i === idx) {
         const currentGrant = flat.useGrant !== undefined ? flat.useGrant : !!flat.useTransformationCredit;
@@ -778,7 +805,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     const updatedFlats = enforceSingleGrantPerOwnerOnFlats(
       rawUpdatedFlats,
       params.landowners,
-      params.contractorFlatIds
+      params.contractorFlatIds,
+      params
     );
 
     onChangeParams({ flats: updatedFlats });
@@ -789,7 +817,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     const ids = targetIds || selectedFlatIds;
     const isTargetAll = !targetIds && selectedFlatIds.size === 0;
 
-    const updatedFlats = params.flats.map((flat) => {
+    const rawUpdatedFlats = params.flats.map((flat) => {
       const isContractor = params.contractorFlatIds?.includes(flat.id) || flat.isContractorShare;
       if (isContractor) return flat;
       if (isTargetAll || ids.has(flat.id)) {
@@ -802,6 +830,12 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       }
       return flat;
     });
+    const updatedFlats = enforceSingleGrantPerOwnerOnFlats(
+      rawUpdatedFlats,
+      params.landowners,
+      params.contractorFlatIds,
+      params
+    );
 
     onChangeParams({ flats: updatedFlats });
     if (onCalculate) onCalculate();
@@ -859,7 +893,8 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     const updatedFlats = enforceSingleGrantPerOwnerOnFlats(
       rawUpdatedFlats,
       params.landowners,
-      params.contractorFlatIds
+      params.contractorFlatIds,
+      params
     );
     onChangeParams({
       ...params,
@@ -869,7 +904,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   };
 
   const handleToggleAllCredit = (enable: boolean) => {
-    const updatedFlats = params.flats.map((flat) => {
+    const rawUpdatedFlats = params.flats.map((flat) => {
       const isContractor = params.contractorFlatIds?.includes(flat.id) || flat.isContractorShare;
       const currentGrant = flat.useGrant !== undefined ? flat.useGrant : !!flat.useTransformationCredit;
       return {
@@ -878,6 +913,12 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         useTransformationCredit: isContractor ? false : (currentGrant || enable),
       };
     });
+    const updatedFlats = enforceSingleGrantPerOwnerOnFlats(
+      rawUpdatedFlats,
+      params.landowners,
+      params.contractorFlatIds,
+      params
+    );
     onChangeParams({
       ...params,
       flats: updatedFlats,
@@ -899,14 +940,15 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     const updatedFlats = enforceSingleGrantPerOwnerOnFlats(
       rawUpdatedFlats,
       params.landowners,
-      params.contractorFlatIds
+      params.contractorFlatIds,
+      params
     );
     onChangeParams({ flats: updatedFlats });
     if (onCalculate) onCalculate();
   };
 
   const handleToggleFlatsCredit = (enable: boolean) => {
-    const updatedFlats = params.flats.map((flat) => {
+    const rawUpdatedFlats = params.flats.map((flat) => {
       const isContractor = params.contractorFlatIds?.includes(flat.id) || flat.isContractorShare;
       if (flat.flatType === 'shop' || flat.flatType === 'basement_shop' || isContractor) return flat;
       const currentGrant = flat.useGrant !== undefined ? flat.useGrant : !!flat.useTransformationCredit;
@@ -916,6 +958,12 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         useTransformationCredit: currentGrant || enable,
       };
     });
+    const updatedFlats = enforceSingleGrantPerOwnerOnFlats(
+      rawUpdatedFlats,
+      params.landowners,
+      params.contractorFlatIds,
+      params
+    );
     onChangeParams({ flats: updatedFlats });
     if (onCalculate) onCalculate();
   };
@@ -934,14 +982,15 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     const updatedFlats = enforceSingleGrantPerOwnerOnFlats(
       rawUpdatedFlats,
       params.landowners,
-      params.contractorFlatIds
+      params.contractorFlatIds,
+      params
     );
     onChangeParams({ flats: updatedFlats });
     if (onCalculate) onCalculate();
   };
 
   const handleToggleShopsCredit = (enable: boolean) => {
-    const updatedFlats = params.flats.map((flat) => {
+    const rawUpdatedFlats = params.flats.map((flat) => {
       const isContractor = params.contractorFlatIds?.includes(flat.id) || flat.isContractorShare;
       if ((flat.flatType !== 'shop' && flat.flatType !== 'basement_shop') || isContractor) return flat;
       const currentGrant = flat.useGrant !== undefined ? flat.useGrant : !!flat.useTransformationCredit;
@@ -951,6 +1000,12 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         useTransformationCredit: currentGrant || enable,
       };
     });
+    const updatedFlats = enforceSingleGrantPerOwnerOnFlats(
+      rawUpdatedFlats,
+      params.landowners,
+      params.contractorFlatIds,
+      params
+    );
     onChangeParams({ flats: updatedFlats });
     if (onCalculate) onCalculate();
   };
@@ -1031,21 +1086,29 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
   const totalOwnerDebt = ownerFlats.reduce((sum, f) => sum + (f.grossPay || 0), 0);
   const totalRemainingDebt = ownerFlats.reduce((sum, f) => sum + (f.netRemainingDebt || 0), 0);
 
-  const landowners = useMemo(() => params.landowners || [], [params.landowners]);
+  const landowners = useMemo(
+    () => getValidRegisteredLandowners(params.landowners),
+    [params.landowners]
+  );
   const defaultShareDenominator = params.totalLandShareDenominator || 1000;
 
+  const effectiveLandownerShares = useMemo(
+    () => resolveEffectiveLandownerShares(landowners, defaultShareDenominator),
+    [landowners, defaultShareDenominator]
+  );
+
   const getOwnerSharePercent = (owner: LandownerItem): number =>
+    effectiveLandownerShares.sharePercentByOwnerId.get(owner.id) ??
     resolveLandownerSharePercent(owner, defaultShareDenominator);
 
-  const formatSharePercentLabel = (pct: number): string => {
-    const rounded = Math.round(pct * 100) / 100;
-    return Number.isInteger(rounded) ? rounded.toFixed(0) : parseFloat(rounded.toFixed(2)).toString();
-  };
+  const formatSharePercentLabel = (pct: number): string =>
+    formatOwnerSharePercentDisplay(pct);
 
   // Stage 7: Comprehensive Share & Allocation Audit
   const shareAudit = useMemo(() => {
     const flats = params.flats || [];
     const flatResMap = new Map((results.flatResults || []).map((fr) => [fr.id, fr]));
+    const validOwnerIds = new Set(landowners.map((o) => o.id));
 
     let ownerUnitsCount = 0;
     let contractorUnitsCount = 0;
@@ -1069,7 +1132,11 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
         ownerUnitsCount++;
         ownerArea += areaVal;
         ownerEstimatedVal += estVal;
-        if (isExplicitlyUnassignedFlat(f, params.contractorFlatIds)) {
+        const hasValidOwner = Boolean(f.ownerId && validOwnerIds.has(f.ownerId));
+        if (
+          (landowners.length > 0 && !hasValidOwner) ||
+          isExplicitlyUnassignedFlat(f, params.contractorFlatIds)
+        ) {
           unassignedFlatsList.push(f);
         }
       }
@@ -1079,12 +1146,9 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     const actualOwnerSharePct = totalAllocatedArea > 0 ? Math.round((ownerArea / totalAllocatedArea) * 1000) / 10 : 100;
     const actualContractorSharePct = totalAllocatedArea > 0 ? Math.round((contractorArea / totalAllocatedArea) * 1000) / 10 : 0;
 
-    const totalLandownerSharePct = Math.round(
-      landowners.reduce((sum, o) => sum + getOwnerSharePercent(o), 0) * 100
-    ) / 100;
-
+    const totalLandownerSharePct = effectiveLandownerShares.totalSharePercent;
     const hasLandowners = landowners.length > 0;
-    const shareTotalMismatch = hasLandowners && Math.abs(totalLandownerSharePct - 100) > 0.5;
+    const shareTotalMismatch = effectiveLandownerShares.hasShareMismatch;
     const targetContractorRate = params.projectModel === 'contractorShare' ? (params.contractorShareRate ?? 50) : 0;
     const contractorTargetDeviation = params.projectModel === 'contractorShare'
       ? Math.round((actualContractorSharePct - targetContractorRate) * 10) / 10
@@ -1109,7 +1173,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
       targetContractorRate,
       contractorTargetDeviation,
     };
-  }, [params.flats, params.contractorFlatIds, params.projectModel, params.contractorShareRate, results.flatResults, results.grossCostPerSqM, landowners]);
+  }, [params.flats, params.contractorFlatIds, params.projectModel, params.contractorShareRate, results.flatResults, results.grossCostPerSqM, landowners, effectiveLandownerShares]);
 
   // Read-only scenario projections for Kat Karşılığı comparison (does not modify calculatorEngine)
   const scenarioRows = useMemo(() => {
@@ -1141,32 +1205,34 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
     });
   }, [params.contractorShareRate, shareAudit, results.totalArea, results.grandTotal, results.subTotalCost]);
 
-  // Unique Unit Allocation Handler (Enforces: 1 unit -> max 1 Stage-1 registered landowner OR contractor OR unassigned)
-  // Stage-1 tapu hisse yüzdeleri (sharePercent) tahsis değişikliğinde korunur; bağlı daire arsa payları malik hisselerinden güncellenir.
+  // Unique Unit Allocation Handler (Enforces: 1 unit -> max 1 Stage-4 registered landowner OR contractor OR unassigned)
+  // Bağımsız bölümlerin brüt m² ağırlıklı arsa payları korunur; çoklu bölüm sahibi malikte arsa payları toplanır, tek malik kaydı kalır.
   const handleAssignFlatTarget = (flatId: number, targetValue: string) => {
     const linkedIds = new Set(getConnectedShopUnitIds(flatId));
     const currentIds = params.contractorFlatIds ? [...params.contractorFlatIds] : [];
     let nextContractorIds = currentIds;
-    const hasDefinedOwnerShares = landowners.some(
-      (o) => resolveLandownerSharePercent(o, defaultShareDenominator) > 0
-    );
 
-    const syncSharesPreservingOwners = (candidateFlats: FlatItem[], contractorIds: number[]) =>
-      hasDefinedOwnerShares
-        ? syncFlatLandSharesFromLandowners(
-            {
-              flats: candidateFlats,
-              contractorFlatIds: contractorIds,
-              totalLandShareDenominator: defaultShareDenominator,
-            },
-            landowners
-          )
-        : recalculateCentralLandSharesFromFlats({
-            ...params,
-            contractorFlatIds: contractorIds,
-            flats: candidateFlats,
-            landowners,
-          });
+    const syncWeightedSharesSummingByOwner = (candidateFlats: FlatItem[], contractorIds: number[]) => {
+      const weighted = calculateWeightedLandShares(candidateFlats, {
+        denominator: defaultShareDenominator,
+        shopCoefficient: params.shopLandShareCoefficient,
+      });
+      const flatsWithWeightedShares = candidateFlats.map((f) => {
+        const entry = weighted.byUnitId.get(f.id);
+        return {
+          ...f,
+          landShareNumerator: entry ? entry.numerator : 0,
+          landShareDenominator: defaultShareDenominator,
+        };
+      });
+      return recalculateCentralLandSharesFromFlats({
+        ...params,
+        contractorFlatIds: contractorIds,
+        flats: flatsWithWeightedShares,
+        landowners,
+        totalLandShareDenominator: defaultShareDenominator,
+      });
+    };
 
     if (targetValue === '__CONTRACTOR__') {
       nextContractorIds = [...new Set([...currentIds.filter((id) => !linkedIds.has(id)), ...linkedIds])];
@@ -1181,7 +1247,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             }
           : f
       );
-      const syncedShares = syncSharesPreservingOwners(rawNextFlats, nextContractorIds);
+      const syncedShares = syncWeightedSharesSummingByOwner(rawNextFlats, nextContractorIds);
       onChangeParams({
         ...params,
         contractorFlatIds: nextContractorIds,
@@ -1207,7 +1273,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             }
           : f
       );
-      const syncedShares = syncSharesPreservingOwners(rawNextFlats, nextContractorIds);
+      const syncedShares = syncWeightedSharesSummingByOwner(rawNextFlats, nextContractorIds);
       onChangeParams({
         ...params,
         contractorFlatIds: nextContractorIds,
@@ -1232,8 +1298,13 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
           }
         : f
     );
-    const enforcedFlats = enforceSingleGrantPerOwnerOnFlats(rawNextFlats, landowners, nextContractorIds);
-    const syncedShares = syncSharesPreservingOwners(enforcedFlats, nextContractorIds);
+    const enforcedFlats = enforceSingleGrantPerOwnerOnFlats(
+      rawNextFlats,
+      landowners,
+      nextContractorIds,
+      params
+    );
+    const syncedShares = syncWeightedSharesSummingByOwner(enforcedFlats, nextContractorIds);
 
     onChangeParams({
       ...params,
@@ -1941,7 +2012,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                     : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                 }`}
               >
-                %{shareAudit.totalLandownerSharePct.toFixed(1)} Hisse
+                %{formatTotalSharePercentDisplay(shareAudit.totalLandownerSharePct)} Hisse
               </span>
             </div>
             <span className={`block text-[11px] ${mutedText}`}>
@@ -2008,7 +2079,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                   )}
                   {shareAudit.shareTotalMismatch && (
                     <span className="font-semibold text-rose-800">
-                      • Malik arsa hisse toplamı %{shareAudit.totalLandownerSharePct.toFixed(1)} (%100 olmalı)
+                      • Malik arsa hisse toplamı %{formatTotalSharePercentDisplay(shareAudit.totalLandownerSharePct)} (%100 olmalı)
                     </span>
                   )}
                   {params.projectModel === 'contractorShare' && Math.abs(shareAudit.contractorTargetDeviation) > 5 && (
@@ -2849,7 +2920,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                           : 'text-indigo-700'
                       }`}
                     >
-                      Toplam Hisse: %{shareAudit.totalLandownerSharePct.toFixed(1)}
+                      Toplam Hisse: %{formatTotalSharePercentDisplay(shareAudit.totalLandownerSharePct)}
                     </span>
                   </>
                 )}
@@ -5080,14 +5151,14 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                                 step="0.5"
                                                 min="0"
                                                 max="100"
-                                                value={getOwnerSharePercent(linkedOwner)}
+                                                value={Number(getOwnerSharePercent(linkedOwner).toFixed(2))}
                                                 onChange={(e) =>
                                                   handleInlineUpdateLandowner(linkedOwner.id, {
                                                     sharePercent: Math.max(0, Math.min(100, parseFloat(e.target.value) || 0)),
                                                   })
                                                 }
-                                                title={`${linkedOwner.name} toplam arsa hisse yüzdesi (%)`}
-                                                className={`w-12 px-1 py-0.5 rounded border text-right font-mono text-[10px] font-bold ${inputBg}`}
+                                                title={`${linkedOwner.name} toplam arsa hisse yüzdesi (Gerçek: %${getOwnerSharePercent(linkedOwner).toLocaleString('tr-TR', { maximumFractionDigits: 6 })})`}
+                                                className={`w-14 px-1 py-0.5 rounded border text-right font-mono text-[10px] font-bold ${inputBg}`}
                                               />
                                               <span className={`font-bold ${mutedText}`}>%</span>
                                             </div>
@@ -5169,10 +5240,10 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
 
                                         {/* Kredi */}
                                         <td className="p-2 text-center">
-                                          <label className="inline-flex flex-col items-center justify-center cursor-pointer select-none">
+                                          <div className="inline-flex flex-col items-center justify-center select-none">
                                             <input
                                               type="checkbox"
-                                              checked={!!flat.useCredit}
+                                              checked={!calc?.creditBlockedByOwnerLimit && !!flat.useCredit}
                                               onChange={(e) => handleToggleFlatCredit(originalIndex, e.target.checked)}
                                               disabled={isContractor}
                                               className="w-4 h-4 rounded text-sky-600 focus:ring-sky-500 border-slate-300 disabled:opacity-40 cursor-pointer"
@@ -5181,10 +5252,26 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                               <span className={`text-[10px] font-mono tabular-nums font-semibold mt-0.5 whitespace-nowrap ${isDark ? 'text-sky-400' : 'text-sky-700'}`}>
                                                 -{(calc.usedCredit || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺
                                               </span>
+                                            ) : calc?.creditBlockedByOwnerLimit ? (
+                                              <div className="flex flex-col items-center mt-0.5 gap-0.5">
+                                                <span className={`text-[9px] font-semibold whitespace-nowrap ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
+                                                  No {calc.creditUsedOnFlatId}’de
+                                                </span>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleTransferCreditToFlat(flat.id)}
+                                                  className={`text-[9px] font-bold underline cursor-pointer whitespace-nowrap ${
+                                                    isDark ? 'text-indigo-300 hover:text-indigo-200' : 'text-indigo-700 hover:text-indigo-900'
+                                                  }`}
+                                                  title="Malikin tek kredi hakkını bu bağımsız bölüme taşı"
+                                                >
+                                                  Buraya Taşı
+                                                </button>
+                                              </div>
                                             ) : (
                                               <span className={`text-[10px] mt-0.5 ${mutedText}`}>—</span>
                                             )}
-                                          </label>
+                                          </div>
                                         </td>
 
                                         {/* İmalat Bedeli + İsteğe Bağlı Özel Birim Fiyat */}
@@ -5880,7 +5967,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                   >
                                     <input
                                       type="checkbox"
-                                      checked={!!flat.useCredit}
+                                      checked={!calc?.creditBlockedByOwnerLimit && !!flat.useCredit}
                                       onChange={(e) => handleToggleFlatCredit(originalIndex, e.target.checked)}
                                       className="rounded text-sky-600 focus:ring-sky-500 w-3.5 h-3.5 cursor-pointer"
                                       disabled={isContractor}
@@ -5894,6 +5981,24 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                       }`}
                                     >
                                       Mahsup: -{(calc.usedCredit || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                                    </div>
+                                  )}
+                                  {calc?.creditBlockedByOwnerLimit && (
+                                    <div className="mt-1 space-y-1">
+                                      <div
+                                        className={`text-[9px] font-semibold ${
+                                          isDark ? 'text-amber-300' : 'text-amber-800'
+                                        }`}
+                                      >
+                                        6306 Tek Kredi: No {calc.creditUsedOnFlatId}’de aktif
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTransferCreditToFlat(flat.id)}
+                                        className="px-1.5 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[9px] font-bold cursor-pointer"
+                                      >
+                                        Krediyi Buraya Taşı
+                                      </button>
                                     </div>
                                   )}
                                 </div>
@@ -6639,7 +6744,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                               >
                                 <input
                                   type="checkbox"
-                                  checked={!!currentFlat.useCredit}
+                                  checked={!selectedFlatResult.creditBlockedByOwnerLimit && !!currentFlat.useCredit}
                                   onChange={(e) => handleToggleFlatCredit(flatIndex, e.target.checked)}
                                   className="rounded text-sky-600 focus:ring-sky-500 w-4 h-4 cursor-pointer"
                                   disabled={selectedFlatResult.isContractorShare}
@@ -6655,6 +6760,27 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                                   }`}
                                 >
                                   Mahsup: -{(selectedFlatResult.usedCredit || 0).toLocaleString('tr-TR')} TL
+                                </div>
+                              ) : selectedFlatResult.creditBlockedByOwnerLimit ? (
+                                <div
+                                  className={`pt-1 border-t space-y-1 ${
+                                    isDark ? 'border-amber-800/60' : 'border-amber-200/80'
+                                  }`}
+                                >
+                                  <div
+                                    className={`text-[10px] font-semibold ${
+                                      isDark ? 'text-amber-300' : 'text-amber-900'
+                                    }`}
+                                  >
+                                    6306 Tek Kredi Kuralı: Bu malikin kredisi Bölüm No {selectedFlatResult.creditUsedOnFlatId}’de kullanılıyor.
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleTransferCreditToFlat(currentFlat.id)}
+                                    className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold cursor-pointer"
+                                  >
+                                    Krediyi Bu Bölüme Taşı
+                                  </button>
                                 </div>
                               ) : (
                                 <div className={`text-[10px] font-mono pt-1 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>

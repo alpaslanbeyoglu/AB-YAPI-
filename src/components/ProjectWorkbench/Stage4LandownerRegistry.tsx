@@ -8,25 +8,32 @@ import {
 } from 'lucide-react';
 import { AppTheme, LandownerItem, ProjectParams } from '../../types';
 import {
-  computeBalancedLandownerLandAreas,
+  formatIndependentUnitTitle,
   formatLandownerDisplayName,
   normalizeLandownerSharesTo100,
   resizeLandownerRegistryPreservingShares,
-  resolveLandownerSharePercent,
   syncFlatLandSharesFromLandowners,
   syncFlatsWithLandownerRegistry,
   syncLandownersAndDistributeFlats,
 } from '../../utils/workflowConsistencyUtils';
+import {
+  buildLandownerRegistrySummary,
+  formatLandAreaSqmDisplay,
+  formatOwnerSharePercentDisplay,
+  formatTotalSharePercentDisplay,
+} from '../../utils/landownerRegistryEngine';
 
 interface Stage4LandownerRegistryProps {
   params: ProjectParams;
   onChangeParams: (updates: Partial<ProjectParams>) => void;
+  totalConstructionArea?: number;
   theme?: AppTheme;
 }
 
 export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = ({
   params,
   onChangeParams,
+  totalConstructionArea = 0,
   theme = 'light',
 }) => {
   const isDark = theme === 'dark';
@@ -65,112 +72,37 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
     [params.contractorFlatIds]
   );
 
-  const { ownerUnitsCount, contractorUnitsCount, unassignedOwnerUnitsCount } = useMemo(() => {
-    const flats = params.flats || [];
-    let ownerCount = 0;
-    let contractorCount = 0;
-    let unassignedCount = 0;
-    flats.forEach((f) => {
-      if (f.isContractorShare || contractorSet.has(f.id)) {
-        contractorCount += 1;
-      } else {
-        ownerCount += 1;
-        if (!f.ownerId) unassignedCount += 1;
-      }
-    });
-    return {
-      ownerUnitsCount: ownerCount > 0 ? ownerCount : Math.max(1, params.flatCount || 1),
-      contractorUnitsCount: contractorCount,
-      unassignedOwnerUnitsCount: unassignedCount,
-    };
-  }, [params.flats, params.flatCount, contractorSet]);
-
-  const landowners = params.landowners || [];
   const defaultShareDenominator = params.totalLandShareDenominator || 1000;
   const [expandedOwnerId, setExpandedOwnerId] = useState<string | null>(null);
   const [confirmDeleteOwnerId, setConfirmDeleteOwnerId] = useState<string | null>(null);
   const [shareDrafts, setShareDrafts] = useState<Record<string, string>>({});
 
-  const effectiveLandownerCount = useMemo(() => {
-    if (Array.isArray(params.landowners)) return params.landowners.length;
-    if (params.landownerCount !== undefined && params.landownerCount >= 0) {
-      return params.landownerCount;
-    }
-    return ownerUnitsCount;
-  }, [params.landownerCount, params.landowners, ownerUnitsCount]);
-
-  const totalLandownerSharePct = useMemo(
-    () =>
-      Math.round(
-        landowners.reduce(
-          (sum, owner) => sum + resolveLandownerSharePercent(owner, defaultShareDenominator),
-          0
-        ) * 100
-      ) / 100,
-    [landowners, defaultShareDenominator]
+  const summary = useMemo(
+    () => buildLandownerRegistrySummary(params, totalConstructionArea),
+    [params, totalConstructionArea]
   );
 
-  const ownerLandAreaMap = useMemo(
-    () =>
-      computeBalancedLandownerLandAreas(
-        landowners,
-        params.landArea || 0,
-        defaultShareDenominator
-      ),
-    [landowners, params.landArea, defaultShareDenominator]
-  );
-
-  const totalDistributedLandSqm = useMemo(() => {
-    let sum = 0;
-    ownerLandAreaMap.forEach((sqm) => {
-      sum += sqm;
-    });
-    return Math.round(sum * 100) / 100;
-  }, [ownerLandAreaMap]);
-
-  const shareTotalMismatch =
-    landowners.length > 0 && Math.abs(totalLandownerSharePct - 100) > 0.5;
-
-  const { ownerUnitCountMap, ownerUnitAreaMap, ownerUnitBreakdownMap, totalAssignedOwnerArea } =
-    useMemo(() => {
-      const counts = new Map<string, number>();
-      const areas = new Map<string, number>();
-      const breakdowns = new Map<string, string[]>();
-      let totalArea = 0;
-
-      (params.flats || []).forEach((f) => {
-        if (f.isContractorShare || contractorSet.has(f.id)) return;
-        if (!f.ownerId) return;
-        const areaVal = Math.max(0, Number(f.area) || 0);
-        counts.set(f.ownerId, (counts.get(f.ownerId) || 0) + 1);
-        areas.set(f.ownerId, Math.round(((areas.get(f.ownerId) || 0) + areaVal) * 100) / 100);
-        const list = breakdowns.get(f.ownerId) || [];
-        list.push(
-          `No ${f.id} (${areaVal.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²)`
-        );
-        breakdowns.set(f.ownerId, list);
-        totalArea += areaVal;
-      });
-
-      return {
-        ownerUnitCountMap: counts,
-        ownerUnitAreaMap: areas,
-        ownerUnitBreakdownMap: breakdowns,
-        totalAssignedOwnerArea: Math.round(totalArea * 100) / 100,
-      };
-    }, [params.flats, contractorSet]);
-
-  const totalAssignedOwnerUnits = useMemo(() => {
-    let sum = 0;
-    ownerUnitCountMap.forEach((count) => {
-      sum += count;
-    });
-    return sum;
-  }, [ownerUnitCountMap]);
+  const landowners = summary.validLandowners;
+  const registeredLandownerCount = summary.registeredLandownerCount;
+  const totalIndependentUnitsCount = summary.totalIndependentUnitsCount;
+  const ownerUnitsCount = summary.ownerUnitsCount;
+  const contractorUnitsCount = summary.contractorUnitsCount;
+  const unassignedOwnerUnitsCount = summary.unassignedUnitsCount;
+  const totalLandownerSharePct = summary.totalLandownerSharePercent;
+  const ownerLandAreaMap = summary.ownerLandAreaMap;
+  const totalDistributedLandSqm = summary.totalDistributedLandAreaSqm;
+  const shareTotalMismatch = summary.shareTotalMismatch;
+  const ownerUnitCountMap = summary.ownerUnitCountMap;
+  const ownerUnitAreaMap = summary.ownerUnitAreaMap;
+  const ownerUnitBreakdownMap = summary.ownerUnitBreakdownMap;
+  const ownerUnitLandShareMap = summary.ownerUnitLandShareMap;
+  const landShareDenominator = summary.landShareDenominator;
+  const totalAssignedOwnerArea = summary.assignedOwnerUnitsAreaSqm;
+  const totalAssignedOwnerUnits = summary.assignedOwnerUnitsCount;
 
   const isMultiUnitOwnerScenario =
-    effectiveLandownerCount > 0 && ownerUnitsCount > effectiveLandownerCount;
-  const extraUnitsForManualAssign = Math.max(0, ownerUnitsCount - effectiveLandownerCount);
+    registeredLandownerCount > 0 && ownerUnitsCount > registeredLandownerCount;
+  const extraUnitsForManualAssign = Math.max(0, ownerUnitsCount - registeredLandownerCount);
 
   const handleLandownerCountChange = (nextCountRaw: number) => {
     const clamped = Math.max(0, Math.min(200, Math.round(nextCountRaw || 0)));
@@ -184,13 +116,16 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
   };
 
   const handleAutoDistributeFlatsToOwners = () => {
-    const targetCount = Math.max(1, effectiveLandownerCount || ownerUnitsCount);
+    const targetCount = Math.max(
+      1,
+      registeredLandownerCount || ownerUnitsCount || totalIndependentUnitsCount || 1
+    );
     const preservedShareMap = new Map<string, number>();
     landowners.forEach((o) => {
-      preservedShareMap.set(o.id, resolveLandownerSharePercent(o, defaultShareDenominator));
+      preservedShareMap.set(o.id, summary.sharePercentByOwnerId.get(o.id) ?? 0);
     });
     const hadBalancedShares =
-      landowners.length === targetCount && Math.abs(totalLandownerSharePct - 100) <= 0.5;
+      landowners.length === targetCount && summary.isShareTotalBalanced;
 
     const synced = syncLandownersAndDistributeFlats(
       {
@@ -229,10 +164,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
       if (owner.id !== ownerId) return owner;
       const merged: LandownerItem = { ...owner, ...patch };
       if (patch.sharePercent !== undefined) {
-        const clampedPct = Math.max(
-          0,
-          Math.min(100, parseFloat((Number(patch.sharePercent) || 0).toFixed(2)))
-        );
+        const clampedPct = Math.max(0, Math.min(100, Number(patch.sharePercent) || 0));
         const den = merged.landShareDenominator || defaultShareDenominator;
         merged.sharePercent = clampedPct;
         merged.landShareNumerator = Math.round((clampedPct / 100) * den);
@@ -283,7 +215,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
   const handleAddLandownerRow = () => {
     const nextIdx = landowners.length + 1;
     const newId = `owner_${Date.now()}_${nextIdx}`;
-    const remainingPct = Math.max(0, parseFloat((100 - totalLandownerSharePct).toFixed(2)));
+    const remainingPct = Math.max(0, Math.round((100 - totalLandownerSharePct) * 1e6) / 1e6);
     const newOwner: LandownerItem = {
       id: newId,
       name: `Malik ${nextIdx}`,
@@ -374,9 +306,17 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                 isDark ? 'text-emerald-300' : 'text-emerald-700'
               }`}
             >
-              {landowners.length} Kayıtlı Malik
+              {registeredLandownerCount} Kayıtlı Malik
             </span>
-            {landowners.length > 0 && (
+            <span className={textMuted} aria-hidden="true">
+              ·
+            </span>
+            <span
+              className={`text-xs font-semibold font-mono tabular-nums ${textBody}`}
+            >
+              {totalIndependentUnitsCount} Bağımsız Bölüm
+            </span>
+            {registeredLandownerCount > 0 && (
               <>
                 <span className={textMuted} aria-hidden="true">
                   ·
@@ -392,7 +332,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                       : 'text-indigo-700'
                   }`}
                 >
-                  Toplam Hisse: %{totalLandownerSharePct.toFixed(1)}
+                  Toplam Hisse: %{formatTotalSharePercentDisplay(totalLandownerSharePct)}
                 </span>
               </>
             )}
@@ -457,7 +397,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
             type="number"
             min={0}
             max={200}
-            value={effectiveLandownerCount}
+            value={registeredLandownerCount}
             onChange={(e) => handleLandownerCountChange(Number(e.target.value))}
             className={smallNumInputClass}
           />
@@ -477,7 +417,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
         <div className="text-[11px] font-medium tabular-nums">
           <span
             className={
-              effectiveLandownerCount === 0
+              registeredLandownerCount === 0
                 ? textMuted
                 : isMultiUnitOwnerScenario
                 ? isDark
@@ -488,11 +428,11 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                 : 'text-emerald-700'
             }
           >
-            {effectiveLandownerCount === 0
-              ? `Henüz kayıtlı arsa maliki yok (${ownerUnitsCount} malik payı bağımsız bölüm tanımlı).`
+            {registeredLandownerCount === 0
+              ? `Henüz kayıtlı arsa maliki yok (${totalIndependentUnitsCount} bağımsız bölüm tanımlı).`
               : isMultiUnitOwnerScenario
-              ? `Çoklu Bölüm Sahipliği: ${effectiveLandownerCount} Malik · ${ownerUnitsCount} Malik Bölümü (+${extraUnitsForManualAssign} ek bölüm için aşağıdan malik seçin · 6306 kuralı gereği her malik en fazla 1 hibe alır)`
-              : `Birebir Dağıtım: ${effectiveLandownerCount} Malik = ${ownerUnitsCount} Malik Bölümü (Her malike 1 bağımsız bölüm ve 1 adet 6306 hibe hakkı)`}
+              ? `Çoklu Bölüm Sahipliği: ${registeredLandownerCount} Kayıtlı Malik · ${ownerUnitsCount} Malik Bölümü (+${extraUnitsForManualAssign} ek bölüm tahsis edilebilir · 6306 kuralı gereği her malik en fazla 1 bölüm için hibe ve kredi alır)`
+              : `${registeredLandownerCount} Kayıtlı Malik · ${ownerUnitsCount} Malik Bölümü${contractorUnitsCount > 0 ? ` · ${contractorUnitsCount} Müteahhit Bölümü` : ''} (6306 kuralı: 1 malik en fazla 1 bölüm için hibe ve kredi alır)`}
           </span>
         </div>
       </div>
@@ -578,20 +518,26 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                 const assignedUnits = ownerUnitCountMap.get(owner.id) || 0;
                 const ownerBbSqm = ownerUnitAreaMap.get(owner.id) || 0;
                 const ownerBbBreakdown = ownerUnitBreakdownMap.get(owner.id) || [];
-                const ownerSharePct = resolveLandownerSharePercent(
-                  owner,
-                  defaultShareDenominator
-                );
+                const ownerSummedUnitShareNum = ownerUnitLandShareMap.get(owner.id) || 0;
+                const ownerSharePct = summary.sharePercentByOwnerId.get(owner.id) ?? 0;
                 const ownerLandSqm = ownerLandAreaMap.get(owner.id) ?? 0;
                 const tcDigits = (owner.tcOrTaxNo || '').trim();
                 const isTcInvalid =
                   tcDigits.length > 0 &&
                   tcDigits.length !== 10 &&
                   tcDigits.length !== 11;
+                const shareDisplayFormatted = formatOwnerSharePercentDisplay(ownerSharePct);
                 const shareInputValue =
                   shareDrafts[owner.id] !== undefined
                     ? shareDrafts[owner.id]
-                    : String(ownerSharePct);
+                    : shareDisplayFormatted;
+                const exactShareTooltip =
+                  Math.abs(ownerSharePct - Math.round(ownerSharePct * 100) / 100) > 1e-6
+                    ? `Gerçek hisse: %${ownerSharePct.toLocaleString('tr-TR', {
+                        minimumFractionDigits: 6,
+                        maximumFractionDigits: 6,
+                      })} (gösterim: %${shareDisplayFormatted})`
+                    : `Tapu hisse oranı: %${shareDisplayFormatted}`;
 
                 const compactInput = `w-full min-h-9 text-xs px-2.5 py-1.5 rounded-lg border transition-colors focus:outline-hidden focus:ring-2 ${
                   isDark
@@ -685,20 +631,22 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                             type="text"
                             inputMode="decimal"
                             value={shareInputValue}
+                            title={exactShareTooltip}
                             onChange={(e) => {
-                              const raw = e.target.value.replace(',', '.');
-                              if (!/^\d*\.?\d*$/.test(raw)) return;
+                              const rawDisplay = e.target.value;
+                              const normalized = rawDisplay.replace(',', '.');
+                              if (!/^\d*\.?\d*$/.test(normalized)) return;
                               setShareDrafts((prev) => ({
                                 ...prev,
-                                [owner.id]: raw,
+                                [owner.id]: rawDisplay,
                               }));
-                              if (raw === '' || raw === '.') {
+                              if (normalized === '' || normalized === '.') {
                                 handleInlineOwnerFieldChange(owner.id, {
                                   sharePercent: 0,
                                 });
                                 return;
                               }
-                              const parsed = parseFloat(raw);
+                              const parsed = parseFloat(normalized);
                               if (Number.isFinite(parsed)) {
                                 handleInlineOwnerFieldChange(owner.id, {
                                   sharePercent: Math.max(0, Math.min(100, parsed)),
@@ -727,10 +675,10 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                       <td className="py-2 px-3 text-right">
                         {(params.landArea || 0) > 0 ? (
                           <span
-                            title={`Parsel alanı (${params.landArea} m²) × %${ownerSharePct.toFixed(2)} arsa payı`}
+                            title={`Parsel alanı (${formatLandAreaSqmDisplay(params.landArea || 0)} m²) × %${ownerSharePct.toLocaleString('tr-TR', { maximumFractionDigits: 6 })} gerçek hisse`}
                             className={`text-xs font-mono font-semibold tabular-nums whitespace-nowrap ${textBody}`}
                           >
-                            {ownerLandSqm.toFixed(2)} m²
+                            {formatLandAreaSqmDisplay(ownerLandSqm)} m²
                           </span>
                         ) : (
                           <span className={`text-[11px] ${textMuted}`}>—</span>
@@ -751,17 +699,25 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                       </td>
                       <td className="py-2 px-3 text-right">
                         {assignedUnits > 0 ? (
-                          <span
-                            title={ownerBbBreakdown.join(' + ')}
-                            className={`text-xs font-mono font-semibold tabular-nums whitespace-nowrap ${
-                              isDark ? 'text-indigo-300' : 'text-indigo-700'
-                            }`}
-                          >
-                            {ownerBbSqm.toLocaleString('tr-TR', {
-                              maximumFractionDigits: 2,
-                            })}{' '}
-                            m²
-                          </span>
+                          <div className="flex flex-col items-end">
+                            <span
+                              title={ownerBbBreakdown.join(' + ')}
+                              className={`text-xs font-mono font-semibold tabular-nums whitespace-nowrap ${
+                                isDark ? 'text-indigo-300' : 'text-indigo-700'
+                              }`}
+                            >
+                              {ownerBbSqm.toLocaleString('tr-TR', {
+                                maximumFractionDigits: 2,
+                              })}{' '}
+                              m²
+                            </span>
+                            <span
+                              title={`Bağımsız bölüm brüt m² ağırlıklı toplam arsa payı: ${ownerBbBreakdown.join(' + ')}`}
+                              className={`text-[10px] font-mono tabular-nums whitespace-nowrap ${textMuted}`}
+                            >
+                              {ownerSummedUnitShareNum}/{landShareDenominator} pay
+                            </span>
+                          </div>
                         ) : (
                           <span className={`text-[11px] ${textMuted}`}>—</span>
                         )}
@@ -926,10 +882,10 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                 }`}
               >
                 <td colSpan={4} className="py-2.5 px-3">
-                  <span className={textMuted}>Toplam ({landowners.length} Malik)</span>
+                  <span className={textMuted}>Toplam ({registeredLandownerCount} Malik)</span>
                   {(params.landArea || 0) > 0 && (
                     <span className={`ml-2 text-[11px] font-normal ${textMuted}`}>
-                      · Parsel Alanı: {Number(params.landArea).toFixed(2)} m² (arsa payı hesabı)
+                      · Parsel Alanı: {formatLandAreaSqmDisplay(Number(params.landArea))} m² (arsa payı hesabı)
                     </span>
                   )}
                 </td>
@@ -944,11 +900,11 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                       : 'text-emerald-700'
                   }`}
                 >
-                  %{totalLandownerSharePct.toFixed(1)}
+                  %{formatTotalSharePercentDisplay(totalLandownerSharePct)}
                 </td>
                 <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
                   {(params.landArea || 0) > 0
-                    ? `${totalDistributedLandSqm.toFixed(2)} m²`
+                    ? `${formatLandAreaSqmDisplay(totalDistributedLandSqm)} m²`
                     : '—'}
                 </td>
                 <td className="py-2.5 px-3 text-center text-[11px] font-mono tabular-nums whitespace-nowrap">
@@ -970,7 +926,13 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                 </td>
                 <td className="py-2.5 px-3 text-right text-[11px] font-mono tabular-nums whitespace-nowrap">
                   <span className={isDark ? 'text-emerald-300' : 'text-emerald-700'}>
-                    {totalAssignedOwnerUnits} Malik
+                    {registeredLandownerCount} Malik
+                  </span>
+                  <span className={`mx-1.5 ${textMuted}`} aria-hidden="true">
+                    ·
+                  </span>
+                  <span className={textBody}>
+                    {totalIndependentUnitsCount} BB
                   </span>
                   {contractorUnitsCount > 0 && (
                     <>
@@ -996,6 +958,116 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
               </tr>
             </tfoot>
           </table>
+        </div>
+      )}
+
+      {/* Bağımsız Bölüm Tahsis & Ortak Alan Ayrım Özeti */}
+      {(totalIndependentUnitsCount > 0 || summary.totalConstructionAreaSqm > 0) && (
+        <div className={`rounded-xl border p-3.5 space-y-2.5 text-xs ${subSurface}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums">
+              <span className={`font-semibold ${textTitle}`}>
+                Kayıtlı Malik: {registeredLandownerCount}
+              </span>
+              <span className={textMuted} aria-hidden="true">·</span>
+              <span className={`font-semibold ${textTitle}`}>
+                Toplam Bağımsız Bölüm: {totalIndependentUnitsCount}
+              </span>
+              <span className={textMuted} aria-hidden="true">·</span>
+              <span className={isDark ? 'text-emerald-300' : 'text-emerald-700'}>
+                Tahsisli Malik BB: {totalAssignedOwnerUnits} ({totalAssignedOwnerArea.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²)
+              </span>
+              {contractorUnitsCount > 0 && (
+                <>
+                  <span className={textMuted} aria-hidden="true">·</span>
+                  <span className={isDark ? 'text-indigo-300' : 'text-indigo-700'}>
+                    Müteahhit BB: {contractorUnitsCount} ({summary.contractorUnitsAreaSqm.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²)
+                  </span>
+                </>
+              )}
+              {unassignedOwnerUnitsCount > 0 && (
+                <>
+                  <span className={textMuted} aria-hidden="true">·</span>
+                  <span className={`font-semibold ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                    Tahsis Edilmemiş BB: {unassignedOwnerUnitsCount} ({summary.unassignedUnitsAreaSqm.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²)
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+
+          {unassignedOwnerUnitsCount > 0 && (
+            <div
+              className={`rounded-lg border px-3 py-2 text-[11px] flex flex-wrap items-center gap-1.5 ${
+                isDark
+                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}
+            >
+              <strong className="font-bold">Tahsis Edilmemiş Bağımsız Bölümler:</strong>
+              <span>
+                {summary.unassignedUnits
+                  .map(
+                    (u) =>
+                      `${formatIndependentUnitTitle(u)} (${(u.area || 0).toLocaleString('tr-TR', {
+                        maximumFractionDigits: 2,
+                      })} m²)`
+                  )
+                  .join(', ')}
+              </span>
+            </div>
+          )}
+
+          {summary.totalConstructionAreaSqm > 0 && (
+            <div
+              className={`pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] ${dividerClass}`}
+            >
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums">
+                <span className={textBody}>
+                  <strong>Bağımsız Bölüm Alanları Toplamı:</strong>{' '}
+                  {summary.totalIndependentUnitsAreaSqm.toLocaleString('tr-TR', {
+                    maximumFractionDigits: 2,
+                  })}{' '}
+                  m²
+                </span>
+                <span className={textMuted} aria-hidden="true">·</span>
+                <span className={textBody}>
+                  <strong>Toplam İnşaat Alanı:</strong>{' '}
+                  {summary.totalConstructionAreaSqm.toLocaleString('tr-TR', {
+                    maximumFractionDigits: 2,
+                  })}{' '}
+                  m²
+                </span>
+                {Math.abs(summary.commonAreaDifferenceSqm) >= 0.01 && (
+                  <>
+                    <span className={textMuted} aria-hidden="true">·</span>
+                    <span
+                      className={`font-semibold ${
+                        summary.commonAreaDifferenceSqm > 0
+                          ? isDark
+                            ? 'text-sky-300'
+                            : 'text-sky-800'
+                          : isDark
+                          ? 'text-amber-300'
+                          : 'text-amber-800'
+                      }`}
+                    >
+                      {summary.commonAreaDifferenceSqm > 0
+                        ? `Ortak Alan Farkı: +${summary.commonAreaDifferenceSqm.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²`
+                        : `Alan Farkı: ${summary.commonAreaDifferenceSqm.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} m²`}
+                    </span>
+                  </>
+                )}
+              </div>
+              {Math.abs(summary.commonAreaDifferenceSqm) >= 0.01 && (
+                <p className={`text-[11px] leading-relaxed ${textMuted}`}>
+                  {summary.commonAreaDifferenceSqm > 0
+                    ? 'Toplam inşaat alanı ile bağımsız bölüm alanları arasındaki fark; bodrum/sığınak, otopark, merdiven, asansör ve giriş holü gibi ortak alanlardan kaynaklanır. Bu iki alan değeri birbirinin yerine kullanılmaz.'
+                    : 'Bağımsız bölüm brüt alanları toplamı, hesaplanan toplam inşaat alanını aşıyor; bağımsız bölüm metrekarelerini kontrol edin.'}
+                </p>
+              )}
+            </div>
+          )}
         </div>
       )}
     </section>

@@ -68,6 +68,8 @@ export interface Ek1AnnexRow {
   totalDeductions: number;
   grantBlockedByOwnerLimit?: boolean;
   grantUsedOnFlatId?: number;
+  creditBlockedByOwnerLimit?: boolean;
+  creditUsedOnFlatId?: number;
   isContractorShare: boolean;
   isFreeDelivery: boolean;
   netRemainingDebt: number;
@@ -184,7 +186,7 @@ export function isValidContractPhone(phone?: string): boolean {
  * Bağımsız bölümlerin arsa paylarını brüt alana (m²) göre ağırlıklı hesaplar.
  * - Dükkân / ticari bölümler için ayrı ve ayarlanabilir `shopCoefficient` uygulanır (varsayılan 1.0).
  * - Toplam her zaman TAM olarak `denominator` (varsayılan 1000) olur.
- * - Yuvarlama artığı son bağımsız bölüme yazılır.
+ * - Yuvarlamada en büyük kalan (Largest Remainder / Hamilton) yöntemi kullanılır.
  * - Sıfır, negatif veya NaN alan değerlerinde güvenli eşit ağırlık yedeği devreye girer.
  */
 export function calculateWeightedLandShares<T extends WeightedLandShareUnitInput>(
@@ -227,30 +229,50 @@ export function calculateWeightedLandShares<T extends WeightedLandShareUnitInput
   const useEqualFallback = !Number.isFinite(totalEffectiveWeight) || totalEffectiveWeight <= 0;
   const safeDenominatorWeight = useEqualFallback ? units.length : totalEffectiveWeight;
 
-  const numerators: number[] = new Array(units.length).fill(0);
-  let runningSum = 0;
+  // En büyük kalan (Largest Remainder / Hamilton) yöntemi:
+  // Her bölümün tam kota değeri hesaplanır, taban değerleri (Math.floor) atanır ve kalan tam sayı paylar
+  // kesirli kalanı en büyük olan bölümlere (eşitlikte sıra sırasına göre deterministik olarak) dağıtılır.
+  const exactQuotas = rawWeights.map((w) => {
+    const weight = useEqualFallback ? 1 : w.effectiveWeight;
+    return (weight / safeDenominatorWeight) * denominator;
+  });
+  const numerators = exactQuotas.map((q) => Math.max(0, Math.floor(q + 1e-12)));
+  const floorSum = numerators.reduce((sum, n) => sum + n, 0);
+  const remainder = denominator - floorSum;
 
-  for (let i = 0; i < units.length; i++) {
-    const isLast = i === units.length - 1;
-    if (isLast) {
-      numerators[i] = denominator - runningSum;
-    } else {
-      const weight = useEqualFallback ? 1 : rawWeights[i].effectiveWeight;
-      const rounded = Math.max(0, Math.round((weight / safeDenominatorWeight) * denominator));
-      numerators[i] = rounded;
-      runningSum += rounded;
+  if (remainder > 0) {
+    const ranked = exactQuotas
+      .map((exact, idx) => ({
+        idx,
+        frac: exact - numerators[idx],
+      }))
+      .sort((a, b) => {
+        if (Math.abs(b.frac - a.frac) > 1e-12) return b.frac - a.frac;
+        return a.idx - b.idx;
+      });
+
+    for (let i = 0; i < remainder; i += 1) {
+      const target = ranked[i % ranked.length];
+      numerators[target.idx] += 1;
     }
-  }
-
-  // Aşırı çok sayıda küçük bölümde yuvarlama toplamı denominator'ı aşarsa son bölümün negatif olmasını önle;
-  // fazlalığı önceki pozitif paylardan geriye doğru 1'er düşerek tam denominator toplamını koru.
-  if (numerators[units.length - 1] < 0) {
-    let deficit = -numerators[units.length - 1];
-    numerators[units.length - 1] = 0;
-    for (let i = units.length - 2; i >= 0 && deficit > 0; i--) {
-      const reducible = Math.min(deficit, Math.max(0, numerators[i]));
-      numerators[i] -= reducible;
-      deficit -= reducible;
+  } else if (remainder < 0) {
+    // 1e-12 kayan nokta toleransı nadiren fazla +1 üretirse en küçük kalanlı pozitif paydan düş
+    let excess = -remainder;
+    const rankedAsc = exactQuotas
+      .map((exact, idx) => ({
+        idx,
+        frac: exact - numerators[idx],
+      }))
+      .sort((a, b) => {
+        if (Math.abs(a.frac - b.frac) > 1e-12) return a.frac - b.frac;
+        return b.idx - a.idx;
+      });
+    for (let i = 0; i < rankedAsc.length && excess > 0; i += 1) {
+      const idx = rankedAsc[i].idx;
+      if (numerators[idx] > 0) {
+        numerators[idx] -= 1;
+        excess -= 1;
+      }
     }
   }
 
@@ -635,6 +657,8 @@ export function buildEk1AnnexRows(
       totalDeductions,
       grantBlockedByOwnerLimit: matchedResult?.grantBlockedByOwnerLimit,
       grantUsedOnFlatId: matchedResult?.grantUsedOnFlatId,
+      creditBlockedByOwnerLimit: matchedResult?.creditBlockedByOwnerLimit,
+      creditUsedOnFlatId: matchedResult?.creditUsedOnFlatId,
       isContractorShare: resolvedOwner.isContractor,
       isFreeDelivery:
         isContractorShareModel && !resolvedOwner.isContractor && netRemainingDebt === 0,

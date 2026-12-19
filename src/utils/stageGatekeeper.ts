@@ -3,6 +3,10 @@ import { STANDALONE_TAB_TO_WORKBENCH_STAGE, TabId } from '../config/tabs';
 import { calculateBuildingMetrics, DEFAULT_BUILDING_PARAMS } from './buildingModelUtils';
 import { isExplicitlyUnassignedFlat } from './workflowConsistencyUtils';
 import { isPlaceholderProjectName } from './workbenchHelpers';
+import {
+  formatTotalSharePercentDisplay,
+  resolveEffectiveLandownerShares,
+} from './landownerRegistryEngine';
 
 export type StageStatus =
   | 'completed'
@@ -143,6 +147,7 @@ export function computeStageUpstreamFingerprints(
     Boolean(params.hasGroundFloorShop) ? 1 : 0,
     params.shopCount || 0,
     params.shopLocation || 'ground',
+    params.basementLinkedToShop === undefined ? '' : params.basementLinkedToShop ? 1 : 0,
     Math.round((params.shopArea || 0) * 100) / 100,
     Math.round((params.shopBasementAnnexArea || 0) * 100) / 100,
     params.roofType || 'gable',
@@ -159,7 +164,7 @@ export function computeStageUpstreamFingerprints(
     (params.landowners || [])
       .map(
         (o) =>
-          `${o.id}:${(o.name || '').trim()}:${(o.companyName || '').trim()}:${(o.tcOrTaxNo || '').trim()}:${Math.round((o.sharePercent || 0) * 100)}:${o.primaryGrantFlatId ?? ''}`
+          `${o.id}:${(o.name || '').trim()}:${(o.companyName || '').trim()}:${(o.tcOrTaxNo || '').trim()}:${Math.round((o.sharePercent || 0) * 100)}:${o.primaryGrantFlatId ?? ''}:${o.primaryCreditFlatId ?? ''}`
       )
       .join(';'),
     (params.contractorFlatIds || []).join(','),
@@ -473,23 +478,20 @@ export function evaluateWorkbenchProject(
     return isExplicitlyUnassignedFlat(f, params.contractorFlatIds);
   }).length;
 
-  const totalLandownerSharePct = landownersList.reduce((sum, o) => {
-    if (o.sharePercent !== undefined && o.sharePercent > 0) return sum + o.sharePercent;
-    const den = o.landShareDenominator || params.totalLandShareDenominator || 1000;
-    if (o.landShareNumerator !== undefined && o.landShareNumerator > 0 && den > 0) {
-      return sum + (o.landShareNumerator / den) * 100;
-    }
-    return sum;
-  }, 0);
+  const landownerShareEval = resolveEffectiveLandownerShares(
+    landownersList,
+    params.totalLandShareDenominator || 1000
+  );
+  const totalLandownerSharePct = landownerShareEval.totalSharePercent;
 
-  if (landownersList.length > 0 && Math.abs(totalLandownerSharePct - 100) > 0.5) {
+  if (landownerShareEval.validLandowners.length > 0 && landownerShareEval.hasShareMismatch) {
     issues.push({
       id: 'landowner-share-mismatch',
       severity: 'warning',
       stage: 4,
       stageLabel: '4. Aşama',
       focusFieldId: 'stage1LandownersSection',
-      message: `Malik arsa hisse toplamı (%${totalLandownerSharePct.toFixed(1)}) %100 ile uyuşmuyor`,
+      message: `Malik arsa hisse toplamı (%${formatTotalSharePercentDisplay(totalLandownerSharePct)}) %100 ile uyuşmuyor`,
     });
   }
 

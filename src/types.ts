@@ -173,6 +173,7 @@ export interface LandownerItem {
   existingUnitInfo?: string; // Mevcut bağımsız bölüm bilgisi (Örn: "2. Kat Daire 4 • 105 m²")
   specialAgreement?: string; // Özel anlaşma ve açıklamalar
   primaryGrantFlatId?: number; // 6306 kuralı gereği maliğin birden fazla bağımsız bölümü varsa hibe kullanacağı tekil bölüm ID'si
+  primaryCreditFlatId?: number; // 6306 kuralı gereği maliğin birden fazla bağımsız bölümü varsa kredi kullanacağı tekil bölüm ID'si
 }
 
 export type FacadeStyleType =
@@ -309,6 +310,7 @@ export interface ProjectParams {
   shopHeight?: number;
   shopArea?: number; // Dükkan zemin kat / ortalama m²
   shopBasementAnnexArea?: number; // Zemin + Bodrum bağlantılı dükkân için bodrum eklenti brüt alanı (m²)
+  basementLinkedToShop?: boolean; // Bodrum kat zemin dükkâna bağlı eklenti mi? (true: ayrı bölüm sayılmaz ve brüt alanı dükkâna eklenir; false: ayrı bağımsız bölüm olur)
 
   // Belediye Teşvikleri & Tevhit İmar Bonusları (Güngören, Kadıköy, Esenler vb.)
   municipalIncentives?: MunicipalIncentiveConfig;
@@ -559,6 +561,8 @@ export interface FlatCalcResult {
   multiFloorLabel?: string;
   grantBlockedByOwnerLimit?: boolean; // 6306 kuralı: 1 malik en fazla 1 bağımsız bölüm için hibe alabilir
   grantUsedOnFlatId?: number; // Maliğin hibesinin aktif olarak kullanıldığı bağımsız bölüm ID'si
+  creditBlockedByOwnerLimit?: boolean; // 6306 kuralı: 1 malik en fazla 1 bağımsız bölüm için kredi alabilir
+  creditUsedOnFlatId?: number; // Maliğin kredisinin aktif olarak kullanıldığı bağımsız bölüm ID'si
 }
 
 export interface OwnerConsolidatedSummary {
@@ -574,8 +578,12 @@ export interface OwnerConsolidatedSummary {
   totalGrossArea: number;
   totalNetArea: number;
   totalGrossPay: number;
+  totalLandShareNumerator?: number; // Maliğin sahip olduğu tüm bağımsız bölümlerin toplanmış arsa payı payı (örn. 428)
+  landShareDenominator?: number; // Toplam arsa payı paydası (varsayılan 1000)
   activeGrantFlatId?: number;
   grantFlatId?: number;
+  activeCreditFlatId?: number;
+  creditFlatId?: number;
   usedGrantTotal: number;
   usedGrant: number;
   usedCreditTotal: number;

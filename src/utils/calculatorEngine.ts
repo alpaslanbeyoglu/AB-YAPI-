@@ -8,6 +8,10 @@ import {
   normalizeLandShareDenominator,
   normalizeShopLandShareCoefficient,
 } from './ek1LandShareEngine';
+import {
+  computeBalancedLandownerLandAreasPrecise,
+  resolveExactLandownerSharePercent,
+} from './landownerRegistryEngine';
 
 export function isPlaceholderOwnerName(name?: string | null): boolean {
   if (!name) return true;
@@ -19,7 +23,15 @@ export function isPlaceholderOwnerName(name?: string | null): boolean {
 export function resolveCanonicalFlatOwnerIdentity(
   flat: Pick<FlatItem, 'id' | 'ownerId' | 'name' | 'tc'>,
   landowners?: readonly LandownerItem[]
-): { ownerKey: string; ownerId?: string; displayName: string; tcOrTaxNo?: string; sharePercent?: number; primaryGrantFlatId?: number } {
+): {
+  ownerKey: string;
+  ownerId?: string;
+  displayName: string;
+  tcOrTaxNo?: string;
+  sharePercent?: number;
+  primaryGrantFlatId?: number;
+  primaryCreditFlatId?: number;
+} {
   const ownersList = Array.isArray(landowners) ? landowners : [];
   const trimmedTc = (flat.tc || '').trim();
   const isDefaultTc = !trimmedTc || trimmedTc === '-' || /^1000000000\d+$/.test(trimmedTc);
@@ -36,6 +48,7 @@ export function resolveCanonicalFlatOwnerIdentity(
         tcOrTaxNo: matched.tcOrTaxNo?.trim() || (!isDefaultTc ? trimmedTc : undefined),
         sharePercent: matched.sharePercent,
         primaryGrantFlatId: matched.primaryGrantFlatId,
+        primaryCreditFlatId: matched.primaryCreditFlatId,
       };
     }
     return {
@@ -55,6 +68,7 @@ export function resolveCanonicalFlatOwnerIdentity(
         tcOrTaxNo: matchedByTc.tcOrTaxNo || trimmedTc,
         sharePercent: matchedByTc.sharePercent,
         primaryGrantFlatId: matchedByTc.primaryGrantFlatId,
+        primaryCreditFlatId: matchedByTc.primaryCreditFlatId,
       };
     }
     return {
@@ -78,6 +92,7 @@ export function resolveCanonicalFlatOwnerIdentity(
         tcOrTaxNo: matchedByName.tcOrTaxNo || flat.tc,
         sharePercent: matchedByName.sharePercent,
         primaryGrantFlatId: matchedByName.primaryGrantFlatId,
+        primaryCreditFlatId: matchedByName.primaryCreditFlatId,
       };
     }
     return {
@@ -101,6 +116,7 @@ export function resolveCanonicalFlatOwnerIdentity(
         tcOrTaxNo: matchedByExactName.tcOrTaxNo || flat.tc,
         sharePercent: matchedByExactName.sharePercent,
         primaryGrantFlatId: matchedByExactName.primaryGrantFlatId,
+        primaryCreditFlatId: matchedByExactName.primaryCreditFlatId,
       };
     }
   }
@@ -109,6 +125,76 @@ export function resolveCanonicalFlatOwnerIdentity(
     ownerKey: `flat:${flat.id}`,
     displayName: flat.name || `Kat Maliki ${flat.id}`,
     tcOrTaxNo: !isDefaultTc ? trimmedTc : undefined,
+  };
+}
+
+/**
+ * Bodrum katın zemin dükkâna bağlı eklenti mi yoksa ayrı bağımsız bölüm mü olduğunu
+ * tek kaynaktan çözümler.
+ * - `basementLinkedToShop === true`: bodrum dükkâna bağlıdır, ayrı bölüm sayılmaz ve brüt alanı dükkâna eklenir.
+ * - `basementLinkedToShop === false`: bodrum ayrı bağımsız bölüm olarak üretilir (otopark hariç).
+ * - `basementLinkedToShop === undefined`: eski kayıtlarla geriye dönük uyumluluk (shopLocation / basementConfig / basementPurpose).
+ */
+export function resolveBasementLinkageMode(options: {
+  hasGroundFloorShop?: boolean;
+  basementCount?: number;
+  basementLinkedToShop?: boolean;
+  shopLocation?: ProjectParams['shopLocation'];
+  basementConfig?: ProjectParams['basementConfig'];
+  basementPurpose?: string;
+}): {
+  hasLinkedBasementShopAnnex: boolean;
+  hasSeparateBasementUnits: boolean;
+} {
+  const hasBasement = (options.basementCount || 0) > 0;
+  const hasShop = Boolean(options.hasGroundFloorShop);
+  const hasExplicitConfig =
+    Array.isArray(options.basementConfig) && options.basementConfig.length > 0;
+  const hasConfigSeparateUnits =
+    hasExplicitConfig &&
+    options.basementConfig!.some(
+      (u) => u.type === 'commercial_shop' || u.type === 'residential'
+    );
+  const hasConfigShopStorage =
+    hasExplicitConfig && options.basementConfig!.some((u) => u.type === 'shop_storage');
+
+  if (!hasBasement) {
+    return {
+      hasLinkedBasementShopAnnex: false,
+      hasSeparateBasementUnits: false,
+    };
+  }
+
+  if (options.basementLinkedToShop === true) {
+    return {
+      hasLinkedBasementShopAnnex: hasShop,
+      hasSeparateBasementUnits: hasConfigSeparateUnits,
+    };
+  }
+
+  if (options.basementLinkedToShop === false) {
+    return {
+      hasLinkedBasementShopAnnex: false,
+      hasSeparateBasementUnits: hasExplicitConfig
+        ? hasConfigSeparateUnits
+        : options.basementPurpose !== 'parking',
+    };
+  }
+
+  // Geriye dönük uyumlu varsayılan çözümleme
+  const hasLinkedBasementShopAnnex = Boolean(
+    hasShop && (options.shopLocation === 'both' || hasConfigShopStorage)
+  );
+  const hasSeparateBasementUnits = hasExplicitConfig
+    ? hasConfigSeparateUnits
+    : !hasLinkedBasementShopAnnex &&
+      (options.basementPurpose === 'commercial_shop' ||
+        options.basementPurpose === 'residential' ||
+        options.basementPurpose === 'shop');
+
+  return {
+    hasLinkedBasementShopAnnex,
+    hasSeparateBasementUnits,
   };
 }
 
@@ -540,23 +626,18 @@ export function synchronizeFlats(
   shopArea?: number,
   shopBasementAnnexArea?: number,
   totalLandShareDenominator?: number,
-  shopLandShareCoefficient?: number
+  shopLandShareCoefficient?: number,
+  basementLinkedToShop?: boolean
 ): FlatItem[] {
-  const hasLinkedBasementShopAnnex = Boolean(
-    hasGroundFloorShop &&
-      (basementCount || 0) > 0 &&
-      (shopLocation === 'both' ||
-        (basementConfig && basementConfig.some((u) => u.type === 'shop_storage')))
-  );
-
-  const hasBasementCommercial =
-    (basementCount || 0) > 0 &&
-    (basementConfig && basementConfig.length > 0
-      ? basementConfig.some((u) => u.type === 'commercial_shop' || u.type === 'residential')
-      : !hasLinkedBasementShopAnnex &&
-        (basementPurpose === 'commercial_shop' ||
-          basementPurpose === 'residential' ||
-          basementPurpose === 'shop'));
+  const { hasLinkedBasementShopAnnex, hasSeparateBasementUnits: hasBasementCommercial } =
+    resolveBasementLinkageMode({
+      hasGroundFloorShop,
+      basementCount,
+      basementLinkedToShop,
+      shopLocation,
+      basementConfig,
+      basementPurpose,
+    });
 
   let activeBasementShopCount = 0;
   const basementUnits: { type: FlatItem['flatType']; name: string; description: string }[] = [];
@@ -636,6 +717,8 @@ export function synchronizeFlats(
     activeShopCount > 0 && hasLinkedBasementShopAnnex
       ? shopBasementAnnexArea && shopBasementAnnexArea > 0
         ? parseFloat(shopBasementAnnexArea.toFixed(2))
+        : basementLinkedToShop === true
+        ? parseFloat((baseBuildArea / activeShopCount).toFixed(2))
         : parseFloat((groundShopBaseAvg * 0.5).toFixed(2))
       : 0;
 
@@ -1027,18 +1110,7 @@ export function resolveLandownerSharePercent(
   owner: Pick<LandownerItem, 'sharePercent' | 'landShareNumerator' | 'landShareDenominator'>,
   fallbackDenominator: number = 1000
 ): number {
-  if (owner.sharePercent !== undefined && Number.isFinite(owner.sharePercent) && owner.sharePercent > 0) {
-    return Math.round(owner.sharePercent * 100) / 100;
-  }
-  const den = Math.max(1, Number(owner.landShareDenominator) || fallbackDenominator || 1000);
-  if (
-    owner.landShareNumerator !== undefined &&
-    Number.isFinite(owner.landShareNumerator) &&
-    owner.landShareNumerator > 0
-  ) {
-    return Math.round(((owner.landShareNumerator / den) * 100) * 100) / 100;
-  }
-  return 0;
+  return resolveExactLandownerSharePercent(owner, fallbackDenominator);
 }
 
 export function computeBalancedLandownerLandAreas(
@@ -1046,40 +1118,7 @@ export function computeBalancedLandownerLandAreas(
   landArea: number,
   fallbackDenominator: number = 1000
 ): Map<string, number> {
-  const result = new Map<string, number>();
-  const safeLandArea = Number.isFinite(landArea) && landArea > 0 ? landArea : 0;
-  if (landowners.length === 0 || safeLandArea <= 0) {
-    landowners.forEach((o) => result.set(o.id, 0));
-    return result;
-  }
-
-  const pcts = landowners.map((o) => resolveLandownerSharePercent(o, fallbackDenominator));
-  const totalPct = pcts.reduce((sum, p) => sum + p, 0);
-  const isExact100 = Math.abs(totalPct - 100) <= 0.05;
-
-  let lastPositiveIdx = -1;
-  pcts.forEach((p, idx) => {
-    if (p > 0) lastPositiveIdx = idx;
-  });
-
-  let runningSqm = 0;
-  landowners.forEach((owner, idx) => {
-    const pct = pcts[idx];
-    if (pct <= 0) {
-      result.set(owner.id, 0);
-      return;
-    }
-    if (isExact100 && idx === lastPositiveIdx) {
-      const residual = Math.max(0, Math.round((safeLandArea - runningSqm) * 100) / 100);
-      result.set(owner.id, residual);
-    } else {
-      const sqm = Math.round(((safeLandArea * pct) / 100) * 100) / 100;
-      runningSqm = Math.round((runningSqm + sqm) * 100) / 100;
-      result.set(owner.id, sqm);
-    }
-  });
-
-  return result;
+  return computeBalancedLandownerLandAreasPrecise(landowners, landArea, fallbackDenominator);
 }
 
 export function calculateFlatCount(params: ProjectParams): number {
@@ -1093,25 +1132,22 @@ export function calculateFlatCount(params: ProjectParams): number {
     params.basementCount !== undefined && !isNaN(params.basementCount) ? params.basementCount : 1
   );
 
-  const hasLinkedBasementShopAnnex = Boolean(
-    hasShop &&
-      basementFloorsCount > 0 &&
-      (params.shopLocation === 'both' ||
-        (params.basementConfig && params.basementConfig.some((u) => u.type === 'shop_storage')))
-  );
+  const { hasSeparateBasementUnits } = resolveBasementLinkageMode({
+    hasGroundFloorShop: hasShop,
+    basementCount: basementFloorsCount,
+    basementLinkedToShop: params.basementLinkedToShop,
+    shopLocation: params.shopLocation,
+    basementConfig: params.basementConfig,
+    basementPurpose: params.basementPurpose,
+  });
 
   let basementShopCount = 0;
   if (params.basementConfig && params.basementConfig.length > 0 && basementFloorsCount > 0) {
     basementShopCount = params.basementConfig
       .filter((u) => u.type === 'commercial_shop' || u.type === 'residential')
       .reduce((sum, u) => sum + u.count, 0);
-  } else if (!hasLinkedBasementShopAnnex) {
-    const hasBasementUnit =
-      (params.basementPurpose === 'commercial_shop' ||
-        params.basementPurpose === 'residential' ||
-        params.basementPurpose === 'shop') &&
-      basementFloorsCount > 0;
-    basementShopCount = hasBasementUnit ? Math.max(1, params.basementShopCount || 1) : 0;
+  } else if (hasSeparateBasementUnits) {
+    basementShopCount = Math.max(1, params.basementShopCount || 1);
   }
 
   const isMansard = params.roofType === 'mansard';
@@ -1331,7 +1367,8 @@ export function calculateProject(params: ProjectParams): CalculationResult {
         params.shopArea,
         params.shopBasementAnnexArea,
         params.totalLandShareDenominator,
-        params.shopLandShareCoefficient
+        params.shopLandShareCoefficient,
+        params.basementLinkedToShop
       );
 
   // --- OTOPARK HARCI HESAPLAMA MODÜLÜ (Otopark Yönetmeliği 2021 ve Güncel Mevzuat) ---
@@ -1888,7 +1925,7 @@ export function calculateProject(params: ProjectParams): CalculationResult {
   const flatResults: FlatCalcResult[] = [];
   const totalStageIncomes = [0, 0, 0, 0, 0];
 
-  // --- 6306 KURALI: HER MALİK EN FAZLA 1 BAĞIMSIZ BÖLÜM İÇİN HİBE ALABİLİR ---
+  // --- 6306 KURALI: HER MALİK EN FAZLA 1 BAĞIMSIZ BÖLÜM İÇİN HİBE VE KREDİ ALABİLİR ---
   interface FlatOwnerGrantPrecalc {
     flatId: number;
     isContractor: boolean;
@@ -1898,8 +1935,11 @@ export function calculateProject(params: ProjectParams): CalculationResult {
     tcOrTaxNo?: string;
     sharePercent?: number;
     primaryGrantFlatId?: number;
+    primaryCreditFlatId?: number;
     rawGrantRequested: boolean;
+    rawCreditRequested: boolean;
     grantLimit: number;
+    creditLimit: number;
     isShop: boolean;
   }
 
@@ -1923,10 +1963,24 @@ export function calculateProject(params: ProjectParams): CalculationResult {
       ? params.grantAmountPerFlat
       : defaultGrant;
 
+    const defaultCredit = isShop ? 350000 : transformationStatus === 'futureSupport2027' ? 1500000 : 700000;
+    const creditLimit = isShop
+      ? params.shopCreditAmountPerFlat !== undefined
+        ? params.shopCreditAmountPerFlat
+        : 350000
+      : params.creditAmountPerFlat !== undefined
+      ? params.creditAmountPerFlat
+      : defaultCredit;
+
     const rawGrantRequested =
       !isContractor &&
       transformationStatus !== 'none' &&
       (flat.useGrant !== undefined ? flat.useGrant : (flat.useTransformationCredit ?? false));
+
+    const rawCreditRequested =
+      !isContractor &&
+      transformationStatus !== 'none' &&
+      !!flat.useCredit;
 
     const identity = resolveCanonicalFlatOwnerIdentity(flat, params.landowners);
 
@@ -1939,8 +1993,11 @@ export function calculateProject(params: ProjectParams): CalculationResult {
       tcOrTaxNo: identity.tcOrTaxNo,
       sharePercent: identity.sharePercent,
       primaryGrantFlatId: identity.primaryGrantFlatId,
+      primaryCreditFlatId: identity.primaryCreditFlatId,
       rawGrantRequested,
+      rawCreditRequested,
       grantLimit,
+      creditLimit,
       isShop,
     };
   });
@@ -1954,23 +2011,46 @@ export function calculateProject(params: ProjectParams): CalculationResult {
   });
 
   const ownerWinningGrantFlatIdMap = new Map<string, number>();
+  const ownerWinningCreditFlatIdMap = new Map<string, number>();
+
   ownerGroupFlatsMap.forEach((group, ownerKey) => {
-    const requesting = group.filter((m) => m.rawGrantRequested);
-    if (requesting.length === 0) return;
-    const preferredPrimaryId = group[0]?.primaryGrantFlatId;
-    if (preferredPrimaryId !== undefined) {
-      const preferredMatch = requesting.find((m) => m.flatId === preferredPrimaryId);
+    const requestingGrant = group.filter((m) => m.rawGrantRequested);
+    if (requestingGrant.length > 0) {
+      const preferredPrimaryGrantId = group[0]?.primaryGrantFlatId;
+      const preferredMatch =
+        preferredPrimaryGrantId !== undefined
+          ? requestingGrant.find((m) => m.flatId === preferredPrimaryGrantId)
+          : undefined;
       if (preferredMatch) {
         ownerWinningGrantFlatIdMap.set(ownerKey, preferredMatch.flatId);
-        return;
+      } else {
+        const sorted = [...requestingGrant].sort((a, b) => {
+          if (b.grantLimit !== a.grantLimit) return b.grantLimit - a.grantLimit;
+          if (a.isShop !== b.isShop) return a.isShop ? 1 : -1;
+          return a.flatId - b.flatId;
+        });
+        ownerWinningGrantFlatIdMap.set(ownerKey, sorted[0].flatId);
       }
     }
-    const sorted = [...requesting].sort((a, b) => {
-      if (b.grantLimit !== a.grantLimit) return b.grantLimit - a.grantLimit;
-      if (a.isShop !== b.isShop) return a.isShop ? 1 : -1;
-      return a.flatId - b.flatId;
-    });
-    ownerWinningGrantFlatIdMap.set(ownerKey, sorted[0].flatId);
+
+    const requestingCredit = group.filter((m) => m.rawCreditRequested);
+    if (requestingCredit.length > 0) {
+      const preferredPrimaryCreditId = group[0]?.primaryCreditFlatId;
+      const preferredMatch =
+        preferredPrimaryCreditId !== undefined
+          ? requestingCredit.find((m) => m.flatId === preferredPrimaryCreditId)
+          : undefined;
+      if (preferredMatch) {
+        ownerWinningCreditFlatIdMap.set(ownerKey, preferredMatch.flatId);
+      } else {
+        const sorted = [...requestingCredit].sort((a, b) => {
+          if (b.creditLimit !== a.creditLimit) return b.creditLimit - a.creditLimit;
+          if (a.isShop !== b.isShop) return a.isShop ? 1 : -1;
+          return a.flatId - b.flatId;
+        });
+        ownerWinningCreditFlatIdMap.set(ownerKey, sorted[0].flatId);
+      }
+    }
   });
 
   // Kat haritası ve Arsa Payı Mahsuplaşması için malik havuzu ön hesabı (Sıfır Toplamlı)
@@ -1992,7 +2072,11 @@ export function calculateProject(params: ProjectParams): CalculationResult {
     floorUnitCountsMap.set(flNum, (floorUnitCountsMap.get(flNum) || 0) + 1);
   });
 
-  const defaultDenom = params.totalLandShareDenominator || 1000;
+  const defaultDenom = normalizeLandShareDenominator(params.totalLandShareDenominator);
+  const weightedSharesForResults = calculateWeightedLandShares(synchronizedFlats, {
+    denominator: defaultDenom,
+    shopCoefficient: params.shopLandShareCoefficient,
+  });
   let ownerPoolTotalConstructionValue = 0;
   let ownerPoolTotalLandShareNumerators = 0;
   let lastOwnerFlatIdx = -1;
@@ -2003,7 +2087,7 @@ export function calculateProject(params: ProjectParams): CalculationResult {
     const effectiveUnitPrice = enableSerefiye
       ? Math.round(unitBaseCost * mult * serefiyeNormFactor * 100) / 100
       : unitBaseCost;
-    const fallbackNum = Math.round(((flat.area || 0) / totalFlatsArea) * defaultDenom);
+    const fallbackNum = weightedSharesForResults.byUnitId.get(flat.id)?.numerator ?? 0;
     const num = flat.landShareNumerator !== undefined ? flat.landShareNumerator : fallbackNum;
     const isContractor = flatOwnerMetaList[idx].isContractor;
     if (!isContractor) {
@@ -2024,13 +2108,8 @@ export function calculateProject(params: ProjectParams): CalculationResult {
     const { unitBaseCost, effectiveUnitPrice, num } = flatEffectiveBasePrices[idx];
 
     // Merkezi Borç Hesaplama Fonksiyonu Kullanımı
-    const isShop = ownerMeta.isShop;
     const grantLimit = ownerMeta.grantLimit;
-
-    const defaultCredit = isShop ? 350000 : (transformationStatus === 'futureSupport2027' ? 1500000 : 700000);
-    const creditLimit = isShop
-      ? (params.shopCreditAmountPerFlat !== undefined ? params.shopCreditAmountPerFlat : 350000)
-      : (params.creditAmountPerFlat !== undefined ? params.creditAmountPerFlat : defaultCredit);
+    const creditLimit = ownerMeta.creditLimit;
 
     const ownerGroup = ownerGroupFlatsMap.get(ownerMeta.ownerKey) || [];
     const winningGrantFlatId = ownerWinningGrantFlatIdMap.get(ownerMeta.ownerKey);
@@ -2041,7 +2120,13 @@ export function calculateProject(params: ProjectParams): CalculationResult {
       winningGrantFlatId !== undefined &&
       winningGrantFlatId !== flat.id;
 
-    const isCreditActive = !isContractor && transformationStatus !== 'none' && !!flat.useCredit;
+    const winningCreditFlatId = ownerWinningCreditFlatIdMap.get(ownerMeta.ownerKey);
+    const isCreditActive = !isContractor && ownerMeta.rawCreditRequested && winningCreditFlatId === flat.id;
+    const creditBlockedByOwnerLimit =
+      !isContractor &&
+      ownerGroup.length > 1 &&
+      winningCreditFlatId !== undefined &&
+      winningCreditFlatId !== flat.id;
 
     const debtCalc = calculateNetDebt({
       area: flat.area,
@@ -2193,10 +2278,12 @@ export function calculateProject(params: ProjectParams): CalculationResult {
       multiFloorLabel: flat.multiFloorLabel,
       grantBlockedByOwnerLimit,
       grantUsedOnFlatId: winningGrantFlatId,
+      creditBlockedByOwnerLimit,
+      creditUsedOnFlatId: winningCreditFlatId,
     });
   });
 
-  // Malik bazlı konsolide özetlerin üretimi (Çoklu bağımsız bölüm sahipliği & 6306 tek hibe özeti)
+  // Malik bazlı konsolide özetlerin üretimi (Çoklu bağımsız bölüm sahipliği & 6306 tek hibe/kredi özeti & toplam arsa payı)
   const ownerConsolidatedSummaries: OwnerConsolidatedSummary[] = [];
   const processedOwnerKeys = new Set<string>();
 
@@ -2209,6 +2296,10 @@ export function calculateProject(params: ProjectParams): CalculationResult {
     const totalGrossArea = Math.round(ownerFlats.reduce((s, f) => s + (f.grossArea || f.area || 0), 0) * 100) / 100;
     const totalNetArea = Math.round(ownerFlats.reduce((s, f) => s + (f.netArea || 0), 0) * 100) / 100;
     const totalGrossPay = Math.round(ownerFlats.reduce((s, f) => s + (f.grossPay || 0), 0) * 100) / 100;
+    const totalLandShareNumerator = ownerFlats.reduce(
+      (s, f) => s + (weightedSharesForResults.byUnitId.get(f.id)?.numerator ?? f.landShareNumerator ?? 0),
+      0
+    );
     const usedGrantTotal = Math.round(ownerFlats.reduce((s, f) => s + (f.usedGrant || 0), 0) * 100) / 100;
     const usedCreditTotal = Math.round(ownerFlats.reduce((s, f) => s + (f.usedCredit || 0), 0) * 100) / 100;
     const totalDownPayment = Math.round(ownerFlats.reduce((s, f) => s + (f.downPayment || 0), 0) * 100) / 100;
@@ -2221,10 +2312,12 @@ export function calculateProject(params: ProjectParams): CalculationResult {
       }
     });
     const activeGrantFlat = ownerFlats.find((f) => (f.usedGrant || 0) > 0);
+    const activeCreditFlat = ownerFlats.find((f) => (f.usedCredit || 0) > 0);
     const firstFlat = ownerFlats[0];
 
     const resolvedDisplayName = landownerRecord?.name || firstFlat?.name || 'Kat Maliki';
     const resolvedGrantFlatId = activeGrantFlat?.id || ownerWinningGrantFlatIdMap.get(ownerKey);
+    const resolvedCreditFlatId = activeCreditFlat?.id || ownerWinningCreditFlatIdMap.get(ownerKey);
 
     return {
       ownerKey,
@@ -2239,8 +2332,12 @@ export function calculateProject(params: ProjectParams): CalculationResult {
       totalGrossArea,
       totalNetArea,
       totalGrossPay,
+      totalLandShareNumerator,
+      landShareDenominator: defaultDenom,
       activeGrantFlatId: resolvedGrantFlatId,
       grantFlatId: resolvedGrantFlatId,
+      activeCreditFlatId: resolvedCreditFlatId,
+      creditFlatId: resolvedCreditFlatId,
       usedGrantTotal,
       usedGrant: usedGrantTotal,
       usedCreditTotal,

@@ -79,24 +79,30 @@ interface CompanyProfileContextType {
   clearCloudSyncWarning: () => void;
 }
 
-const CompanyProfileContext = createContext<CompanyProfileContextType>({
-  profile: DEFAULT_COMPANY_PROFILE,
-  profiles: [DEFAULT_COMPANY_PROFILE],
-  updateProfile: () => {},
-  updatePrintOptions: () => {},
-  togglePrintOption: () => {},
-  setLogo: () => {},
-  removeLogo: () => {},
-  setStamp: () => {},
-  removeStamp: () => {},
-  resetToDefault: () => {},
-  importProfile: () => {},
-  switchProfile: () => {},
-  createNewProfile: () => {},
-  deleteProfile: () => {},
-  cloudSyncWarning: null,
-  clearCloudSyncWarning: () => {},
-});
+const COMPANY_PROFILE_CONTEXT_KEY = Symbol.for('ab_yapi.CompanyProfileContext');
+const CompanyProfileContext: React.Context<CompanyProfileContextType> =
+  ((globalThis as Record<symbol, unknown>)[COMPANY_PROFILE_CONTEXT_KEY] as
+    | React.Context<CompanyProfileContextType>
+    | undefined) ??
+  (((globalThis as Record<symbol, unknown>)[COMPANY_PROFILE_CONTEXT_KEY] =
+    createContext<CompanyProfileContextType>({
+      profile: DEFAULT_COMPANY_PROFILE,
+      profiles: [DEFAULT_COMPANY_PROFILE],
+      updateProfile: () => {},
+      updatePrintOptions: () => {},
+      togglePrintOption: () => {},
+      setLogo: () => {},
+      removeLogo: () => {},
+      setStamp: () => {},
+      removeStamp: () => {},
+      resetToDefault: () => {},
+      importProfile: () => {},
+      switchProfile: () => {},
+      createNewProfile: () => {},
+      deleteProfile: () => {},
+      cloudSyncWarning: null,
+      clearCloudSyncWarning: () => {},
+    })) as React.Context<CompanyProfileContextType>);
 
 export const CompanyProfileProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isLicensed, saveCompanyProfileToCloud, loadCompanyProfilesFromCloud, deleteCompanyProfileToCloud } = useFirebaseSync();

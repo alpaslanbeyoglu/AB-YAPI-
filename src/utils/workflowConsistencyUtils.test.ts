@@ -1431,14 +1431,17 @@ describe('Çok Katlı Bağımsız Bölümler (Zemin + Bodrum Eklentili Dükkan &
     expect(blockedUnits).toHaveLength(1);
     expect(blockedUnits[0].usedGrant).toBe(0);
     expect(blockedUnits[0].grantUsedOnFlatId).toBe(grantedUnits[0].id);
-    // Ek bölümde hibe 0 iken dönüşüm kredisi uygulanmaya devam eder
-    expect(blockedUnits[0].usedCredit).toBeGreaterThan(0);
+    // 6306 kuralı: Kredi de bir maliğe en fazla 1 bağımsız bölüm için uygulanır
+    expect(blockedUnits[0].usedCredit).toBe(0);
+    expect(blockedUnits[0].creditBlockedByOwnerLimit).toBe(true);
+    expect(blockedUnits[0].creditUsedOnFlatId).toBe(grantedUnits[0].id);
 
-    // Konsolide malik özetinde Malik 1 için 2 bölüm, tek hibe ve toplam kredi doğrulanmalı
+    // Konsolide malik özetinde Malik 1 için 2 bölüm, tek hibe ve tek kredi doğrulanmalı
     const owner1Summary = calc.ownerConsolidatedSummaries?.find((s) => s.ownerId === owner1Id);
     expect(owner1Summary).toBeDefined();
     expect(owner1Summary?.assignedFlatIds).toHaveLength(2);
     expect(owner1Summary?.usedGrant).toBe(grantedUnits[0].usedGrant);
+    expect(owner1Summary?.usedCredit).toBe(grantedUnits[0].usedCredit);
 
     // Kullanıcı "Hibeyi Bu Bölüme Taşı" (transferOwnerGrantToFlat) dediğinde hibe diğer bölüme geçmeli
     const otherFlatId = blockedUnits[0].id;

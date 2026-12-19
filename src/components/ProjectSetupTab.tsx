@@ -1541,14 +1541,32 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                             const footprintResult = calculateFootprint(params.footprintInputMode, params);
                             const baseArea = params.baseBuildArea || footprintResult.area || 100;
                             const nextShopCount = isChecked ? params.shopCount || 1 : 0;
+                            const hasBasement = (params.basementCount ?? 1) > 0;
+                            const defaultShopBase = parseFloat(
+                              (baseArea / Math.max(1, nextShopCount)).toFixed(2)
+                            );
+                            const shouldDefaultLinkBasement =
+                              isChecked &&
+                              hasBasement &&
+                              params.basementLinkedToShop !== false;
                             onChangeParams({
                               hasGroundFloorShop: isChecked,
                               shopCount: nextShopCount,
                               shopArea: isChecked
                                 ? params.shopArea && params.shopArea > 0
                                   ? params.shopArea
-                                  : parseFloat((baseArea / Math.max(1, nextShopCount)).toFixed(2))
+                                  : defaultShopBase
                                 : params.shopArea,
+                              ...(shouldDefaultLinkBasement
+                                ? {
+                                    basementLinkedToShop: true,
+                                    shopLocation: 'both' as ShopLocation,
+                                    shopBasementAnnexArea:
+                                      params.shopBasementAnnexArea && params.shopBasementAnnexArea > 0
+                                        ? params.shopBasementAnnexArea
+                                        : defaultShopBase,
+                                  }
+                                : {}),
                             });
                           }}
                           className="w-4 h-4 text-amber-600 rounded cursor-pointer"
@@ -1597,29 +1615,45 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                             </label>
                             <select
                               id="stage3ShopLocationSelect"
-                              value={params.shopLocation || 'ground'}
+                              value={
+                                params.basementLinkedToShop === true
+                                  ? 'both'
+                                  : params.shopLocation || 'ground'
+                              }
                               onChange={(e) => {
                                 const shopLocation = e.target.value as ShopLocation;
-                                const currentShopArea = params.shopArea || Math.round((params.baseBuildArea || 100) / Math.max(1, params.shopCount || 1));
+                                const perShopBase = parseFloat(
+                                  ((params.baseBuildArea || 100) / Math.max(1, params.shopCount || 1)).toFixed(2)
+                                );
+                                const currentShopArea = params.shopArea || perShopBase;
                                 onChangeParams({
                                   shopLocation,
+                                  basementLinkedToShop:
+                                    shopLocation === 'both'
+                                      ? true
+                                      : shopLocation === 'ground' && (params.basementCount ?? 1) > 0
+                                      ? false
+                                      : undefined,
                                   basementCount:
                                     shopLocation === 'ground'
                                       ? params.basementCount
                                       : Math.max(1, params.basementCount ?? 1),
-                                  ...(shopLocation === 'both' && !params.shopBasementAnnexArea
+                                  ...(shopLocation === 'both'
                                     ? {
                                         shopArea: currentShopArea,
-                                        shopBasementAnnexArea: Math.round(currentShopArea * 0.5),
+                                        shopBasementAnnexArea:
+                                          params.shopBasementAnnexArea && params.shopBasementAnnexArea > 0
+                                            ? params.shopBasementAnnexArea
+                                            : perShopBase,
                                       }
                                     : {}),
                                 });
                               }}
                               className={`w-full min-h-9 text-xs font-semibold px-2.5 py-1.5 rounded-lg border ${inputBg} ${focusRingClass}`}
                             >
-                              <option value="ground">Zemin Kat (Tek Kat)</option>
-                              <option value="basement">Bodrum Kat</option>
                               <option value="both">Zemin + Bodrum Eklentili (Tek Bölüm)</option>
+                              <option value="ground">Zemin Kat (Bodrum Ayrı Bölüm)</option>
+                              <option value="basement">Bodrum Kat</option>
                             </select>
                           </div>
                           <div>
@@ -1643,18 +1677,85 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                             />
                           </div>
                         </div>
+
+                        {(params.basementCount ?? 1) > 0 && (
+                          <div
+                            className={`rounded-lg border p-2.5 flex flex-wrap items-center justify-between gap-2 ${
+                              isDark
+                                ? 'border-slate-700/80 bg-slate-900/60'
+                                : 'border-slate-200 bg-white/80'
+                            }`}
+                          >
+                            <label className={`flex items-center gap-2 text-xs font-semibold cursor-pointer ${textTitle}`}>
+                              <input
+                                id="stage3BasementLinkedToShopToggle"
+                                type="checkbox"
+                                checked={
+                                  params.basementLinkedToShop !== undefined
+                                    ? params.basementLinkedToShop
+                                    : params.shopLocation === 'both' ||
+                                      Boolean(params.basementConfig?.some((u) => u.type === 'shop_storage'))
+                                }
+                                onChange={(e) => {
+                                  const linked = e.target.checked;
+                                  const perShopBase = parseFloat(
+                                    ((params.baseBuildArea || 100) / Math.max(1, params.shopCount || 1)).toFixed(2)
+                                  );
+                                  onChangeParams({
+                                    basementLinkedToShop: linked,
+                                    shopLocation: linked ? 'both' : 'ground',
+                                    ...(linked
+                                      ? {
+                                          shopArea: params.shopArea || perShopBase,
+                                          shopBasementAnnexArea:
+                                            params.shopBasementAnnexArea && params.shopBasementAnnexArea > 0
+                                              ? params.shopBasementAnnexArea
+                                              : perShopBase,
+                                        }
+                                      : {
+                                          basementPurpose:
+                                            params.basementPurpose === 'residential'
+                                              ? 'residential'
+                                              : 'commercial_shop',
+                                          basementShopCount: Math.max(1, params.basementShopCount || 1),
+                                        }),
+                                  });
+                                }}
+                                className="w-4 h-4 text-indigo-600 rounded cursor-pointer"
+                              />
+                              <span>Bodrum dükkâna bağlı (eklenti)</span>
+                            </label>
+                            <span className={`text-[11px] ${textMuted}`}>
+                              {params.basementLinkedToShop !== undefined
+                                ? params.basementLinkedToShop
+                                  ? 'Ayrı bölüm sayılmaz · Brüt alan dükkâna eklenir'
+                                  : 'Bodrum ayrı bağımsız bölüm olarak sayılır'
+                                : params.shopLocation === 'both'
+                                ? 'Ayrı bölüm sayılmaz · Brüt alan dükkâna eklenir'
+                                : 'Bağlı değil'}
+                            </span>
+                          </div>
+                        )}
+
                         {(() => {
                           const hasBasementAnnex =
-                            params.shopLocation === 'both' ||
-                            Boolean(params.basementConfig?.some((u) => u.type === 'shop_storage'));
-                          const defaultGroundShopArea = Math.round(
-                            (params.baseBuildArea || 100) / Math.max(1, params.shopCount || 1)
+                            (params.basementCount ?? 1) > 0 &&
+                            (params.basementLinkedToShop === true ||
+                              (params.basementLinkedToShop === undefined &&
+                                (params.shopLocation === 'both' ||
+                                  Boolean(params.basementConfig?.some((u) => u.type === 'shop_storage')))));
+                          const defaultGroundShopArea = parseFloat(
+                            ((params.baseBuildArea || 100) / Math.max(1, params.shopCount || 1)).toFixed(2)
                           );
                           const groundShopAreaVal = params.shopArea || defaultGroundShopArea;
                           const annexShopAreaVal = hasBasementAnnex
-                            ? params.shopBasementAnnexArea || Math.round(groundShopAreaVal * 0.5)
+                            ? params.shopBasementAnnexArea && params.shopBasementAnnexArea > 0
+                              ? params.shopBasementAnnexArea
+                              : defaultGroundShopArea
                             : 0;
-                          const totalCombinedShopArea = groundShopAreaVal + annexShopAreaVal;
+                          const totalCombinedShopArea = parseFloat(
+                            (groundShopAreaVal + annexShopAreaVal).toFixed(2)
+                          );
 
                           return (
                             <div className={`space-y-2.5 pt-2.5 border-t ${isDark ? 'border-amber-900/40' : 'border-amber-200/70'}`}>
@@ -1671,6 +1772,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                                   <input
                                     id="stage3ShopAreaInput"
                                     type="number"
+                                    step={0.1}
                                     min={10}
                                     max={2000}
                                     value={groundShopAreaVal}
@@ -1704,6 +1806,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                                       <input
                                         id="stage3ShopBasementAnnexAreaInput"
                                         type="number"
+                                        step={0.1}
                                         min={5}
                                         max={2000}
                                         value={annexShopAreaVal}
@@ -1712,7 +1815,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
                                           onChangeParams({
                                             shopBasementAnnexArea: Number.isFinite(parsed)
                                               ? Math.min(2000, Math.max(5, parsed))
-                                              : Math.round(groundShopAreaVal * 0.5),
+                                              : defaultGroundShopArea,
                                           });
                                         }}
                                         className={`w-16 text-sm font-bold font-mono tabular-nums bg-transparent outline-none ${isDark ? 'text-amber-300' : 'text-amber-800'}`}
@@ -2094,6 +2197,7 @@ export const ProjectSetupTab: React.FC<ProjectSetupTabProps> = ({
           <Stage4LandownerRegistry
             params={params}
             onChangeParams={onChangeParams}
+            totalConstructionArea={results.totalArea}
             theme={theme}
           />
 

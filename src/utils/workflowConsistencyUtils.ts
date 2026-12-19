@@ -19,6 +19,11 @@ import {
   computeBalancedLandownerLandAreas,
 } from './calculatorEngine';
 import {
+  distributeIntegerTotalByWeights,
+  getValidRegisteredLandowners,
+  resolveEffectiveLandownerShares,
+} from './landownerRegistryEngine';
+import {
   calculateFootprint,
   calculatePolygonArea,
   buildBaseAreaEditUpdate,
@@ -375,7 +380,12 @@ function scalePolygonPointsToTargetArea(
 export function preserveExistingFlatsOnSynchronize(
   sourceFlats: readonly FlatItem[] | undefined,
   synchronizedFlats: readonly FlatItem[],
-  options?: { shopParamsChanged?: boolean }
+  options?: {
+    shopParamsChanged?: boolean;
+    prevDefaultResidentialArea?: number;
+    prevDefaultBasementArea?: number;
+    geometryAreaChanged?: boolean;
+  }
 ): FlatItem[] {
   if (!Array.isArray(sourceFlats) || sourceFlats.length === 0) {
     return [...synchronizedFlats];
@@ -443,13 +453,28 @@ export function preserveExistingFlatsOnSynchronize(
           existingFlat.basementAnnexArea !== undefined &&
           syncFlat.basementAnnexArea !== existingFlat.basementAnnexArea));
 
+    const prevExpectedAutoArea =
+      cat === 'residential'
+        ? options?.prevDefaultResidentialArea
+        : cat === 'basement'
+        ? options?.prevDefaultBasementArea
+        : undefined;
+    const existingMatchedPrevAutoArea =
+      Boolean(options?.geometryAreaChanged) &&
+      prevExpectedAutoArea !== undefined &&
+      prevExpectedAutoArea > 0 &&
+      existingFlat.area !== undefined &&
+      Math.abs(existingFlat.area - prevExpectedAutoArea) <= 0.1;
+
+    const shouldRefreshAreaFromTemplate = shopAnnexChanged || existingMatchedPrevAutoArea;
+
     const preservedArea =
-      !shopAnnexChanged && existingFlat.area !== undefined && existingFlat.area > 0
+      !shouldRefreshAreaFromTemplate && existingFlat.area !== undefined && existingFlat.area > 0
         ? existingFlat.area
         : syncFlat.area;
 
     const preservedLandShareNum =
-      !shopAnnexChanged &&
+      !shouldRefreshAreaFromTemplate &&
       existingFlat.landShareNumerator !== undefined &&
       existingFlat.landShareNumerator > 0
         ? existingFlat.landShareNumerator
@@ -496,82 +521,184 @@ export function preserveExistingFlatsOnSynchronize(
   });
 }
 
+export interface SupportLimitConfig {
+  transformationStatus?: ProjectParams['transformationStatus'];
+  grantAmountPerFlat?: number;
+  creditAmountPerFlat?: number;
+  shopGrantAmountPerFlat?: number;
+  shopCreditAmountPerFlat?: number;
+}
+
+function resolveUnitSupportLimitsForEnforcement(
+  flat: Pick<FlatItem, 'flatType'>,
+  limits?: SupportLimitConfig
+): { grantLimit: number; creditLimit: number; isShop: boolean } {
+  const isShop = flat.flatType === 'shop' || flat.flatType === 'basement_shop';
+  const status = limits?.transformationStatus;
+  const defaultGrant = isShop ? 350000 : status === 'futureSupport2027' ? 1000000 : 700000;
+  const defaultCredit = isShop ? 350000 : status === 'futureSupport2027' ? 1500000 : 700000;
+  const grantLimit = isShop
+    ? limits?.shopGrantAmountPerFlat !== undefined && Number.isFinite(limits.shopGrantAmountPerFlat)
+      ? Math.max(0, limits.shopGrantAmountPerFlat)
+      : 350000
+    : limits?.grantAmountPerFlat !== undefined && Number.isFinite(limits.grantAmountPerFlat)
+    ? Math.max(0, limits.grantAmountPerFlat)
+    : defaultGrant;
+  const creditLimit = isShop
+    ? limits?.shopCreditAmountPerFlat !== undefined && Number.isFinite(limits.shopCreditAmountPerFlat)
+      ? Math.max(0, limits.shopCreditAmountPerFlat)
+      : 350000
+    : limits?.creditAmountPerFlat !== undefined && Number.isFinite(limits.creditAmountPerFlat)
+    ? Math.max(0, limits.creditAmountPerFlat)
+    : defaultCredit;
+
+  return { grantLimit, creditLimit, isShop };
+}
+
 /**
- * 6306 Kentsel Dönüşüm Destek Kuralı: Her malik en fazla 1 bağımsız bölüm için hibe alabilir.
- * Aynı malike (ownerId / TC / isim) ait birden fazla bağımsız bölüm varsa, sadece tercih edilen
- * (veya konut / en yüksek hibe limitli) bölümde useGrant=true bırakır, diğerlerinde useGrant=false yapar.
+ * 6306 Kentsel Dönüşüm Destek Kuralı: Her malik en fazla 1 bağımsız bölüm için hibe ve kredi alabilir.
+ * Aynı malike (ownerId / TC / isim) ait birden fazla bağımsız bölüm varsa:
+ * - Kullanıcının açıkça seçtiği bölüm (`primaryGrantFlatId` / `primaryCreditFlatId`) korunur;
+ * - Aksi halde ayarlanabilir tutar tablosuna göre EN YÜKSEK tutarlı bölüm seçilir, diğer bölümler kapatılır.
  */
 export function enforceSingleGrantPerOwnerOnFlats(
   flats: readonly FlatItem[],
   landowners?: readonly LandownerItem[],
-  contractorFlatIds?: readonly number[]
+  contractorFlatIds?: readonly number[],
+  supportLimits?: SupportLimitConfig
 ): FlatItem[] {
   if (!Array.isArray(flats) || flats.length === 0) return [];
   const contractorSet = new Set<number>(contractorFlatIds || []);
 
-  const ownerGroups = new Map<string, { flat: FlatItem; primaryGrantFlatId?: number }[]>();
+  const ownerGroups = new Map<
+    string,
+    { flat: FlatItem; primaryGrantFlatId?: number; primaryCreditFlatId?: number }[]
+  >();
   flats.forEach((flat) => {
     const isContractor = Boolean(flat.isContractorShare) || contractorSet.has(flat.id);
     if (isContractor) return;
     const identity = resolveCanonicalFlatOwnerIdentity(flat, landowners);
     const list = ownerGroups.get(identity.ownerKey) || [];
-    list.push({ flat, primaryGrantFlatId: identity.primaryGrantFlatId });
+    list.push({
+      flat,
+      primaryGrantFlatId: identity.primaryGrantFlatId,
+      primaryCreditFlatId: identity.primaryCreditFlatId,
+    });
     ownerGroups.set(identity.ownerKey, list);
   });
 
   const blockedGrantFlatIds = new Set<number>();
   const forcedActiveGrantFlatIds = new Set<number>();
+  const blockedCreditFlatIds = new Set<number>();
+  const forcedActiveCreditFlatIds = new Set<number>();
 
   ownerGroups.forEach((group) => {
     if (group.length <= 1) return;
-    const requesting = group.filter(
+
+    // 1. Hibe (en fazla 1 bölüm / malik)
+    const requestingGrant = group.filter(
       ({ flat }) => (flat.useGrant !== undefined ? flat.useGrant : Boolean(flat.useTransformationCredit))
     );
-    const preferredId = group[0]?.primaryGrantFlatId;
+    const preferredGrantId = group[0]?.primaryGrantFlatId;
 
-    if (preferredId !== undefined && group.some((g) => g.flat.id === preferredId)) {
-      // Eğer primaryGrantFlatId açıkça seçilmişse ve grup içinde en az 1 bölümde hibe açıksa
-      if (requesting.length > 0) {
-        forcedActiveGrantFlatIds.add(preferredId);
+    if (preferredGrantId !== undefined && group.some((g) => g.flat.id === preferredGrantId)) {
+      if (requestingGrant.length > 0) {
+        forcedActiveGrantFlatIds.add(preferredGrantId);
         group.forEach(({ flat }) => {
-          if (flat.id !== preferredId) {
+          if (flat.id !== preferredGrantId) {
             blockedGrantFlatIds.add(flat.id);
           }
         });
       }
-      return;
+    } else if (requestingGrant.length > 1) {
+      const sortedGrant = [...requestingGrant].sort((a, b) => {
+        const aLimits = resolveUnitSupportLimitsForEnforcement(a.flat, supportLimits);
+        const bLimits = resolveUnitSupportLimitsForEnforcement(b.flat, supportLimits);
+        if (bLimits.grantLimit !== aLimits.grantLimit) {
+          return bLimits.grantLimit - aLimits.grantLimit;
+        }
+        if (aLimits.isShop !== bLimits.isShop) return aLimits.isShop ? 1 : -1;
+        return a.flat.id - b.flat.id;
+      });
+      const winnerGrantId = sortedGrant[0].flat.id;
+      forcedActiveGrantFlatIds.add(winnerGrantId);
+      group.forEach(({ flat }) => {
+        if (flat.id !== winnerGrantId) {
+          blockedGrantFlatIds.add(flat.id);
+        }
+      });
     }
 
-    if (requesting.length <= 1) return;
+    // 2. Kredi (en fazla 1 bölüm / malik)
+    const requestingCredit = group.filter(({ flat }) => Boolean(flat.useCredit));
+    const preferredCreditId = group[0]?.primaryCreditFlatId;
 
-    const sorted = [...requesting].sort((a, b) => {
-      const aShop = a.flat.flatType === 'shop' || a.flat.flatType === 'basement_shop';
-      const bShop = b.flat.flatType === 'shop' || b.flat.flatType === 'basement_shop';
-      if (aShop !== bShop) return aShop ? 1 : -1;
-      return a.flat.id - b.flat.id;
-    });
-
-    const winnerId = sorted[0].flat.id;
-    forcedActiveGrantFlatIds.add(winnerId);
-    group.forEach(({ flat }) => {
-      if (flat.id !== winnerId) {
-        blockedGrantFlatIds.add(flat.id);
+    if (preferredCreditId !== undefined && group.some((g) => g.flat.id === preferredCreditId)) {
+      if (requestingCredit.length > 0) {
+        forcedActiveCreditFlatIds.add(preferredCreditId);
+        group.forEach(({ flat }) => {
+          if (flat.id !== preferredCreditId) {
+            blockedCreditFlatIds.add(flat.id);
+          }
+        });
       }
-    });
+    } else if (requestingCredit.length > 1) {
+      const sortedCredit = [...requestingCredit].sort((a, b) => {
+        const aLimits = resolveUnitSupportLimitsForEnforcement(a.flat, supportLimits);
+        const bLimits = resolveUnitSupportLimitsForEnforcement(b.flat, supportLimits);
+        if (bLimits.creditLimit !== aLimits.creditLimit) {
+          return bLimits.creditLimit - aLimits.creditLimit;
+        }
+        if (aLimits.isShop !== bLimits.isShop) return aLimits.isShop ? 1 : -1;
+        return a.flat.id - b.flat.id;
+      });
+      const winnerCreditId = sortedCredit[0].flat.id;
+      forcedActiveCreditFlatIds.add(winnerCreditId);
+      group.forEach(({ flat }) => {
+        if (flat.id !== winnerCreditId) {
+          blockedCreditFlatIds.add(flat.id);
+        }
+      });
+    }
   });
 
-  if (blockedGrantFlatIds.size === 0 && forcedActiveGrantFlatIds.size === 0) {
+  if (
+    blockedGrantFlatIds.size === 0 &&
+    forcedActiveGrantFlatIds.size === 0 &&
+    blockedCreditFlatIds.size === 0 &&
+    forcedActiveCreditFlatIds.size === 0
+  ) {
     return [...flats];
   }
 
   return flats.map((flat) => {
+    let nextGrant = flat.useGrant;
+    let nextCredit = flat.useCredit;
+    let changed = false;
+
     if (forcedActiveGrantFlatIds.has(flat.id) && flat.useGrant !== true) {
-      return { ...flat, useGrant: true };
+      nextGrant = true;
+      changed = true;
+    } else if (blockedGrantFlatIds.has(flat.id) && flat.useGrant !== false) {
+      nextGrant = false;
+      changed = true;
     }
-    if (blockedGrantFlatIds.has(flat.id) && flat.useGrant !== false) {
-      return { ...flat, useGrant: false };
+
+    if (forcedActiveCreditFlatIds.has(flat.id) && flat.useCredit !== true) {
+      nextCredit = true;
+      changed = true;
+    } else if (blockedCreditFlatIds.has(flat.id) && flat.useCredit !== false) {
+      nextCredit = false;
+      changed = true;
     }
-    return flat;
+
+    if (!changed) return flat;
+    return {
+      ...flat,
+      useGrant: nextGrant,
+      useCredit: nextCredit,
+      useTransformationCredit: Boolean(nextGrant) || Boolean(nextCredit),
+    };
   });
 }
 
@@ -608,6 +735,7 @@ export function transferOwnerGrantToFlat(
     return {
       ...flat,
       useGrant: false,
+      useTransformationCredit: Boolean(flat.useCredit),
     };
   });
 
@@ -616,6 +744,60 @@ export function transferOwnerGrantToFlat(
       return {
         ...owner,
         primaryGrantFlatId: targetFlatId,
+      };
+    }
+    return owner;
+  });
+
+  return {
+    flats: nextFlats,
+    landowners: nextLandowners,
+  };
+}
+
+/**
+ * Maliğin birden fazla bağımsız bölümü olduğunda 6306 kredisini tek tıkla hedef bölüme taşır.
+ */
+export function transferOwnerCreditToFlat(
+  params: Pick<ProjectParams, 'flats' | 'landowners' | 'contractorFlatIds'>,
+  targetFlatId: number
+): Pick<ProjectParams, 'flats' | 'landowners'> {
+  const flats = Array.isArray(params.flats) ? params.flats : [];
+  const landowners = Array.isArray(params.landowners) ? params.landowners : [];
+  const targetFlat = flats.find((f) => f.id === targetFlatId);
+  if (!targetFlat) {
+    return { flats: [...flats], landowners: [...landowners] };
+  }
+
+  const targetIdentity = resolveCanonicalFlatOwnerIdentity(targetFlat, landowners);
+
+  const nextFlats = flats.map((flat) => {
+    const isContractor =
+      Boolean(flat.isContractorShare) || (params.contractorFlatIds || []).includes(flat.id);
+    if (isContractor) return flat;
+    const identity = resolveCanonicalFlatOwnerIdentity(flat, landowners);
+    if (identity.ownerKey !== targetIdentity.ownerKey) return flat;
+
+    if (flat.id === targetFlatId) {
+      return {
+        ...flat,
+        useCredit: true,
+        useTransformationCredit: true,
+      };
+    }
+    const hasGrant = flat.useGrant !== undefined ? flat.useGrant : false;
+    return {
+      ...flat,
+      useCredit: false,
+      useTransformationCredit: Boolean(hasGrant),
+    };
+  });
+
+  const nextLandowners = landowners.map((owner) => {
+    if (targetIdentity.ownerId && owner.id === targetIdentity.ownerId) {
+      return {
+        ...owner,
+        primaryCreditFlatId: targetFlatId,
       };
     }
     return owner;
@@ -646,7 +828,8 @@ export function syncLandownersAndDistributeFlats(
     | 'projectModel'
     | 'contractorShareRate'
     | 'totalLandShareDenominator'
-  >,
+  > &
+    Partial<SupportLimitConfig>,
   options?: {
     forceAutoDistribute?: boolean;
   }
@@ -701,7 +884,8 @@ export function syncLandownersAndDistributeFlats(
     const enforcedFlats = enforceSingleGrantPerOwnerOnFlats(
       normalizedFlats,
       existingLandowners,
-      params.contractorFlatIds
+      params.contractorFlatIds,
+      params
     );
     return {
       landownerCount: params.landownerCount,
@@ -722,9 +906,12 @@ export function syncLandownersAndDistributeFlats(
     )
   );
 
-  const denominator = params.totalLandShareDenominator || 1000;
-  const equalSharePercent = parseFloat((100 / targetOwnerCount).toFixed(2));
-  const equalNumerator = Math.round(denominator / targetOwnerCount);
+  const denominator = Math.max(1, Number(params.totalLandShareDenominator) || 1000);
+  const equalSharePercent = 100 / targetOwnerCount;
+  const equalNumerators = distributeIntegerTotalByWeights(
+    Array.from({ length: targetOwnerCount }, () => 1),
+    denominator
+  );
 
   const nextLandowners: LandownerItem[] = Array.from({ length: targetOwnerCount }, (_, idx) => {
     const existing = existingLandowners[idx];
@@ -739,7 +926,7 @@ export function syncLandownersAndDistributeFlats(
       name: `Malik ${idx + 1}`,
       tcOrTaxNo: '',
       phone: '',
-      landShareNumerator: equalNumerator,
+      landShareNumerator: equalNumerators[idx],
       landShareDenominator: denominator,
       sharePercent: equalSharePercent,
       existingUnitInfo: `${idx + 1}. Hak Sahibi`,
@@ -747,14 +934,13 @@ export function syncLandownersAndDistributeFlats(
     };
   });
 
-  // Eğer tüm malikler otomatik üretildiyse veya hisse toplamı 0 ise hisseleri dengeli dağıt
+  // Eğer tüm malikler otomatik üretildiyse veya hisse toplamı 0 ise hisseleri tam hassasiyetle eşit dağıt
   const totalShare = nextLandowners.reduce((s, o) => s + (o.sharePercent || 0), 0);
   if (totalShare <= 0 || existingLandowners.length !== targetOwnerCount) {
     nextLandowners.forEach((owner, idx) => {
-      owner.sharePercent =
-        idx === targetOwnerCount - 1
-          ? parseFloat((100 - equalSharePercent * (targetOwnerCount - 1)).toFixed(2))
-          : equalSharePercent;
+      owner.sharePercent = equalSharePercent;
+      owner.landShareNumerator = equalNumerators[idx];
+      owner.landShareDenominator = denominator;
     });
   }
 
@@ -852,7 +1038,8 @@ export function syncLandownersAndDistributeFlats(
   nextFlats = enforceSingleGrantPerOwnerOnFlats(
     nextFlats,
     nextLandowners,
-    params.contractorFlatIds
+    params.contractorFlatIds,
+    params
   );
 
   const hasDefinedOwnerShares = nextLandowners.some(
@@ -1112,7 +1299,12 @@ export function applyCalculatorParamsUpdate(
     roofAtticType: syncedRoof.roofAtticType,
   };
 
-  if (newParams.hasGroundFloorShop && (newParams.shopLocation === 'basement' || newParams.shopLocation === 'both')) {
+  if (
+    newParams.hasGroundFloorShop &&
+    (newParams.shopLocation === 'basement' ||
+      newParams.shopLocation === 'both' ||
+      newParams.basementLinkedToShop === true)
+  ) {
     newParams.basementCount = Math.max(1, newParams.basementCount ?? 1);
   }
 
@@ -1229,12 +1421,20 @@ export function applyCalculatorParamsUpdate(
 
   const sourceFlats = Array.isArray(newParams.flats) ? newParams.flats : prevParams.flats;
 
+  const geometryAreaChanged =
+    activeBaseArea !== prevParams.baseBuildArea ||
+    flatsPerFloor !== (prevParams.flatsPerFloor || 2) ||
+    Boolean(newParams.hasCantilever) !== Boolean(prevParams.hasCantilever) ||
+    (newParams.cantileverDepth || 0) !== (prevParams.cantileverDepth || 0) ||
+    newParams.cantileverDirection !== prevParams.cantileverDirection;
+
   const structuralArchChanged =
     newParams.floorCount !== prevParams.floorCount ||
     newParams.flatsPerFloor !== prevParams.flatsPerFloor ||
     Boolean(newParams.hasGroundFloorShop) !== Boolean(prevParams.hasGroundFloorShop) ||
     (newParams.shopCount || 1) !== (prevParams.shopCount || 1) ||
     newParams.shopLocation !== prevParams.shopLocation ||
+    newParams.basementLinkedToShop !== prevParams.basementLinkedToShop ||
     newParams.shopArea !== prevParams.shopArea ||
     newParams.shopBasementAnnexArea !== prevParams.shopBasementAnnexArea ||
     (newParams.basementCount !== undefined ? newParams.basementCount : 1) !==
@@ -1244,7 +1444,8 @@ export function applyCalculatorParamsUpdate(
     !isBasementConfigEqual(newParams.basementConfig, prevParams.basementConfig) ||
     (newParams.roofType || 'gable') !== (prevParams.roofType || 'gable') ||
     newParams.roofAtticType !== prevParams.roofAtticType ||
-    newParams.mansardFlatCount !== prevParams.mansardFlatCount;
+    newParams.mansardFlatCount !== prevParams.mansardFlatCount ||
+    geometryAreaChanged;
 
   let synchronizedFlats: FlatItem[];
   if (!structuralArchChanged && Array.isArray(sourceFlats) && sourceFlats.length === totalFlats) {
@@ -1277,16 +1478,34 @@ export function applyCalculatorParamsUpdate(
       newParams.shopArea,
       newParams.shopBasementAnnexArea,
       newParams.totalLandShareDenominator,
-      newParams.shopLandShareCoefficient
+      newParams.shopLandShareCoefficient,
+      newParams.basementLinkedToShop
     );
 
-    // Y-5: Mevcut bağımsız bölümlerin manuel alan, arsa payı ve malik verilerini kategori bazlı koru
+    // Y-5: Mevcut bağımsız bölümlerin manuel alan, arsa payı ve malik verilerini kategori bazlı koru;
+    // taban alanı veya kat başına daire sayısı değiştiğinde varsayılan (özelleştirilmemiş) alanları yeni şablonla tazele
     const shopParamsChanged =
       newParams.shopArea !== prevParams.shopArea ||
       newParams.shopBasementAnnexArea !== prevParams.shopBasementAnnexArea ||
-      newParams.shopLocation !== prevParams.shopLocation;
+      newParams.shopLocation !== prevParams.shopLocation ||
+      newParams.basementLinkedToShop !== prevParams.basementLinkedToShop ||
+      activeBaseArea !== prevParams.baseBuildArea;
+    const prevBaseArea = prevParams.baseBuildArea || 100;
+    const prevFlatsPerFloor = Math.max(1, prevParams.flatsPerFloor || 2);
+    const prevCantileverInfo = calculateCantileverDetails(prevParams, prevBaseArea);
+    const prevEffectiveUpper =
+      prevCantileverInfo.upperFloorArea > 0 ? prevCantileverInfo.upperFloorArea : prevBaseArea;
+    const prevDefaultResidentialArea = parseFloat(
+      (prevEffectiveUpper / prevFlatsPerFloor).toFixed(2)
+    );
+    const prevDefaultBasementArea = parseFloat(
+      (prevBaseArea / Math.max(1, prevParams.basementShopCount || 1)).toFixed(2)
+    );
     synchronizedFlats = preserveExistingFlatsOnSynchronize(sourceFlats, structuralFlats, {
       shopParamsChanged,
+      geometryAreaChanged,
+      prevDefaultResidentialArea,
+      prevDefaultBasementArea,
     });
   }
 
@@ -1382,15 +1601,19 @@ export function applyCalculatorParamsUpdate(
     synchronizedFlats = enforceSingleGrantPerOwnerOnFlats(
       synchronizedFlats,
       syncedLandowners,
-      sanitizedContractorIds
+      sanitizedContractorIds,
+      newParams
     );
   }
 
   const shopCoeffExplicitlyUpdated =
     Object.prototype.hasOwnProperty.call(newParamsOrUpdates, 'shopLandShareCoefficient') &&
     newParams.shopLandShareCoefficient !== prevParams.shopLandShareCoefficient;
+  const basementLinkageExplicitlyUpdated =
+    Object.prototype.hasOwnProperty.call(newParamsOrUpdates, 'basementLinkedToShop') &&
+    newParams.basementLinkedToShop !== prevParams.basementLinkedToShop;
 
-  if (shopCoeffExplicitlyUpdated && synchronizedFlats.length > 0) {
+  if ((shopCoeffExplicitlyUpdated || basementLinkageExplicitlyUpdated) && synchronizedFlats.length > 0) {
     const redistributed = distributeCentralLandShares(
       {
         flats: synchronizedFlats,
@@ -3408,21 +3631,19 @@ export function recalculateCentralLandSharesFromFlats(
     ownerFlats.every((f) => Boolean(f.ownerId && validOwnerIds.has(f.ownerId))) &&
     assignedOwnerFlatsNum === totalOwnerFlatsNum;
 
-  const activeOwnerIndices: number[] = [];
-  const nextLandowners = landowners.map((owner, idx) => {
+  const nextLandowners = landowners.map((owner) => {
     const unitCount = ownerUnitCountMap.get(owner.id) || 0;
     const ownerNum = ownerNumMap.get(owner.id) || 0;
     if (unitCount > 0) {
-      activeOwnerIndices.push(idx);
-      const rawPct =
+      const exactPct =
         totalOwnerFlatsNum > 0
-          ? parseFloat(((ownerNum / totalOwnerFlatsNum) * 100).toFixed(2))
-          : parseFloat((100 / Math.max(1, landowners.length)).toFixed(2));
+          ? (ownerNum / totalOwnerFlatsNum) * 100
+          : 100 / Math.max(1, landowners.length);
       return {
         ...owner,
         landShareNumerator: ownerNum,
         landShareDenominator: denom,
-        sharePercent: rawPct,
+        sharePercent: exactPct,
       };
     }
     return {
@@ -3430,30 +3651,6 @@ export function recalculateCentralLandSharesFromFlats(
       landShareDenominator: denom,
     };
   });
-
-  // Yuvarlama artık farkını (<= %1) yalnızca tüm malik bölümleri atanmış ve tüm malikler aktifken son malike dengele;
-  // atanmamış bölüm veya 0 bölümlü malik varken kalan yüzdeyi son malikin üzerine asla yığma.
-  if (
-    allOwnerFlatsAssigned &&
-    activeOwnerIndices.length === landowners.length &&
-    activeOwnerIndices.length > 0 &&
-    totalOwnerFlatsNum > 0
-  ) {
-    const sumAllActive = activeOwnerIndices.reduce(
-      (s, i) => s + (nextLandowners[i].sharePercent || 0),
-      0
-    );
-    if (Math.abs(100 - sumAllActive) <= 1.0) {
-      const sumExceptLast = activeOwnerIndices
-        .slice(0, -1)
-        .reduce((s, i) => s + (nextLandowners[i].sharePercent || 0), 0);
-      const lastIdx = activeOwnerIndices[activeOwnerIndices.length - 1];
-      nextLandowners[lastIdx] = {
-        ...nextLandowners[lastIdx],
-        sharePercent: parseFloat(Math.max(0, 100 - sumExceptLast).toFixed(2)),
-      };
-    }
-  }
 
   return {
     flats,
@@ -3706,55 +3903,63 @@ export function distributeCentralLandShares(
 
   const flatShareMap = new Map<number, number>();
 
-  // 1. Müteahhit bölümlerinin kendi içindeki payları
-  let contractorAcc = 0;
-  contractorFlats.forEach((f, idx) => {
-    const isLast = idx === contractorFlats.length - 1;
-    const area = Math.max(1, f.area || 0);
-    const share = isLast
-      ? Math.max(0, contractorPool - contractorAcc)
-      : Math.round((area / Math.max(1, contractorArea)) * contractorPool);
-    contractorAcc += share;
-    flatShareMap.set(f.id, share);
+  // 1. Müteahhit bölümlerinin kendi içindeki payları (Hamilton tam sayı dengeleme)
+  if (contractorFlats.length > 0) {
+    const contractorShares = distributeIntegerTotalByWeights(
+      contractorFlats.map((f) => Math.max(1, f.area || 0)),
+      contractorPool
+    );
+    contractorFlats.forEach((f, idx) => {
+      flatShareMap.set(f.id, contractorShares[idx]);
+    });
+  }
+
+  // 2. Kayıtlı tüm malikler için tam hassasiyetli eşit hisse (100 / N) ve dengeli pay/payda dağıtımı
+  const validOwners = getValidRegisteredLandowners(landowners);
+  const equalExactSharePct = validOwners.length > 0 ? 100 / validOwners.length : 0;
+  const equalOwnerNumerators = distributeIntegerTotalByWeights(
+    validOwners.map(() => 1),
+    ownerPool
+  );
+  const ownerNumById = new Map<string, number>();
+  validOwners.forEach((o, idx) => {
+    ownerNumById.set(o.id, equalOwnerNumerators[idx]);
   });
 
-  // 2. Aktif malikleri bul ve ownerPool'u malikler arasında eşit bölüştür
-  const activeOwners = landowners.filter((o) =>
+  const activeOwners = validOwners.filter((o) =>
     ownerFlats.some((f) => f.ownerId === o.id)
   );
 
   if (activeOwners.length === 0) {
-    let ownerAcc = 0;
+    const flatShares = distributeIntegerTotalByWeights(
+      ownerFlats.map(() => 1),
+      ownerPool
+    );
     ownerFlats.forEach((f, idx) => {
-      const isLast = idx === ownerFlats.length - 1;
-      const share = isLast
-        ? Math.max(0, ownerPool - ownerAcc)
-        : Math.round(ownerPool / ownerFlats.length);
-      ownerAcc += share;
-      flatShareMap.set(f.id, share);
+      flatShareMap.set(f.id, flatShares[idx]);
     });
   } else {
-    let ownerPoolAcc = 0;
+    const activeOwnerNumerators = distributeIntegerTotalByWeights(
+      activeOwners.map(() => 1),
+      ownerPool
+    );
     activeOwners.forEach((owner, oIdx) => {
-      const isLastOwner = oIdx === activeOwners.length - 1;
-      const ownerTargetShare = isLastOwner
-        ? Math.max(0, ownerPool - ownerPoolAcc)
-        : Math.round(ownerPool / activeOwners.length);
-      ownerPoolAcc += ownerTargetShare;
+      const ownerTargetShare = activeOwnerNumerators[oIdx];
+      if (activeOwners.length === validOwners.length) {
+        ownerNumById.set(owner.id, ownerTargetShare);
+      }
 
       const unitsOfOwner = ownerFlats.filter((f) => f.ownerId === owner.id);
-      const ownerUnitsArea = unitsOfOwner.reduce((s, u) => s + Math.max(1, u.area || 0), 0);
-      let unitAcc = 0;
+      const unitShares = distributeIntegerTotalByWeights(
+        unitsOfOwner.map((u) => Math.max(1, u.area || 0)),
+        ownerTargetShare
+      );
       unitsOfOwner.forEach((u, uIdx) => {
-        const isLastUnit = uIdx === unitsOfOwner.length - 1;
-        const uArea = Math.max(1, u.area || 0);
-        const uShare = isLastUnit
-          ? Math.max(0, ownerTargetShare - unitAcc)
-          : Math.round((uArea / Math.max(1, ownerUnitsArea)) * ownerTargetShare);
-        unitAcc += uShare;
-        flatShareMap.set(u.id, uShare);
+        flatShareMap.set(u.id, unitShares[uIdx]);
       });
     });
+
+    // Atanmamış malik bölümleri varsa 0 kalmaması için kalan havuz korunur (aktif malikler toplamı = ownerPool)
   }
 
   const nextFlats = flats.map((f) => ({
@@ -3763,12 +3968,17 @@ export function distributeCentralLandShares(
     landShareDenominator: denom,
   }));
 
-  return recalculateCentralLandSharesFromFlats({
+  const nextLandowners: LandownerItem[] = validOwners.map((owner) => ({
+    ...owner,
+    sharePercent: equalExactSharePct,
+    landShareNumerator: ownerNumById.get(owner.id) ?? 0,
+    landShareDenominator: denom,
+  }));
+
+  return {
     flats: nextFlats,
-    landowners,
-    contractorFlatIds: params.contractorFlatIds,
-    totalLandShareDenominator: denom,
-  });
+    landowners: nextLandowners,
+  };
 }
 
 /**
@@ -3901,7 +4111,7 @@ export function updateCentralOwnerSharePercent(
       o.id === ownerId
         ? {
             ...o,
-            sharePercent: parseFloat(clampedPct.toFixed(2)),
+            sharePercent: clampedPct,
             landShareNumerator: targetOwnerTotalNum,
             landShareDenominator: denom,
           }
@@ -3933,7 +4143,7 @@ export function updateCentralOwnerSharePercent(
       o.id === ownerId
         ? {
             ...o,
-            sharePercent: parseFloat(clampedPct.toFixed(2)),
+            sharePercent: clampedPct,
             landShareNumerator: targetOwnerTotalNum,
             landShareDenominator: denom,
           }
@@ -4070,10 +4280,20 @@ export function syncFlatLandSharesFromLandowners(
 
   const ownerPoolNum = Math.max(1, denom - Math.min(contractorPoolNum, denom - 1));
   const ownerTargetNumMap = new Map<string, number>();
+  const effectiveShares = resolveEffectiveLandownerShares(landowners, denom);
+  const effectivePcts = landowners.map(
+    (owner) =>
+      effectiveShares.sharePercentByOwnerId.get(owner.id) ??
+      resolveLandownerSharePercent(owner, denom)
+  );
+  const totalEffectivePct = effectivePcts.reduce((s, p) => s + p, 0);
+  const balancedOwnerNums =
+    effectiveShares.isBalancedTo100 && totalEffectivePct > 0
+      ? distributeIntegerTotalByWeights(effectivePcts, ownerPoolNum)
+      : effectivePcts.map((pct) => Math.round((pct / 100) * ownerPoolNum));
 
-  landowners.forEach((owner) => {
-    const pct = resolveLandownerSharePercent(owner, denom);
-    const targetOwnerNum = Math.round((pct / 100) * ownerPoolNum);
+  landowners.forEach((owner, ownerIdx) => {
+    const targetOwnerNum = balancedOwnerNums[ownerIdx] ?? 0;
     ownerTargetNumMap.set(owner.id, targetOwnerNum);
 
     const units = sourceFlats.filter(
@@ -4081,15 +4301,12 @@ export function syncFlatLandSharesFromLandowners(
     );
     if (units.length === 0) return;
 
-    const totalUnitArea = units.reduce((s, u) => s + Math.max(1, u.area || 0), 0);
-    let acc = 0;
+    const unitShares = distributeIntegerTotalByWeights(
+      units.map((u) => Math.max(1, u.area || 0)),
+      targetOwnerNum
+    );
     units.forEach((u, idx) => {
-      const isLast = idx === units.length - 1;
-      const share = isLast
-        ? Math.max(0, targetOwnerNum - acc)
-        : Math.round((Math.max(1, u.area || 0) / Math.max(1, totalUnitArea)) * targetOwnerNum);
-      acc += share;
-      flatTargetMap.set(u.id, share);
+      flatTargetMap.set(u.id, unitShares[idx]);
     });
   });
 
@@ -4102,8 +4319,8 @@ export function syncFlatLandSharesFromLandowners(
     };
   });
 
-  const nextLandowners = landowners.map((owner) => {
-    const pct = resolveLandownerSharePercent(owner, denom);
+  const nextLandowners = landowners.map((owner, ownerIdx) => {
+    const pct = effectivePcts[ownerIdx] ?? resolveLandownerSharePercent(owner, denom);
     const targetNum = ownerTargetNumMap.get(owner.id) ?? Math.round((pct / 100) * denom);
     return {
       ...owner,
@@ -4260,28 +4477,21 @@ export function resizeLandownerRegistryPreservingShares(
   } else if (targetCount < currentOwners.length) {
     nextOwners = currentOwners.slice(0, targetCount);
   } else if (targetCount > currentOwners.length) {
-    const existingShareSum = currentOwners.reduce(
-      (sum, o) => sum + resolveLandownerSharePercent(o, denom),
-      0
-    );
+    const existingShareSum = resolveEffectiveLandownerShares(
+      currentOwners,
+      denom
+    ).totalSharePercent;
     const addedCount = targetCount - currentOwners.length;
-    const remainingPct = Math.max(0, parseFloat((100 - existingShareSum).toFixed(2)));
-    const perNewPct =
-      addedCount > 0 && remainingPct > 0
-        ? parseFloat((remainingPct / addedCount).toFixed(2))
-        : 0;
+    const remainingPct = Math.max(0, Math.round((100 - existingShareSum) * 1e6) / 1e6);
+    const perNewPct = addedCount > 0 && remainingPct > 0 ? remainingPct / addedCount : 0;
+    const remainingNumerators = distributeIntegerTotalByWeights(
+      Array.from({ length: addedCount }, () => (perNewPct > 0 ? 1 : 0)),
+      Math.round((remainingPct / 100) * denom)
+    );
 
-    let addedPctAcc = 0;
     const appended: LandownerItem[] = Array.from({ length: addedCount }, (_, idx) => {
       const globalIdx = currentOwners.length + idx + 1;
-      const isLastAdded = idx === addedCount - 1;
-      const sharePct =
-        remainingPct <= 0
-          ? 0
-          : isLastAdded
-          ? parseFloat(Math.max(0, remainingPct - addedPctAcc).toFixed(2))
-          : perNewPct;
-      addedPctAcc += sharePct;
+      const sharePct = remainingPct <= 0 ? 0 : perNewPct;
 
       return {
         id: `owner_auto_${globalIdx}_${Date.now()}_${idx}`,
@@ -4290,7 +4500,7 @@ export function resizeLandownerRegistryPreservingShares(
         phone: '',
         email: '',
         companyName: '',
-        landShareNumerator: Math.round((sharePct / 100) * denom),
+        landShareNumerator: remainingNumerators[idx] ?? 0,
         landShareDenominator: denom,
         sharePercent: sharePct,
         existingUnitInfo: '',
@@ -4359,43 +4569,24 @@ export function normalizeLandownerSharesTo100(
   mode: 'proportional' | 'equal' = 'proportional'
 ): LandownerItem[] {
   const denom = Math.max(1, Math.round(denominator || 1000));
-  if (landowners.length === 0) return [];
+  const validOwners = getValidRegisteredLandowners(landowners);
+  if (validOwners.length === 0) return [];
 
-  const resolvedPcts = landowners.map((o) => resolveLandownerSharePercent(o, denom));
+  const resolvedPcts = validOwners.map((o) => resolveLandownerSharePercent(o, denom));
   const totalCurrent = resolvedPcts.reduce((sum, p) => sum + p, 0);
   const useEqual = mode === 'equal' || totalCurrent <= 0;
 
-  let pctAcc = 0;
-  let numAcc = 0;
+  const exactPcts = validOwners.map((_, idx) =>
+    useEqual ? 100 / validOwners.length : (resolvedPcts[idx] / totalCurrent) * 100
+  );
+  const balancedNumerators = distributeIntegerTotalByWeights(exactPcts, denom);
 
-  return landowners.map((owner, idx) => {
-    const isLast = idx === landowners.length - 1;
-    let nextPct: number;
-    let nextNum: number;
-
-    if (isLast) {
-      nextPct = parseFloat(Math.max(0, 100 - pctAcc).toFixed(2));
-      nextNum = Math.max(0, denom - numAcc);
-    } else if (useEqual) {
-      nextPct = parseFloat((100 / landowners.length).toFixed(2));
-      nextNum = Math.round(denom / landowners.length);
-      pctAcc += nextPct;
-      numAcc += nextNum;
-    } else {
-      const ratio = resolvedPcts[idx] / totalCurrent;
-      nextPct = parseFloat((ratio * 100).toFixed(2));
-      nextNum = Math.round(ratio * denom);
-      pctAcc += nextPct;
-      numAcc += nextNum;
-    }
-
-    return {
-      ...owner,
-      sharePercent: nextPct,
-      landShareNumerator: nextNum,
-      landShareDenominator: denom,
-    };
-  });
+  return validOwners.map((owner, idx) => ({
+    ...owner,
+    sharePercent: exactPcts[idx],
+    landShareNumerator: balancedNumerators[idx],
+    landShareDenominator: denom,
+  }));
 }
 
 /**

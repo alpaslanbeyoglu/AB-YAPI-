@@ -24,6 +24,7 @@ import {
   resolveLandownerSharePercent,
   computeBalancedLandownerLandAreas,
 } from './calculatorEngine';
+import { resolveEffectiveLandownerShares } from './landownerRegistryEngine';
 
 export const DEFAULT_OFFER_VALIDITY_DAYS = 30;
 
@@ -608,15 +609,22 @@ export function buildCustomerOfferPayload(
     params.manualShopUnitPrice || params.manualFlatUnitPrice || offerAvgPerSqM
   );
 
-  const balancedLandAreas = computeBalancedLandownerLandAreas(
+  const effectiveOwnerShares = resolveEffectiveLandownerShares(
     params.landowners || [],
+    params.totalLandShareDenominator || 1000
+  );
+  const balancedLandAreas = computeBalancedLandownerLandAreas(
+    effectiveOwnerShares.validLandowners,
     params.landArea || 0,
     params.totalLandShareDenominator || 1000
   );
 
-  const landowners: CustomerOfferLandownerRow[] = (params.landowners || []).map((owner) => {
+  const landowners: CustomerOfferLandownerRow[] = effectiveOwnerShares.validLandowners.map((owner) => {
     const den = owner.landShareDenominator || params.totalLandShareDenominator || 1000;
-    const sharePercent = resolveLandownerSharePercent(owner, den);
+    const exactSharePercent =
+      effectiveOwnerShares.sharePercentByOwnerId.get(owner.id) ??
+      resolveLandownerSharePercent(owner, den);
+    const sharePercent = Math.round(exactSharePercent * 100) / 100;
     const landShareArea = balancedLandAreas.get(owner.id) ?? 0;
     const assignedUnits = (params.flats || []).filter(
       (fl) =>

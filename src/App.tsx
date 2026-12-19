@@ -874,7 +874,8 @@ export default function App() {
       newParams.shopArea,
       newParams.shopBasementAnnexArea,
       newParams.totalLandShareDenominator,
-      newParams.shopLandShareCoefficient
+      newParams.shopLandShareCoefficient,
+      newParams.basementLinkedToShop
     );
 
     const sanitizedContractorIds = (newParams.contractorFlatIds || []).filter(

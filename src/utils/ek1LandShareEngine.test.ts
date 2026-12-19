@@ -3,7 +3,13 @@ import { FlatItem, LandownerItem, ProjectParams } from '../types';
 import { calculateProject, DEFAULT_PARAMS } from './calculatorEngine';
 import { buildContractDocumentModel, renderContractDocumentHtml } from './contractDocumentEngine';
 import { buildCustomerOfferPayload } from './customerOfferBoundary';
-import { applyCalculatorParamsUpdate } from './workflowConsistencyUtils';
+import {
+  applyCalculatorParamsUpdate,
+  enforceSingleGrantPerOwnerOnFlats,
+  transferOwnerCreditToFlat,
+  transferOwnerGrantToFlat,
+} from './workflowConsistencyUtils';
+import { buildLandownerRegistrySummary } from './landownerRegistryEngine';
 import {
   buildEk1AnnexRows,
   calculateWeightedLandShares,
@@ -179,9 +185,8 @@ describe('ek1LandShareEngine — Arsa Payı ve Malik-Bölüm ID Eşleşmesi', ()
       const sum = result.entries.reduce((acc, e) => acc + e.numerator, 0);
       expect(sum).toBe(1000);
 
-      // İlk 5 bölüm eşit yuvarlanır (167), yuvarlama artığı (-2) son bölüme (165) yazılır
-      expect(result.entries.slice(0, 5).map((e) => e.numerator)).toEqual([167, 167, 167, 167, 167]);
-      expect(result.entries[5].numerator).toBe(165);
+      // En büyük kalan (Largest Remainder) yöntemiyle 1000 / 6 = 166,666... -> ilk 4 bölüm 167, son 2 bölüm 166 (toplam 1000)
+      expect(result.entries.map((e) => e.numerator)).toEqual([167, 167, 167, 167, 166, 166]);
     });
 
     it('Dükkân için ayrı ve ayarlanabilir katsayı (ör. 1.50x) uygulandığında paylar m² × katsayı ağırlıklı dağılır ve toplam tam 1000 kalır', () => {
@@ -201,10 +206,12 @@ describe('ek1LandShareEngine — Arsa Payı ve Malik-Bölüm ID Eşleşmesi', ()
 
       expect(result.totalNumerator).toBe(1000);
       expect(result.shopCoefficient).toBe(1.5);
-      // 1.5 / (1.5 + 5) * 1000 = 230.77 -> 231; her daire 1 / 6.5 * 1000 = 153.85 -> 154; son daire 1000 - (231 + 4*154) = 153
-      expect(result.byUnitId.get(1)?.numerator).toBe(231);
-      expect([2, 3, 4, 5].map((id) => result.byUnitId.get(id)?.numerator)).toEqual([154, 154, 154, 154]);
-      expect(result.byUnitId.get(6)?.numerator).toBe(153);
+      // 1.5 / 6.5 * 1000 = 230.769 (kalan 0.769); her daire 1 / 6.5 * 1000 = 153.846 (kalan 0.846 > 0.769)
+      // En büyük kalan yöntemiyle 5 dairenin her biri +1 alır: [230, 154, 154, 154, 154, 154] (toplam 1000)
+      expect(result.byUnitId.get(1)?.numerator).toBe(230);
+      expect([2, 3, 4, 5, 6].map((id) => result.byUnitId.get(id)?.numerator)).toEqual([
+        154, 154, 154, 154, 154,
+      ]);
     });
 
     it('Farklı brüt alanlarda (ör. 220 m² dükkân + 5 × 140,1 m² daire) m² ağırlıklı dağılım tam 1000 verir', () => {
@@ -320,17 +327,17 @@ describe('ek1LandShareEngine — Arsa Payı ve Malik-Bölüm ID Eşleşmesi', ()
       expect(shopRow.ownerName).toBe('Kemal Ticaret');
       expect(flat6Row.ownerName).toBe('Zeynep Şahin');
 
-      // Eski 25 payı yerine 165 (veya katsayıyla orantılı) pay olmalı
-      expect(flat6Row.landShareNumerator).toBe(165);
+      // Eski 25 payı yerine en büyük kalan yöntemiyle 166 pay olmalı
+      expect(flat6Row.landShareNumerator).toBe(166);
       expect(ek1.rows.reduce((s, r) => s + r.landShareNumerator, 0)).toBe(1000);
 
       // Kaynak veride dükkân katsayısı değiştiğinde yeni çağrı anlık güncellenir (kayıtlı kopya yok)
       const updatedParams = { ...params, shopLandShareCoefficient: 1.5 };
       const updatedModel = buildContractDocumentModel(updatedParams, results);
       expect(updatedModel.ek1Meta.totalLandShareNumerator).toBe(1000);
-      expect(updatedModel.annexRows.find((r) => r.flatId === 1)?.landShareNumerator).toBe(231);
+      expect(updatedModel.annexRows.find((r) => r.flatId === 1)?.landShareNumerator).toBe(230);
       const html = renderContractDocumentHtml(updatedModel);
-      expect(html).toContain('231/1000');
+      expect(html).toContain('230/1000');
       expect(html).toContain('1000/1000');
     });
 
@@ -413,8 +420,8 @@ describe('ek1LandShareEngine — Arsa Payı ve Malik-Bölüm ID Eşleşmesi', ()
       expect(ek1.rows[0].ownerName).toBe('Zeynep Şahin');
       expect(ek1.rows[5].flatId).toBe(1);
       expect(ek1.rows[5].ownerName).toBe('Kemal Ticaret');
-      // Yuvarlama artığı (165) her zaman son satıra yazılır
-      expect(ek1.rows[5].landShareNumerator).toBe(165);
+      // En büyük kalan yöntemiyle 6 eşit bölümde son satır 166 alır ve toplam tam 1000 olur
+      expect(ek1.rows[5].landShareNumerator).toBe(166);
     });
 
     it('shopLandShareCoefficient değiştiğinde applyCalculatorParamsUpdate params.flats ve Ek-1 arsa paylarını tek kaynaktan senkronize eder', () => {
@@ -424,12 +431,244 @@ describe('ek1LandShareEngine — Arsa Payı ve Malik-Bölüm ID Eşleşmesi', ()
       });
       const flatsSum = updated.flats.reduce((s, f) => s + (f.landShareNumerator || 0), 0);
       expect(flatsSum).toBe(1000);
-      expect(updated.flats.find((f) => f.id === 1)?.landShareNumerator).toBe(231);
+      expect(updated.flats.find((f) => f.id === 1)?.landShareNumerator).toBe(230);
 
       const results = calculateProject(updated);
       const ek1 = buildEk1AnnexRows(updated, results);
       expect(ek1.totalLandShareNumerator).toBe(1000);
-      expect(ek1.rows.find((r) => r.flatId === 1)?.landShareNumerator).toBe(231);
+      expect(ek1.rows.find((r) => r.flatId === 1)?.landShareNumerator).toBe(230);
+    });
+  });
+
+  describe('Kabul Testleri: Bodrum-Dükkân Ayarı, En Büyük Kalan (1000), Çoklu Bölüm Toplam Pay ve 6306 Tek Hibe/Kredi', () => {
+    it('Senaryo A (Bodrum dükkâna bağlı): 1 bodrum + zemin + 5 normal kat -> 6 bölüm (280,2 m² dükkân + 5 × 140,1 m² konut), paylar [285, 143, 143, 143, 143, 143], toplam 1000', () => {
+      const linkedParams = applyCalculatorParamsUpdate(DEFAULT_PARAMS, {
+        projectName: 'Örnek 6306 Projesi',
+        projectAddress: 'Örnek Mahalle 100 Ada 1 Parsel',
+        projectModel: 'urbanTransformation',
+        transformationStatus: 'currentSupport',
+        baseBuildArea: 140.1,
+        floorCount: 6, // Zemin + 5 normal kat
+        flatsPerFloor: 1,
+        basementCount: 1,
+        hasGroundFloorShop: true,
+        shopCount: 1,
+        shopArea: 140.1,
+        basementLinkedToShop: true,
+        roofType: 'flat',
+        contractorFlatIds: [],
+        totalLandShareDenominator: 1000,
+      });
+
+      expect(linkedParams.flats).toHaveLength(6);
+      const shop = linkedParams.flats.find((f) => f.flatType === 'shop')!;
+      const residences = linkedParams.flats.filter((f) => f.flatType === 'standard');
+
+      expect(shop).toBeDefined();
+      expect(shop.hasBasementAnnex).toBe(true);
+      expect(shop.groundFloorArea).toBe(140.1);
+      expect(shop.basementAnnexArea).toBe(140.1);
+      expect(shop.area).toBe(280.2);
+      expect(residences).toHaveLength(5);
+      expect(residences.every((r) => r.area === 140.1)).toBe(true);
+
+      const shares = linkedParams.flats.map((f) => f.landShareNumerator);
+      expect(shares).toEqual([285, 143, 143, 143, 143, 143]);
+      expect(shares.reduce((s, n) => s + (n || 0), 0)).toBe(1000);
+
+      const results = calculateProject(linkedParams);
+      const ek1 = buildEk1AnnexRows(linkedParams, results);
+      expect(ek1.rows).toHaveLength(6);
+      expect(ek1.rows.map((r) => r.landShareNumerator)).toEqual([285, 143, 143, 143, 143, 143]);
+      expect(ek1.totalLandShareNumerator).toBe(1000);
+    });
+
+    it('Senaryo B (Bodrum ayrı bağımsız bölüm): basementLinkedToShop=false -> 7 bölüm (7 × 140,1 m²), paylar [143, 143, 143, 143, 143, 143, 142], toplam 1000', () => {
+      const separateParams = applyCalculatorParamsUpdate(DEFAULT_PARAMS, {
+        projectName: 'Örnek 6306 Projesi',
+        projectAddress: 'Örnek Mahalle 100 Ada 1 Parsel',
+        projectModel: 'urbanTransformation',
+        transformationStatus: 'currentSupport',
+        baseBuildArea: 140.1,
+        floorCount: 6, // Zemin + 5 normal kat
+        flatsPerFloor: 1,
+        basementCount: 1,
+        hasGroundFloorShop: true,
+        shopCount: 1,
+        shopArea: 140.1,
+        basementLinkedToShop: false,
+        roofType: 'flat',
+        contractorFlatIds: [],
+        totalLandShareDenominator: 1000,
+      });
+
+      expect(separateParams.flats).toHaveLength(7);
+      expect(separateParams.flats.every((f) => f.area === 140.1)).toBe(true);
+      expect(separateParams.flats.filter((f) => f.flatType === 'basement_shop')).toHaveLength(1);
+      expect(separateParams.flats.filter((f) => f.flatType === 'shop')).toHaveLength(1);
+      expect(separateParams.flats.filter((f) => f.flatType === 'standard')).toHaveLength(5);
+
+      const shares = separateParams.flats.map((f) => f.landShareNumerator);
+      expect(shares).toEqual([143, 143, 143, 143, 143, 143, 142]);
+      expect(shares.reduce((s, n) => s + (n || 0), 0)).toBe(1000);
+
+      const results = calculateProject(separateParams);
+      const ek1 = buildEk1AnnexRows(separateParams, results);
+      expect(ek1.rows).toHaveLength(7);
+      expect(ek1.rows.map((r) => r.landShareNumerator)).toEqual([143, 143, 143, 143, 143, 143, 142]);
+      expect(ek1.totalLandShareNumerator).toBe(1000);
+    });
+
+    it('Çoklu bölümlü malik: tek malik kaydı kalır, arsa payları toplanır, en fazla 1 hibe ve 1 kredi alır (en yüksek tutarlı bölüm seçilir ve kullanıcı değiştirebilir)', () => {
+      const base = applyCalculatorParamsUpdate(DEFAULT_PARAMS, {
+        projectName: 'Örnek Çoklu Bölüm Projesi',
+        projectAddress: 'Örnek Mahalle 200 Ada 2 Parsel',
+        projectModel: 'urbanTransformation',
+        transformationStatus: 'currentSupport',
+        baseBuildArea: 140.1,
+        floorCount: 6,
+        flatsPerFloor: 1,
+        basementCount: 1,
+        hasGroundFloorShop: true,
+        shopCount: 1,
+        shopArea: 140.1,
+        basementLinkedToShop: true,
+        roofType: 'flat',
+        contractorFlatIds: [],
+        totalLandShareDenominator: 1000,
+        grantAmountPerFlat: 700000,
+        creditAmountPerFlat: 700000,
+        shopGrantAmountPerFlat: 350000,
+        shopCreditAmountPerFlat: 350000,
+      });
+
+      // 5 kayıtlı malik, 6 bağımsız bölüm: Malik 1 hem Dükkan 1 (285 pay) hem Daire 2 (143 pay) sahibi -> toplam 428 pay
+      const landowners: LandownerItem[] = [
+        { id: 'm-1', name: 'Ahmet Kaya', tcOrTaxNo: '23456789012', phone: '0532 100 00 01' },
+        { id: 'm-2', name: 'Ayşe Demir', tcOrTaxNo: '34567890123', phone: '0532 100 00 02' },
+        { id: 'm-3', name: 'Mehmet Yılmaz', tcOrTaxNo: '45678901234', phone: '0532 100 00 03' },
+        { id: 'm-4', name: 'Fatma Çelik', tcOrTaxNo: '56789012345', phone: '0532 100 00 04' },
+        { id: 'm-5', name: 'Ali Şahin', tcOrTaxNo: '67890123456', phone: '0532 100 00 05' },
+      ];
+      const ownerAssignmentByUnitId: Record<number, string> = {
+        1: 'm-1', // Dükkan (280.2 m², 285/1000)
+        2: 'm-1', // 1. Kat Konut (140.1 m², 143/1000)
+        3: 'm-2', // 2. Kat Konut (140.1 m², 143/1000)
+        4: 'm-3', // 3. Kat Konut (140.1 m², 143/1000)
+        5: 'm-4', // 4. Kat Konut (140.1 m², 143/1000)
+        6: 'm-5', // 5. Kat Konut (140.1 m², 143/1000)
+      };
+
+      const assignedFlats = base.flats.map((f) => {
+        const ownerId = ownerAssignmentByUnitId[f.id];
+        const owner = landowners.find((o) => o.id === ownerId)!;
+        return {
+          ...f,
+          ownerId: owner.id,
+          name: owner.name,
+          tc: owner.tcOrTaxNo || '',
+          useGrant: true,
+          useCredit: true,
+          useTransformationCredit: true,
+        };
+      });
+
+      // 1) Hem hibe hem kredi için en fazla 1 bölüm kuralı ve en yüksek tutar (konut 700k > işyeri 350k) seçimi
+      const paramsWithMultiOwner = applyCalculatorParamsUpdate(base, {
+        landowners,
+        landownerCount: 5,
+        flats: assignedFlats,
+      });
+
+      const results = calculateProject(paramsWithMultiOwner);
+      const m1Results = results.flatResults.filter((fr) => fr.ownerId === 'm-1');
+      expect(m1Results).toHaveLength(2);
+
+      // Malik 1: Konut (id=2, 700k) hem hibe hem krediyi alır; Dükkân (id=1, 350k) her ikisinde de engellenir
+      expect(m1Results.filter((fr) => (fr.usedGrant || 0) > 0)).toHaveLength(1);
+      expect(m1Results.filter((fr) => (fr.usedCredit || 0) > 0)).toHaveLength(1);
+      const m1Flat2 = m1Results.find((fr) => fr.id === 2)!;
+      const m1Shop1 = m1Results.find((fr) => fr.id === 1)!;
+      expect(m1Flat2.usedGrant).toBe(700000);
+      expect(m1Flat2.usedCredit).toBe(700000);
+      expect(m1Shop1.usedGrant).toBe(0);
+      expect(m1Shop1.usedCredit).toBe(0);
+      expect(m1Shop1.grantBlockedByOwnerLimit).toBe(true);
+      expect(m1Shop1.creditBlockedByOwnerLimit).toBe(true);
+
+      // 2) Konsolide özet ve Malik Kayıt Defteri: tek malik kaydı (5 malik), Malik 1'in arsa payı 285 + 143 = 428/1000
+      const registrySummary = buildLandownerRegistrySummary(paramsWithMultiOwner, results.totalArea);
+      expect(registrySummary.registeredLandownerCount).toBe(5);
+      expect(registrySummary.totalIndependentUnitsCount).toBe(6);
+      expect(registrySummary.ownerUnitCountMap.get('m-1')).toBe(2);
+      expect(registrySummary.ownerUnitLandShareMap.get('m-1')).toBe(428);
+      expect(registrySummary.ownerUnitLandShareMap.get('m-2')).toBe(143);
+      expect(registrySummary.totalUnitLandShareNumerator).toBe(1000);
+
+      const m1Summary = results.ownerConsolidatedSummaries?.find((s) => s.ownerId === 'm-1');
+      expect(m1Summary).toBeDefined();
+      expect(m1Summary?.assignedUnitCount).toBe(2);
+      expect(m1Summary?.totalLandShareNumerator).toBe(428);
+      expect(m1Summary?.landShareDenominator).toBe(1000);
+      expect(m1Summary?.usedGrant).toBe(700000);
+      expect(m1Summary?.usedCredit).toBe(700000);
+
+      // 3) İşyeri destek tutarı konuttan yüksek ayarlanırsa otomatik olarak işyeri seçilir
+      const commercialHigherParams: ProjectParams = {
+        ...paramsWithMultiOwner,
+        grantAmountPerFlat: 500000,
+        creditAmountPerFlat: 500000,
+        shopGrantAmountPerFlat: 900000,
+        shopCreditAmountPerFlat: 900000,
+        flats: assignedFlats,
+      };
+      const enforcedCommercial = enforceSingleGrantPerOwnerOnFlats(
+        commercialHigherParams.flats,
+        commercialHigherParams.landowners,
+        [],
+        commercialHigherParams
+      );
+      expect(enforcedCommercial.find((f) => f.id === 1)?.useGrant).toBe(true);
+      expect(enforcedCommercial.find((f) => f.id === 1)?.useCredit).toBe(true);
+      expect(enforcedCommercial.find((f) => f.id === 2)?.useGrant).toBe(false);
+      expect(enforcedCommercial.find((f) => f.id === 2)?.useCredit).toBe(false);
+
+      // 4) Kullanıcı tercihini değiştirebilir (hibeyi ve krediyi dükkâna taşıma)
+      const grantMoved = transferOwnerGrantToFlat(paramsWithMultiOwner, 1);
+      const creditMoved = transferOwnerCreditToFlat(
+        { ...paramsWithMultiOwner, ...grantMoved },
+        1
+      );
+      const overriddenCalc = calculateProject({
+        ...paramsWithMultiOwner,
+        ...creditMoved,
+      });
+      expect(overriddenCalc.flatResults.find((fr) => fr.id === 1)?.usedGrant).toBe(350000);
+      expect(overriddenCalc.flatResults.find((fr) => fr.id === 1)?.usedCredit).toBe(350000);
+      expect(overriddenCalc.flatResults.find((fr) => fr.id === 2)?.usedGrant).toBe(0);
+      expect(overriddenCalc.flatResults.find((fr) => fr.id === 2)?.usedCredit).toBe(0);
+
+      // 5) Bölüm sırası karıştırılıp Ek-1 yeniden üretildiğinde malik-bölüm bağı korunur ve pay toplamı 1000 kalır
+      const shuffledFlats = [
+        paramsWithMultiOwner.flats[4], // id=5 (Fatma Çelik)
+        paramsWithMultiOwner.flats[1], // id=2 (Ahmet Kaya)
+        paramsWithMultiOwner.flats[5], // id=6 (Ali Şahin)
+        paramsWithMultiOwner.flats[0], // id=1 (Ahmet Kaya - Dükkan)
+        paramsWithMultiOwner.flats[3], // id=4 (Mehmet Yılmaz)
+        paramsWithMultiOwner.flats[2], // id=3 (Ayşe Demir)
+      ];
+      const ek1Shuffled = buildEk1AnnexRows(
+        { ...paramsWithMultiOwner, flats: shuffledFlats },
+        results
+      );
+      expect(ek1Shuffled.totalLandShareNumerator).toBe(1000);
+      expect(ek1Shuffled.rows.find((r) => r.flatId === 1)?.ownerName).toBe('Ahmet Kaya');
+      expect(ek1Shuffled.rows.find((r) => r.flatId === 2)?.ownerName).toBe('Ahmet Kaya');
+      expect(ek1Shuffled.rows.find((r) => r.flatId === 3)?.ownerName).toBe('Ayşe Demir');
+      expect(ek1Shuffled.rows.find((r) => r.flatId === 4)?.ownerName).toBe('Mehmet Yılmaz');
+      expect(ek1Shuffled.rows.find((r) => r.flatId === 5)?.ownerName).toBe('Fatma Çelik');
+      expect(ek1Shuffled.rows.find((r) => r.flatId === 6)?.ownerName).toBe('Ali Şahin');
+      expect(ek1Shuffled.rows.find((r) => r.flatId === 1)?.landShareNumerator).toBe(285);
     });
   });
 });
