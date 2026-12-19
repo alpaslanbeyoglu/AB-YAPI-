@@ -11,6 +11,12 @@ Plus,
 Settings2,
 } from 'lucide-react';
 import { Logo } from './Logo';
+import {
+  APP_BUILD_SHA,
+  APP_VERSION_DETAIL,
+  APP_VERSION_LABEL,
+  APP_VERSION_SHORT,
+} from '../config/appVersion';
 import { STANDALONE_TAB_TO_WORKBENCH_STAGE,TabCategoryId,TabConfig,TabId } from '../config/tabs';
 import { AppTheme,SavedProjectData } from '../types';
 import { normalizeArchiveAddressKey } from '../utils/projectArchive';
@@ -929,9 +935,9 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
         </div>
       )}
 
-      {/* Sidebar Footer: Sayfa Ayarları Access */}
-      {onOpenMenuSettings && (
-        <div className={`p-2.5 border-t shrink-0 ${sectionDividerClass}`}>
+      {/* Sidebar Footer: Sayfa Ayarları & Sürüm Bilgisi */}
+      <div className={`p-2.5 border-t shrink-0 space-y-1.5 ${sectionDividerClass}`}>
+        {onOpenMenuSettings && (
           <button
             type="button"
             onClick={() => {
@@ -955,7 +961,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
                 ? 'text-slate-300 hover:text-white hover:bg-slate-800'
                 : isGray
                 ? 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/80'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                : 'text-zinc-600 hover:text-zinc-950 hover:bg-stone-100'
             }`}
           >
             <span className="flex items-center gap-2.5 min-w-0">
@@ -966,13 +972,44 @@ export const SidebarNav: React.FC<SidebarNavProps> = React.memo(({
               <img
                 src={userPhotoUrl}
                 alt={userName || 'Kullanıcı'}
-                className="w-5 h-5 rounded-full object-cover border border-indigo-200/70 shrink-0"
+                className="w-5 h-5 rounded-full object-cover border border-stone-300 shrink-0"
                 referrerPolicy="no-referrer"
               />
             )}
           </button>
-        </div>
-      )}
+        )}
+
+        {sidebarOpen ? (
+          <div
+            title={`Uygulama Sürümü: ${APP_VERSION_DETAIL}`}
+            className={`px-3 py-1.5 rounded-lg flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${
+              isDark
+                ? 'bg-slate-950/60 text-slate-400 border border-slate-800/80'
+                : 'bg-stone-50/90 text-stone-500 border border-stone-200/80'
+            }`}
+          >
+            <span className={`font-bold ${isDark ? 'text-amber-300' : 'text-zinc-800'}`}>
+              {APP_VERSION_LABEL}
+            </span>
+            <span className="truncate opacity-80">#{APP_BUILD_SHA}</span>
+          </div>
+        ) : (
+          <div
+            title={`Uygulama Sürümü: ${APP_VERSION_DETAIL}`}
+            onMouseEnter={(e) =>
+              showCollapsedTooltip(e.currentTarget, `Sürüm ${APP_VERSION_LABEL}`, `Build #${APP_BUILD_SHA}`)
+            }
+            onMouseLeave={hideCollapsedTooltip}
+            className={`w-full py-1 rounded-lg text-center text-[10px] font-mono font-bold tabular-nums select-none ${
+              isDark
+                ? 'bg-slate-950/60 text-amber-300 border border-slate-800/80'
+                : 'bg-stone-50 text-zinc-700 border border-stone-200/80'
+            }`}
+          >
+            {APP_VERSION_SHORT}
+          </div>
+        )}
+      </div>
     </aside>
   );
 });

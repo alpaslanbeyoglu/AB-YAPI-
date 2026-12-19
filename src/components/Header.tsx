@@ -1,6 +1,7 @@
 import React from 'react';
 import { Settings2 } from 'lucide-react';
 import { Logo } from './Logo';
+import { APP_VERSION_DETAIL, APP_VERSION_LABEL } from '../config/appVersion';
 import { AppTheme } from '../types';
 import { useFirebaseSync } from '../context/FirebaseSyncContext';
 
@@ -29,12 +30,22 @@ export const Header: React.FC<HeaderProps> = React.memo(({
           ? 'bg-slate-900/95 border-slate-800 text-slate-100'
           : isGray
           ? 'bg-slate-100/95 border-slate-300 text-slate-800'
-          : 'bg-white/95 border-slate-200 text-slate-900'
+          : 'bg-white/95 border-stone-200 text-zinc-900'
       }`}
     >
       <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
-        <div className="shrink-0 flex items-center min-w-0">
+        <div className="shrink-0 flex items-center gap-2 min-w-0">
           <Logo size="sm" variant="compact" theme={theme} />
+          <span
+            title={`Sürüm ${APP_VERSION_DETAIL}`}
+            className={`px-1.5 py-0.5 rounded-md border text-[10px] font-mono font-semibold tabular-nums shrink-0 ${
+              isDark
+                ? 'bg-slate-800/90 border-slate-700 text-amber-300'
+                : 'bg-stone-100 border-stone-200 text-zinc-600'
+            }`}
+          >
+            {APP_VERSION_LABEL}
+          </span>
         </div>
 
         {onOpenPageSettings && (
