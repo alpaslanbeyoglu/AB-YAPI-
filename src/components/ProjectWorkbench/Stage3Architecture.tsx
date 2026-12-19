@@ -852,36 +852,35 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
                                 hasShop
                                   ? isAlt
                                     ? isDark
-                                      ? 'rgba(245,158,11,0.26)'
-                                      : 'rgba(251,191,36,0.22)'
+                                      ? 'rgba(245,158,11,0.30)'
+                                      : 'rgba(251,191,36,0.28)'
                                     : isDark
                                     ? 'rgba(245,158,11,0.14)'
-                                    : 'rgba(254,243,199,0.55)'
+                                    : 'rgba(254,243,199,0.52)'
                                   : isAlt
                                   ? isDark
-                                    ? '#1e293b'
-                                    : '#faf9f6'
+                                    ? '#283548'
+                                    : '#edeae1'
                                   : isDark
-                                  ? '#263348'
+                                  ? '#1e293b'
                                   : '#ffffff'
                               }
                             />
-                            {/* Bölüm Ayırıcı İç Duvar */}
+                            {/* Bölüm Ayırıcı Kalın Duvar */}
                             {bay.idx > 0 && (
-                              <line
-                                x1={bay.x}
-                                y1={sectionGeometry.topOfGroundY}
-                                x2={bay.x}
-                                y2={sectionGeometry.groundY}
-                                stroke={hasShop ? '#d97706' : isDark ? '#64748b' : '#78716c'}
-                                strokeWidth="1"
+                              <rect
+                                x={bay.x - 1.1}
+                                y={sectionGeometry.topOfGroundY}
+                                width="2.2"
+                                height={sectionGeometry.groundPx}
+                                fill={hasShop ? (isDark ? '#fbbf24' : '#b45309') : isDark ? '#e2e8f0' : '#18181b'}
                               />
                             )}
                             {/* Vitrin / Pencere Üst Çizgisi */}
                             <line
-                              x1={bay.x + 3}
+                              x1={bay.x + 3.5}
                               y1={sectionGeometry.topOfGroundY + 3.5}
-                              x2={bay.x + bay.w - 3}
+                              x2={bay.x + bay.w - 3.5}
                               y2={sectionGeometry.topOfGroundY + 3.5}
                               stroke={
                                 hasShop
@@ -890,7 +889,7 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
                                     : '#d97706'
                                   : isDark
                                   ? '#475569'
-                                  : '#d6d3cd'
+                                  : '#c7c2b8'
                               }
                               strokeWidth="1.3"
                             />
@@ -905,11 +904,11 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
                                       ? '#fde68a'
                                       : '#92400e'
                                     : isDark
-                                    ? '#cbd5e1'
-                                    : '#27272a'
+                                    ? '#e2e8f0'
+                                    : '#18181b'
                                 }
                                 fontSize={groundUnits > 4 ? '6.2' : '7'}
-                                fontWeight="700"
+                                fontWeight="800"
                                 fontFamily="var(--font-mono)"
                               >
                                 {hasShop && groundUnits === 1
@@ -1036,63 +1035,68 @@ export const Stage3Architecture: React.FC<Stage3ArchitectureProps> = ({
                         </>
                       )}
 
-                      {/* Kat Dış Çerçevesi */}
+                      {/* Kat Dış Çerçevesi (Döşeme + Dış Duvarlar) */}
                       <rect
                         x={sectionGeometry.upperX}
                         y={y}
                         width={sectionGeometry.upperW}
                         height={sectionGeometry.upperFloorPx}
                         fill={isDark ? '#1e293b' : '#ffffff'}
-                        stroke={isDark ? '#cbd5e1' : '#18181b'}
-                        strokeWidth="1.2"
+                        stroke={isDark ? '#e2e8f0' : '#18181b'}
+                        strokeWidth="1.5"
                       />
 
                       {/* Bağımsız Bölüm Hücreleri (D1, D2, D3, D4...) */}
                       {bays.map((bay) => {
                         const isAlt = bay.idx % 2 === 1;
+                        const isLeftEdge = Math.abs(bay.x - sectionGeometry.upperX) < 0.5;
+                        const isCoreRightEdge =
+                          Math.abs(bay.x - (sectionGeometry.coreX + sectionGeometry.coreW)) < 0.5;
+                        const needsPartyWall = !isLeftEdge && !isCoreRightEdge;
                         return (
                           <g key={`f-${floorNum}-bay-${bay.idx}`}>
                             <rect
-                              x={bay.x + 0.8}
-                              y={y + 0.8}
-                              width={Math.max(3, bay.w - 1.6)}
-                              height={Math.max(3, sectionGeometry.upperFloorPx - 1.6)}
+                              x={bay.x + 1}
+                              y={y + 1}
+                              width={Math.max(3, bay.w - 2)}
+                              height={Math.max(3, sectionGeometry.upperFloorPx - 2)}
                               fill={
                                 isAlt
                                   ? isDark
-                                    ? '#243147'
-                                    : '#f5f4f0'
+                                    ? '#283548'
+                                    : '#edeae1'
                                   : isDark
                                   ? '#1e293b'
                                   : '#ffffff'
                               }
                             />
-                            {/* Bölüm Ayırıcı Duvar */}
-                            <line
-                              x1={bay.x}
-                              y1={y}
-                              x2={bay.x}
-                              y2={y + sectionGeometry.upperFloorPx}
-                              stroke={isDark ? '#64748b' : '#78716c'}
-                              strokeWidth="0.95"
-                            />
+                            {/* Komşu Bağımsız Bölümleri Ayıran Kalın Duvar */}
+                            {needsPartyWall && (
+                              <rect
+                                x={bay.x - 1.1}
+                                y={y}
+                                width="2.2"
+                                height={sectionGeometry.upperFloorPx}
+                                fill={isDark ? '#e2e8f0' : '#18181b'}
+                              />
+                            )}
                             {/* Üst Pencere Çizgisi */}
                             <line
-                              x1={bay.x + 2.5}
-                              y1={y + 2.8}
-                              x2={bay.x + bay.w - 2.5}
-                              y2={y + 2.8}
-                              stroke={isDark ? '#475569' : '#d6d3cd'}
+                              x1={bay.x + 3}
+                              y1={y + 3}
+                              x2={bay.x + bay.w - 3}
+                              y2={y + 3}
+                              stroke={isDark ? '#64748b' : '#c7c2b8'}
                               strokeWidth="1.2"
                             />
-                            {bay.w >= 13 && sectionGeometry.upperFloorPx >= 11.5 && (
+                            {bay.w >= 12 && sectionGeometry.upperFloorPx >= 11.5 && (
                               <text
                                 x={bay.x + bay.w / 2}
                                 y={y + sectionGeometry.upperFloorPx * 0.72}
                                 textAnchor="middle"
-                                fill={isDark ? '#e2e8f0' : '#27272a'}
-                                fontSize={unitsOnFloor > 4 ? '5.8' : '6.5'}
-                                fontWeight="700"
+                                fill={isDark ? '#f1f5f9' : '#18181b'}
+                                fontSize={unitsOnFloor > 4 ? '5.8' : '6.6'}
+                                fontWeight="800"
                                 fontFamily="var(--font-mono)"
                               >
                                 {unitsOnFloor === 1 && isTopDrawn

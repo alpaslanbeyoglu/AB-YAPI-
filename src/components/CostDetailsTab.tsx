@@ -756,7 +756,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
       total: roughCost,
       labor: roughLabor,
       material: roughMaterial,
-      color: '#4f46e5', // indigo-600
+      color: isDark ? '#e4e4e7' : '#18181b', // architectural charcoal
     },
     {
       name: 'İnce İnşaat (Sıva, Boya, Seramik, PVC, Mutfak)',
@@ -764,7 +764,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
       total: fineCost,
       labor: fineLabor,
       material: fineMaterial,
-      color: '#10b981', // emerald-500
+      color: '#059669', // emerald-600
     },
     {
       name: 'Mekanik, Elektrik & Ortak Sistemler',
@@ -772,7 +772,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
       total: systemsCost,
       labor: systemsLabor,
       material: systemsMaterial,
-      color: '#f59e0b', // amber-500
+      color: '#d97706', // amber-600
     },
     {
       name: 'Resmi Harçlar, SGK, Ruhsat & İdari',
@@ -780,7 +780,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
       total: officialCostCombined,
       labor: officialLabor,
       material: officialMaterial,
-      color: '#8b5cf6', // purple-500
+      color: isDark ? '#94a3b8' : '#78716c', // warm stone
     },
     ...(commonCost > 0
       ? [
@@ -790,7 +790,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             total: commonCost,
             labor: commonLabor,
             material: commonMaterial,
-            color: '#f43f5e', // rose-500
+            color: '#be123c', // rose-700
           },
         ]
       : []),
@@ -830,17 +830,17 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
         .pie<CostGroup>()
         .value((d) => d.total)
         .sort(null)
-        .padAngle(0.035);
+        .padAngle(0.032);
 
       const arc = d3
         .arc<d3.PieArcDatum<CostGroup>>()
-        .innerRadius(radius * 0.65)
+        .innerRadius(radius * 0.68)
         .outerRadius(radius)
         .cornerRadius(6);
 
       const arcHover = d3
         .arc<d3.PieArcDatum<CostGroup>>()
-        .innerRadius(radius * 0.63)
+        .innerRadius(radius * 0.66)
         .outerRadius(radius + 7)
         .cornerRadius(8);
 
@@ -853,7 +853,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
         .attr('fill', (d) => d.data.color)
         .attr('stroke', isDark ? '#0f172a' : '#ffffff')
         .attr('stroke-width', 2.5)
-        .style('cursor', 'default')
+        .style('cursor', 'pointer')
         .style('transition', 'all 0.2s ease');
 
       paths
@@ -878,6 +878,10 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             .attr('stroke-width', 2.5);
 
           setHoveredData(null);
+        })
+        .on('click', (_event, d) => {
+          setSearchQuery(d.data.key);
+          setActiveCostTab('takeoff');
         });
     }
 
@@ -906,18 +910,20 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
       const stack = d3.stack().keys(['material', 'labor']);
       const series = stack(stackData as any);
 
-      const y = d3.scaleBand().domain(categories).range([0, height]).padding(0.35);
+      const y = d3.scaleBand().domain(categories).range([0, height]).padding(0.36);
 
       const maxVal = d3.max(stackData, (d) => d.material + d.labor) || 1;
       const x = d3.scaleLinear().domain([0, maxVal * 1.08]).range([0, width]);
 
-      // Draw Stacked Bars
+      // Draw Stacked Bars (Architectural Charcoal Material vs Warm Amber Labor)
       g.selectAll('g.series')
         .data(series)
         .enter()
         .append('g')
         .attr('class', 'series')
-        .attr('fill', (d) => (d.key === 'material' ? '#3b82f6' : '#10b981'))
+        .attr('fill', (d) =>
+          d.key === 'material' ? (isDark ? '#e4e4e7' : '#18181b') : '#d97706'
+        )
         .selectAll('rect')
         .data((d) => d)
         .enter()
@@ -926,8 +932,8 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
         .attr('x', (d: any) => x(d[0]))
         .attr('width', (d: any) => Math.max(0, x(d[1]) - x(d[0])))
         .attr('height', y.bandwidth())
-        .attr('rx', 3)
-        .style('cursor', 'default')
+        .attr('rx', 4)
+        .style('cursor', 'pointer')
         .on('mouseenter', (event, d: any) => {
           const totalVal = d.data.material + d.data.labor;
           setHoveredData({
@@ -936,7 +942,11 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             percent: totalSum > 0 ? ((totalVal / rate) / totalSum) * 100 : 0,
           });
         })
-        .on('mouseleave', () => setHoveredData(null));
+        .on('mouseleave', () => setHoveredData(null))
+        .on('click', (_event, d: any) => {
+          setSearchQuery(d.data.key);
+          setActiveCostTab('takeoff');
+        });
 
       // Y-Axis
       const yAxisGroup = g.append('g')
@@ -2384,18 +2394,18 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                           {sym}
                           {hoveredData.value.toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                         </span>
-                        <span className={`text-xs font-semibold font-mono tabular-nums mt-0.5 ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>
+                        <span className={`text-xs font-bold font-mono tabular-nums mt-0.5 ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
                           %{hoveredData.percent.toFixed(1)}
                         </span>
                       </>
                     ) : (
                       <>
                         <span className={`text-[10px] font-semibold uppercase tracking-wider ${mutedText}`}>Toplam Bütçe</span>
-                        <span className={`text-base font-bold tracking-tight mt-1 font-mono tabular-nums ${headingText}`}>
+                        <span className={`text-base font-black tracking-tight mt-1 font-mono tabular-nums ${headingText}`}>
                           {sym}
                           {(totalSum * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                         </span>
-                        <span className={`text-[10px] font-semibold mt-0.5 ${isDark ? 'text-indigo-300' : 'text-indigo-600'}`}>%100 İmalat Payı</span>
+                        <span className={`text-[10px] font-semibold mt-0.5 ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>Dilime tıklayın</span>
                       </>
                     )}
                   </div>
@@ -2415,10 +2425,10 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                   ) : (
                     <>
                       <span className={`flex items-center gap-1.5 ${mutedText}`}>
-                        <span className="w-2.5 h-2.5 rounded-xs bg-blue-500 inline-block" /> Malzeme
+                        <span className={`w-2.5 h-2.5 rounded-xs inline-block ${isDark ? 'bg-zinc-200' : 'bg-zinc-900'}`} /> Malzeme
                       </span>
                       <span className={`flex items-center gap-1.5 ${mutedText}`}>
-                        <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 inline-block" /> İşçilik
+                        <span className="w-2.5 h-2.5 rounded-xs bg-amber-600 inline-block" /> İşçilik
                       </span>
                     </>
                   )}
@@ -2426,30 +2436,52 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
               )}
             </div>
 
-            {/* İmalat grubu özeti */}
+            {/* İmalat grubu özeti (Tıklanabilir + Oran Çubuklu) */}
             <div className="flex-1 w-full flex flex-col gap-2">
               {costGroups.map((group) => {
                 const percent = totalSum > 0 ? (group.total / totalSum) * 100 : 0;
                 return (
-                  <div key={group.key} className={"w-full p-3 rounded-xl border text-xs flex items-center justify-between gap-2 " + (isDark ? "border-slate-700 bg-slate-800/60" : "border-slate-200/80 bg-slate-50/60")}>
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-3 h-3 rounded-sm shrink-0" style={{ backgroundColor: group.color }} aria-hidden="true" />
-                      <div className="min-w-0">
-                        <span className={`font-semibold block text-xs truncate ${headingText}`}>{group.name}</span>
-                        <span className={`text-[11px] font-mono tabular-nums ${mutedText}`}>
-                          Malzeme %{group.total > 0 ? Math.round((group.material / group.total) * 100) : 0} · İşçilik %
-                          {group.total > 0 ? Math.round((group.labor / group.total) * 100) : 0}
+                  <button
+                    key={group.key}
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery(group.key);
+                      setActiveCostTab('takeoff');
+                    }}
+                    title="Bu grubun kalemlerini Metraj & Kalemler sekmesinde aç"
+                    className={`w-full text-left p-3 rounded-xl border text-xs space-y-1.5 transition-colors cursor-pointer ${
+                      isDark
+                        ? 'border-slate-800 bg-slate-950/60 hover:bg-slate-800/80 hover:border-slate-700'
+                        : 'border-stone-200/80 bg-stone-50/75 hover:bg-stone-100/90 hover:border-stone-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-2.5 h-2.5 rounded-xs shrink-0" style={{ backgroundColor: group.color }} aria-hidden="true" />
+                        <span className={`font-bold text-xs truncate ${headingText}`}>{group.name}</span>
+                      </div>
+                      <div className="flex items-baseline gap-2 shrink-0 font-mono tabular-nums">
+                        <span className={`font-bold text-xs ${headingText}`}>
+                          {sym}
+                          {(group.total * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                         </span>
+                        <span className={`text-[11px] font-semibold ${mutedText}`}>%{percent.toFixed(1)}</span>
                       </div>
                     </div>
-                    <div className="text-right shrink-0">
-                      <span className={`font-bold block font-mono tabular-nums text-xs ${headingText}`}>
-                        {sym}
-                        {(group.total * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-                      </span>
-                      <span className={`text-[11px] font-semibold font-mono tabular-nums ${mutedText}`}>%{percent.toFixed(1)}</span>
+                    <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-stone-200/80'}`}>
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{ width: `${Math.min(100, percent)}%`, backgroundColor: group.color }}
+                      />
                     </div>
-                  </div>
+                    <div className={`text-[10px] font-mono tabular-nums flex items-center justify-between ${mutedText}`}>
+                      <span>
+                        Malzeme %{group.total > 0 ? Math.round((group.material / group.total) * 100) : 0} · İşçilik %
+                        {group.total > 0 ? Math.round((group.labor / group.total) * 100) : 0}
+                      </span>
+                      <span className={isDark ? 'text-amber-300' : 'text-zinc-600'}>Kalemleri gör →</span>
+                    </div>
+                  </button>
                 );
               })}
             </div>
@@ -2458,51 +2490,73 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
 
         {/* Sağ Taraf: Malzeme vs İşçilik Detay Kırılımı */}
         <div className="lg:col-span-5 flex flex-col gap-4">
-          <div className={`p-5 rounded-2xl border shadow-xs flex-1 flex flex-col justify-between ${cardSurface}`}>
+          <div className={`p-5 rounded-2xl border flex-1 flex flex-col justify-between ${cardSurface}`}>
             <div>
               <h3 className={`text-sm font-bold flex items-center gap-2 border-b pb-3 mb-3.5 ${dividerBorder} ${headingText}`}>
-                <Briefcase className="w-4 h-4 text-indigo-500" aria-hidden="true" />
-                İşçilik vs Malzeme Şantiye Dengesi
+                <Briefcase className={`w-4 h-4 ${isDark ? 'text-amber-400' : 'text-amber-700'}`} aria-hidden="true" />
+                Malzeme &amp; İşçilik Dengesi
               </h3>
 
+              {/* Yatay Malzeme / İşçilik Oran Çubuğu */}
+              {(() => {
+                const matShare = totalSum > 0 ? (totalMaterial / totalSum) * 100 : 50;
+                const labShare = totalSum > 0 ? (totalLabor / totalSum) * 100 : 50;
+                return (
+                  <div className="mb-3.5 space-y-1.5">
+                    <div className={`h-2.5 w-full rounded-full overflow-hidden flex ${isDark ? 'bg-slate-800' : 'bg-stone-200/80'}`}>
+                      <div
+                        style={{ width: `${matShare}%` }}
+                        className={`${isDark ? 'bg-zinc-200' : 'bg-zinc-900'} transition-all duration-300`}
+                        title={`Malzeme: %${matShare.toFixed(1)}`}
+                      />
+                      <div
+                        style={{ width: `${labShare}%` }}
+                        className="bg-amber-600 transition-all duration-300"
+                        title={`İşçilik: %${labShare.toFixed(1)}`}
+                      />
+                    </div>
+                    <div className={`flex items-center justify-between text-[11px] font-mono tabular-nums ${mutedText}`}>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className={`w-2 h-2 rounded-full ${isDark ? 'bg-zinc-200' : 'bg-zinc-900'}`} />
+                        Malzeme <strong className={headingText}>%{matShare.toFixed(1)}</strong>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-amber-600" />
+                        İşçilik <strong className={headingText}>%{labShare.toFixed(1)}</strong>
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="grid grid-cols-2 gap-3 mb-4">
-                <div className={`p-3 border rounded-xl ${
-                  isDark ? 'bg-blue-950/45 border-blue-800/70' : 'bg-blue-50/70 border-blue-200'
-                }`}>
-                  <span className={`text-[10px] font-bold uppercase block ${isDark ? 'text-blue-300' : 'text-blue-900'}`}>Toplam Malzeme Gideri</span>
-                  <span className={`text-sm font-black font-mono tabular-nums mt-0.5 block ${isDark ? 'text-white' : 'text-blue-950'}`}>
+                <div className={`p-3 border rounded-xl ${subSurface}`}>
+                  <span className={`text-[10px] font-bold uppercase block ${mutedText}`}>Toplam Malzeme</span>
+                  <span className={`text-sm font-black font-mono tabular-nums mt-0.5 block ${headingText}`}>
                     {sym}{(totalMaterial * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-                  </span>
-                  <span className={`text-[10px] font-bold font-mono tabular-nums mt-0.5 block ${isDark ? 'text-blue-300' : 'text-blue-600'}`}>
-                    %{totalSum > 0 ? ((totalMaterial / totalSum) * 100).toFixed(1) : 0} Pay
                   </span>
                 </div>
 
-                <div className={`p-3 border rounded-xl ${
-                  isDark ? 'bg-emerald-950/45 border-emerald-800/70' : 'bg-emerald-50/70 border-emerald-200'
-                }`}>
-                  <span className={`text-[10px] font-bold uppercase block ${isDark ? 'text-emerald-300' : 'text-emerald-900'}`}>Toplam İşçilik Gideri</span>
-                  <span className={`text-sm font-black font-mono tabular-nums mt-0.5 block ${isDark ? 'text-white' : 'text-emerald-950'}`}>
+                <div className={`p-3 border rounded-xl ${subSurface}`}>
+                  <span className={`text-[10px] font-bold uppercase block ${mutedText}`}>Toplam İşçilik</span>
+                  <span className={`text-sm font-black font-mono tabular-nums mt-0.5 block ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
                     {sym}{(totalLabor * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
-                  </span>
-                  <span className={`text-[10px] font-bold font-mono tabular-nums mt-0.5 block ${isDark ? 'text-emerald-300' : 'text-emerald-600'}`}>
-                    %{totalSum > 0 ? ((totalLabor / totalSum) * 100).toFixed(1) : 0} Pay
                   </span>
                 </div>
               </div>
 
-              {/* Progress Bars for Labor Categories */}
+              {/* İşçilik Kırılım Barları */}
               <div className="space-y-3">
                 <div>
                   <div className="flex justify-between text-xs mb-1">
-                    <span className={`font-medium ${bodyText}`}>Kaba İnşaat (Kalıp, Demir, Tuğla Ekipleri)</span>
+                    <span className={`font-medium ${bodyText}`}>Kaba İnşaat Ekipleri</span>
                     <span className={`font-bold font-mono tabular-nums ${headingText}`}>
                       {sym}{(roughLabor * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                     </span>
                   </div>
-                  <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
+                  <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-stone-200/80'}`}>
                     <div
-                      className="bg-indigo-600 h-full rounded-full transition-all"
+                      className={`${isDark ? 'bg-zinc-200' : 'bg-zinc-900'} h-full rounded-full transition-all`}
                       style={{ width: `${totalLabor > 0 ? (roughLabor / totalLabor) * 100 : 0}%` }}
                     />
                   </div>
@@ -2510,14 +2564,14 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
 
                 <div>
                   <div className="flex justify-between text-xs mb-1">
-                    <span className={`font-medium ${bodyText}`}>İnce İşçilik (Sıva, Boya, Seramik, PVC)</span>
+                    <span className={`font-medium ${bodyText}`}>İnce İşçilik Ekipleri</span>
                     <span className={`font-bold font-mono tabular-nums ${headingText}`}>
                       {sym}{(fineLabor * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                     </span>
                   </div>
-                  <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
+                  <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-stone-200/80'}`}>
                     <div
-                      className="bg-emerald-500 h-full rounded-full transition-all"
+                      className="bg-emerald-600 h-full rounded-full transition-all"
                       style={{ width: `${totalLabor > 0 ? (fineLabor / totalLabor) * 100 : 0}%` }}
                     />
                   </div>
@@ -2526,15 +2580,15 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
                 <div>
                   <div className="flex justify-between text-xs mb-1">
                     <span className={`font-medium ${bodyText}`}>
-                      {commonLabor > 0 ? 'Tesisat, Montaj, SGK & Risk İşçilik' : 'Tesisat, Montaj & SGK İşçilik'}
+                      {commonLabor > 0 ? 'Tesisat, Montaj, SGK & Risk' : 'Tesisat, Montaj & SGK'}
                     </span>
                     <span className={`font-bold font-mono tabular-nums ${headingText}`}>
                       {sym}{((systemsLabor + officialLabor + commonLabor) * rate).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                     </span>
                   </div>
-                  <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
+                  <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-stone-200/80'}`}>
                     <div
-                      className="bg-amber-500 h-full rounded-full transition-all"
+                      className="bg-amber-600 h-full rounded-full transition-all"
                       style={{ width: `${totalLabor > 0 ? ((systemsLabor + officialLabor + commonLabor) / totalLabor) * 100 : 0}%` }}
                     />
                   </div>
@@ -2543,7 +2597,7 @@ export const CostDetailsTab: React.FC<CostDetailsTabProps> = ({
             </div>
 
             <div className={`border rounded-xl p-3 text-[11px] mt-4 flex items-start gap-2 ${subSurface}`}>
-              <Info className={`w-4 h-4 shrink-0 mt-0.5 ${isDark ? 'text-indigo-400' : 'text-indigo-600'}`} />
+              <Info className={`w-4 h-4 shrink-0 mt-0.5 ${isDark ? 'text-amber-400' : 'text-amber-700'}`} />
               <span>
                 <strong className={headingText}>Rayiç Uyumluluğu:</strong> Hesaplamalar 2026 ÇŞİDB analiz formatına, SGK asgari işçilik oranlarına ve güncel piyasa malzeme girdi fiyatlarına göre modellenmiştir.
               </span>

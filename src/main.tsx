@@ -6,6 +6,7 @@ import { CompanyProfileProvider } from './context/CompanyProfileContext';
 import { FirebaseSyncProvider } from './context/FirebaseSyncContext';
 import { LicenseGate } from './components/LicenseGate';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { APP_VERSION_DETAIL } from './config/appVersion';
 
 // Ignore benign Firebase IndexedDB error when user clears browser data
 window.addEventListener('unhandledrejection', (event) => {
@@ -24,8 +25,8 @@ if (typeof window !== 'undefined') {
     document.documentElement.classList.add('is-standalone-pwa');
   }
 
-  // Automatic one-time cache busting for older Service Worker caches on mobile Home Screen apps
-  const PWA_BUILD_VERSION = '2026.09.26.v4';
+  // Automatic cache refresh tied to live app version so deployments appear without stale SW bundles
+  const PWA_BUILD_VERSION = APP_VERSION_DETAIL;
   try {
     const currentVersion = localStorage.getItem('ab_yapi_pwa_version');
     if (currentVersion !== PWA_BUILD_VERSION) {
@@ -33,7 +34,7 @@ if (typeof window !== 'undefined') {
       if ('caches' in window) {
         caches.keys().then((keys) => {
           keys.forEach((key) => {
-            if (key !== 'app-assets-v4') {
+            if (key !== 'google-fonts') {
               caches.delete(key).catch(() => {});
             }
           });
@@ -46,6 +47,15 @@ if (typeof window !== 'undefined') {
           });
         }).catch(() => {});
       }
+    }
+
+    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+      let hasReloadedForSw = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hasReloadedForSw) return;
+        hasReloadedForSw = true;
+        window.location.reload();
+      });
     }
   } catch (e) {}
 }
