@@ -1448,7 +1448,7 @@ export function applyCalculatorParamsUpdate(
     geometryAreaChanged;
 
   let synchronizedFlats: FlatItem[];
-  if (!structuralArchChanged && Array.isArray(sourceFlats) && sourceFlats.length === totalFlats) {
+  if ((!structuralArchChanged || newParams.customUnitLayout) && Array.isArray(sourceFlats) && sourceFlats.length === totalFlats) {
     // Yapısal mimari parametreler değişmediyse bağımsız bölüm bazlı tip (flatType), kat (floorNumber),
     // eklenti (hasBasementAnnex) ve açıklama düzenlemelerini satır kayması olmadan doğrudan koru
     synchronizedFlats = sourceFlats.map((flat, idx) => ({

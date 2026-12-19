@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { splitOwnerUnitForContractor } from '../../utils/ownerAgreementUtils';
 import {
   ChevronDown,
   ChevronUp,
@@ -76,6 +77,8 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
   const [expandedOwnerId, setExpandedOwnerId] = useState<string | null>(null);
   const [confirmDeleteOwnerId, setConfirmDeleteOwnerId] = useState<string | null>(null);
   const [shareDrafts, setShareDrafts] = useState<Record<string, string>>({});
+  const [transferDrafts, setTransferDrafts] = useState<Record<number, string>>({});
+  const [transferError, setTransferError] = useState('');
 
   const summary = useMemo(
     () => buildLandownerRegistrySummary(params, totalConstructionArea),
@@ -380,6 +383,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
         </div>
       </div>
 
+      {params.customUnitLayout && <div className="rounded-lg border border-amber-300 bg-amber-50 text-amber-900 p-3 text-xs">Özel bölüm tahsis planı etkin. Bölümler kendi katlarında korunur. Mimari ölçüler değiştiğinde tahsisi ve kat planını yeniden kontrol edin.</div>}
       {/* Toplam Malik Sayısı + Otomatik Dağıt Kontrol Barı */}
       <div
         className={`rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${subSurface}`}
@@ -491,12 +495,12 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                 <th className="py-2.5 px-3 min-w-[175px] text-left">Ad Soyad / Yetkili</th>
                 <th className="py-2.5 px-3 w-32 text-left">T.C. / Vergi No</th>
                 <th className="py-2.5 px-3 w-32 text-left">Telefon</th>
-                <th className="py-2.5 px-3 w-28 text-right">Tapu Hisse (%)</th>
+                <th className="py-2.5 px-3 w-28 text-right">Malik Havuz Payı (%)</th>
                 <th
                   className="py-2.5 px-3 w-28 text-right"
-                  title="Parsel (arsa) alanı üzerinden düşen tapu arsa payı m² karşılığı"
+                  title="Malik havuzundaki payın parsel alanı karşılığı; gerçek yeni tapu payı değildir"
                 >
-                  Arsa Payı (m²)
+                  Havuz Payı (m²)
                 </th>
                 <th className="py-2.5 px-3 w-24 text-center">Tahsis</th>
                 <th
@@ -851,7 +855,7 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                               <label
                                 className={`block text-[11px] font-semibold mb-1 ${textMuted}`}
                               >
-                                Özel Anlaşma / Kira Yardımı Notu
+                                Özel Anlaşma Notu
                               </label>
                               <input
                                 type="text"
@@ -861,10 +865,38 @@ export const Stage4LandownerRegistry: React.FC<Stage4LandownerRegistryProps> = (
                                     specialAgreement: e.target.value,
                                   })
                                 }
-                                placeholder="Kira yardımı, şerefiye veya vekâlet notu"
+                                placeholder="Anlaşma açıklaması"
                                 className={compactInput}
                               />
                             </div>
+                          </div>
+                          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                            <label className={textBody}>Mevcut tapu hissesi (%)
+                              <input type="number" min={0} max={100} step="0.01" className={compactInput} value={owner.originalSharePercent ?? owner.sharePercent ?? ''} onChange={e=>handleInlineOwnerFieldChange(owner.id,{originalSharePercent:Math.max(0,Math.min(100,Number(e.target.value)))})}/>
+                            </label>
+                            <label className={textBody}>Mevcut bağımsız bölüm alanı (m²)
+                              <input type="number" min={0} step="0.01" className={compactInput} value={owner.originalUnitArea ?? ''} onChange={e=>handleInlineOwnerFieldChange(owner.id,{originalUnitArea:Math.max(0,Number(e.target.value))})}/>
+                            </label>
+                            <label className={textBody}>Ödeme anlaşması
+                              <select className={compactInput} value={owner.paymentAgreementMode || 'standard'} onChange={e=>handleInlineOwnerFieldChange(owner.id,{paymentAgreementMode:e.target.value as LandownerItem['paymentAgreementMode']})}>
+                                <option value="standard">Standart hesap</option><option value="cashOnly">Tam nakit</option><option value="supportAndCash">Hibe + kredi + nakit</option><option value="transferAndCash">Alan devri + kalan ödeme</option><option value="supportOnly">Sadece hibe ve kredi</option><option value="fullExchange">Tam kat karşılığı</option>
+                              </select>
+                            </label>
+                            {owner.paymentAgreementMode === 'supportOnly' && <p className="text-amber-600">Malik bölümünde hibe veya kredi seçili olmalıdır; aksi halde hesap taslaktır.</p>}
+                            {owner.paymentAgreementMode && !['standard','supportOnly','fullExchange'].includes(owner.paymentAgreementMode) && <label className={textBody}>Anlaşılan nakit (TL, peşinat dahil)
+                              <input type="number" min={0} step={1} className={compactInput} value={owner.agreedCashPayment ?? ''} onChange={e=>handleInlineOwnerFieldChange(owner.id,{agreedCashPayment:Math.max(0,Number(e.target.value))})}/>
+                            </label>}
+                          </div>
+                          <div className="mt-3 rounded-lg border border-slate-300 p-3 space-y-2 text-xs">
+                            <div className="font-semibold">Yeni daireden müteahhide alan devri</div>
+                            <p className={textMuted}>Devredilen alan, aynı katta ayrı bir müteahhit bölümü oluşturur. Hibe/kredi seçimi mevcut malik bölümünde yapılır.</p>
+                            {(params.flats || []).filter(f=>f.ownerId===owner.id && !f.isContractorShare && !contractorSet.has(f.id) && (!f.flatType || f.flatType==='standard') && f.floorNumber!==undefined).map(f=><div key={f.id} className="flex flex-wrap items-center gap-2">
+                              <span>{formatIndependentUnitTitle(f)} · {f.area} m²</span>
+                              <input type="number" aria-label="Devredilecek alan" min={0.01} max={f.area} step="0.01" placeholder="Devredilecek m²" className={smallNumInputClass} value={transferDrafts[f.id] ?? ''} onChange={e=>setTransferDrafts(prev=>({...prev,[f.id]:e.target.value}))}/>
+                              <button type="button" className="px-3 py-2 rounded-lg bg-indigo-600 text-white font-semibold" onClick={()=>{try {onChangeParams(splitOwnerUnitForContractor(params,f.id,Number(transferDrafts[f.id])));setTransferError('');setTransferDrafts(prev=>({...prev,[f.id]:''}));} catch(e){setTransferError(e instanceof Error?e.message:'Alan devri yapılamadı.');}}}>Bölümü ayır</button>
+                            </div>)}
+                            {(params.flats || []).filter(f=>f.transferredFromOwnerId===owner.id).map(f=><p key={f.id} className="font-semibold text-emerald-600">Müteahhide ayrılan: {f.area} m² · Bölüm {f.id}</p>)}
+                            {transferError && <p role="alert" className="text-red-600">{transferError}</p>}
                           </div>
                         </td>
                       </tr>

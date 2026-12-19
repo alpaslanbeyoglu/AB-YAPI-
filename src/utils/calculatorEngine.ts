@@ -1124,6 +1124,7 @@ export function computeBalancedLandownerLandAreas(
 }
 
 export function calculateFlatCount(params: ProjectParams): number {
+  if (params.customUnitLayout && Array.isArray(params.flats) && params.flats.length > 0) return params.flats.length;
   const floorCount = Math.max(1, params.floorCount || 5);
   const flatsPerFloor = Math.max(1, params.flatsPerFloor || 2);
   const hasShop = !!params.hasGroundFloorShop;
@@ -2102,14 +2103,15 @@ export function calculateProject(params: ProjectParams): CalculationResult {
 
   // Müteahhit payı olmayan, tüm malik tahsisleri tamamlanmış projelerde
   // ortak alanlar dahil proje bedelinin tamamını maliklere dağıt.
-  const registeredShares = resolveEffectiveLandownerShares(params.landowners, defaultDenom);
+  const registeredShares = resolveEffectiveLandownerShares(params.landowners?.map(owner =>
+    owner.originalSharePercent === undefined ? owner : {...owner, sharePercent: owner.originalSharePercent, landShareNumerator: undefined}), defaultDenom);
   const registeredOwners = registeredShares.validLandowners;
   const ownerLiabilityByUnit = new Map<number, number>();
   const canDistributeFullProject = projectModel !== 'contractorShare' &&
-    !flatOwnerMetaList.some(meta => meta.isContractor);
+    (Boolean(params.customUnitLayout) || !flatOwnerMetaList.some(meta => meta.isContractor));
   const allOwnersAssigned = registeredOwners.length > 0 &&
     registeredOwners.every(owner => flatOwnerMetaList.some(meta => meta.ownerId === owner.id)) &&
-    flatOwnerMetaList.every(meta => !!meta.ownerId && registeredShares.sharePercentByOwnerId.has(meta.ownerId));
+    flatOwnerMetaList.every(meta => meta.isContractor || (!!meta.ownerId && registeredShares.sharePercentByOwnerId.has(meta.ownerId)));
   const weightsByUnit = synchronizedFlats.map((flat, idx) =>
     Math.max(0, flat.area * flatEffectiveBasePrices[idx].effectiveUnitPrice));
   let ownerPaymentDistributionStatus: CalculationResult['ownerPaymentDistributionStatus'] =
@@ -2119,7 +2121,7 @@ export function calculateProject(params: ProjectParams): CalculationResult {
       weightsByUnit.every(w => Number.isFinite(w) && w > 0)) {
     const liabilityTotal = hasManualPrice || includeProfitOwner === 'yes'
       ? grandTotal : Math.max(0, subTotalCost + safeManualExtraCost + perFlatManualPriceDelta);
-    if (params.ownerPaymentDistributionMode === 'unitArea') {
+    if (params.ownerPaymentDistributionMode === 'unitArea' && !params.customUnitLayout) {
       distributeIntegerTotalByWeights(weightsByUnit, liabilityTotal).forEach((amount, idx) =>
         ownerLiabilityByUnit.set(synchronizedFlats[idx].id, amount));
       ownerPaymentDistributionStatus = 'unitArea';
@@ -2127,7 +2129,7 @@ export function calculateProject(params: ProjectParams): CalculationResult {
       const ownerAmounts = distributeIntegerTotalByWeights(registeredOwners.map(owner =>
         registeredShares.sharePercentByOwnerId.get(owner.id) ?? 0), liabilityTotal);
       registeredOwners.forEach((owner, ownerIdx) => {
-        const indices = flatOwnerMetaList.flatMap((meta, idx) => meta.ownerId === owner.id ? [idx] : []);
+        const indices = flatOwnerMetaList.flatMap((meta, idx) => !meta.isContractor && meta.ownerId === owner.id ? [idx] : []);
         const amounts = distributeIntegerTotalByWeights(indices.map(idx => weightsByUnit[idx]), ownerAmounts[ownerIdx]);
         indices.forEach((idx, i) => ownerLiabilityByUnit.set(synchronizedFlats[idx].id, amounts[i]));
       });
@@ -2135,6 +2137,34 @@ export function calculateProject(params: ProjectParams): CalculationResult {
     }
   }
 
+  // Özel anlaşma yalnızca kayıtlı malikin ödeyeceği tutarı değiştirir; diğer maliklere fark yüklenmez.
+  const specialCashByUnit = new Map<number, number>();
+  const noSupportOwners = new Set<string>();
+  for (const owner of params.landowners || []) {
+    const mode = owner.paymentAgreementMode;
+    if (!mode || mode === 'standard') continue;
+    if (mode !== 'supportOnly' && mode !== 'fullExchange' && owner.agreedCashPayment === undefined) { ownerPaymentDistributionStatus = 'incomplete'; continue; }
+    const indices = flatOwnerMetaList.flatMap((m, i) => !m.isContractor && m.ownerId === owner.id ? [i] : []);
+    if (!indices.length) continue;
+    if (mode === 'supportOnly' && !indices.some(i => { const m=flatOwnerMetaList[i]; return (ownerWinningGrantFlatIdMap.get(m.ownerKey)===m.flatId && m.grantLimit>0) || (ownerWinningCreditFlatIdMap.get(m.ownerKey)===m.flatId && m.creditLimit>0); })) { ownerPaymentDistributionStatus='incomplete'; continue; }
+    const noSupport = mode === 'cashOnly' || mode === 'fullExchange';
+    if (noSupport) noSupportOwners.add(owner.id);
+    const cash = mode === 'supportOnly' || mode === 'fullExchange' ? 0 : Math.max(0, Math.round(Number(owner.agreedCashPayment) || 0));
+    // Ödenmiş peşinatın hibe/krediyi tüketmemesi için nakit payı önce peşinatlara ayrılır.
+    const deposits = indices.map(i => Math.max(0, Math.round(synchronizedFlats[i].downPayment || 0)));
+    const depositBudget = Math.min(cash, deposits.reduce((sum, n) => sum + n, 0));
+    const depositAllocation = distributeIntegerTotalByWeights(deposits, depositBudget);
+    const cashRemainder = distributeIntegerTotalByWeights(indices.map(i => weightsByUnit[i] || 1), cash - depositBudget);
+    indices.forEach((idx, i) => {
+      const meta = flatOwnerMetaList[idx];
+      const assignedCash = depositAllocation[i] + cashRemainder[i];
+      const grant = !noSupport && ownerWinningGrantFlatIdMap.get(meta.ownerKey) === meta.flatId ? Math.max(0, meta.grantLimit) : 0;
+      const credit = !noSupport && ownerWinningCreditFlatIdMap.get(meta.ownerKey) === meta.flatId ? Math.max(0, meta.creditLimit) : 0;
+      specialCashByUnit.set(meta.flatId, assignedCash);
+      ownerLiabilityByUnit.set(meta.flatId, assignedCash + grant + credit);
+    });
+    if (ownerPaymentDistributionStatus !== 'incomplete') ownerPaymentDistributionStatus = 'agreement';
+  }
   let landShareDiffRunningSum = 0;
 
   synchronizedFlats.forEach((flat, idx) => {
@@ -2150,7 +2180,7 @@ export function calculateProject(params: ProjectParams): CalculationResult {
 
     const ownerGroup = ownerGroupFlatsMap.get(ownerMeta.ownerKey) || [];
     const winningGrantFlatId = ownerWinningGrantFlatIdMap.get(ownerMeta.ownerKey);
-    const isGrantActive = !isContractor && ownerMeta.rawGrantRequested && winningGrantFlatId === flat.id;
+    const isGrantActive = !isContractor && !noSupportOwners.has(ownerMeta.ownerId || "") && ownerMeta.rawGrantRequested && winningGrantFlatId === flat.id;
     const grantBlockedByOwnerLimit =
       !isContractor &&
       ownerGroup.length > 1 &&
@@ -2158,7 +2188,7 @@ export function calculateProject(params: ProjectParams): CalculationResult {
       winningGrantFlatId !== flat.id;
 
     const winningCreditFlatId = ownerWinningCreditFlatIdMap.get(ownerMeta.ownerKey);
-    const isCreditActive = !isContractor && ownerMeta.rawCreditRequested && winningCreditFlatId === flat.id;
+    const isCreditActive = !isContractor && !noSupportOwners.has(ownerMeta.ownerId || "") && ownerMeta.rawCreditRequested && winningCreditFlatId === flat.id;
     const creditBlockedByOwnerLimit =
       !isContractor &&
       ownerGroup.length > 1 &&
@@ -2168,7 +2198,7 @@ export function calculateProject(params: ProjectParams): CalculationResult {
     const debtCalc = calculateNetDebt({
       area: flat.area,
       unitPrice: effectiveUnitPrice,
-      downPayment: flat.downPayment || 0,
+      downPayment: Math.min(Math.max(0, flat.downPayment || 0), specialCashByUnit.get(flat.id) ?? Infinity),
       grant: isGrantActive ? grantLimit : 0,
       credit: isCreditActive ? creditLimit : 0,
       isContractorShare: isContractor,

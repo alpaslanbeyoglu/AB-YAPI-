@@ -132,6 +132,8 @@ export interface CustomFacadeSide {
 }
 
 export interface FlatItem {
+  transferredFromOwnerId?: string;
+
   id: number;
   name: string;
   tc: string;
@@ -161,6 +163,11 @@ export interface FlatItem {
 }
 
 export interface LandownerItem {
+  originalSharePercent?: number; // Mevcut tapu; yeni tahsisten bağımsız
+  originalUnitArea?: number;
+  paymentAgreementMode?: 'standard' | 'cashOnly' | 'supportAndCash' | 'transferAndCash' | 'supportOnly' | 'fullExchange';
+  agreedCashPayment?: number; // Peşinat dahil, destek hariç toplam nakit anlaşması
+
   id: string;
   name: string; // Ad Soyad / Şirket Unvanı
   companyName?: string; // Şirket unvanı (kurumsal malik ise opsiyonel ek bilgi)
@@ -232,6 +239,8 @@ export interface BasementUnit {
 }
 
 export interface ProjectParams {
+  customUnitLayout?: boolean; // Kat bazında elle bölünmüş bağımsız bölüm tahsisi
+
   ownerPaymentDistributionMode?: 'landShare' | 'unitArea';
   projectName?: string;        // Müşteri / Proje Adı
   projectType?: string;        // Proje Türü: 'kentsel' | 'kat_karsiligi' | 'muteahhitlik' vb.
@@ -596,7 +605,7 @@ export interface OwnerConsolidatedSummary {
 }
 
 export interface CalculationResult {
-  ownerPaymentDistributionStatus?: 'landShare' | 'unitArea' | 'incomplete' | 'notApplicable';
+  ownerPaymentDistributionStatus?: 'landShare' | 'unitArea' | 'incomplete' | 'notApplicable' | 'agreement';
   totalArea: number;
   baseArea: number;
   upperFloorArea?: number;

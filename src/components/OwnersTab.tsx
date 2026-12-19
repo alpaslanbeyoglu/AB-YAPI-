@@ -3011,7 +3011,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
             {results.ownerPaymentDistributionStatus !== 'notApplicable' && (
               <div className="space-y-1.5 text-xs">
                 <label className="font-semibold" htmlFor="ownerPaymentDistributionMode">Proje bedeli dağıtımı</label>
-                <select id="ownerPaymentDistributionMode" value={params.ownerPaymentDistributionMode ?? 'landShare'}
+                <select id="ownerPaymentDistributionMode" disabled={params.customUnitLayout} value={params.customUnitLayout ? 'landShare' : (params.ownerPaymentDistributionMode ?? 'landShare')}
                   onChange={e => onChangeParams({ ownerPaymentDistributionMode: e.target.value as 'landShare' | 'unitArea' })}
                   className={`block w-full max-w-md rounded-lg border p-2 ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
                   <option value="landShare">Tapu hissesine göre</option>
@@ -3019,7 +3019,7 @@ export const OwnersTab: React.FC<OwnersTabProps> = ({
                 </select>
                 {results.ownerPaymentDistributionStatus === 'incomplete' ? (
                   <p className="text-amber-600 font-semibold">Taslak hesap: Tüm maliklerin hisseleri %100 ve bölüm tahsisleri tamamlandığında toplam proje bedeli dağıtılır.</p>
-                ) : <p className={mutedText}>Ortak alanlar dahil toplam proje bedeli dağıtılmıştır.</p>}
+                ) : <p className={mutedText}>{results.ownerPaymentDistributionStatus === 'agreement' ? 'Özel malik anlaşmaları uygulandı. Fark diğer maliklere aktarılmaz.' : 'Ortak alanlar dahil toplam proje bedeli dağıtılmıştır.'}</p>}
               </div>
             )}
             <div
