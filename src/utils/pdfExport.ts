@@ -14,6 +14,7 @@ export interface PdfExportOptions {
   landscape?: boolean;
   quality?: number;
   footerLeftText?: string;
+  footerDisclaimerText?: string;
   onProgress?: (step: string) => void;
 }
 
@@ -112,12 +113,17 @@ function injectPrintNormalizerCss(htmlContent: string): string {
       table.doc-page-layout > thead.doc-running-head {
         display: table-header-group !important;
       }
+      table.doc-page-layout > tfoot.doc-running-foot {
+        display: table-footer-group !important;
+      }
       table.doc-page-layout > thead.doc-running-head > tr.doc-layout-row,
+      table.doc-page-layout > tfoot.doc-running-foot > tr.doc-layout-row,
       table.doc-page-layout > tbody > tr.doc-layout-row {
         break-inside: auto !important;
         page-break-inside: auto !important;
       }
       table.doc-page-layout > thead.doc-running-head > tr.doc-layout-row > td.doc-running-head-cell,
+      table.doc-page-layout > tfoot.doc-running-foot > tr.doc-layout-row > td.doc-running-foot-cell,
       table.doc-page-layout > tbody > tr.doc-layout-row > td.doc-body-cell {
         padding: 0 !important;
         border: 0 !important;
@@ -188,9 +194,12 @@ export function printIframeElement(
         styleEl.textContent = `
           table.doc-page-layout { width: 100% !important; border-collapse: collapse !important; margin: 0 !important; padding: 0 !important; border: 0 !important; table-layout: auto !important; font-size: inherit !important; break-inside: auto !important; page-break-inside: auto !important; }
           table.doc-page-layout > thead.doc-running-head { display: table-header-group !important; }
+          table.doc-page-layout > tfoot.doc-running-foot { display: table-footer-group !important; }
           table.doc-page-layout > thead.doc-running-head > tr.doc-layout-row,
+          table.doc-page-layout > tfoot.doc-running-foot > tr.doc-layout-row,
           table.doc-page-layout > tbody > tr.doc-layout-row { break-inside: auto !important; page-break-inside: auto !important; }
           table.doc-page-layout > thead.doc-running-head > tr.doc-layout-row > td.doc-running-head-cell,
+          table.doc-page-layout > tfoot.doc-running-foot > tr.doc-layout-row > td.doc-running-foot-cell,
           table.doc-page-layout > tbody > tr.doc-layout-row > td.doc-body-cell { padding: 0 !important; border: 0 !important; vertical-align: top !important; }
           @media print {
             ${fallbackPageRule}
@@ -609,12 +618,15 @@ export async function renderElementToCanvas(
 function renderPdfFooterStrip(
   leftText: string,
   rightText: string,
-  widthMm: number
+  widthMm: number,
+  disclaimerText?: string
 ): string | null {
   try {
     const dpiScale = 4; // High DPI for sharp vector-like footer text
+    const hasDisclaimer = Boolean(disclaimerText && disclaimerText.trim().length > 0);
+    const heightMm = hasDisclaimer ? 10.5 : 7;
     const pxWidth = Math.round(widthMm * 3.78 * dpiScale);
-    const pxHeight = Math.round(7 * 3.78 * dpiScale);
+    const pxHeight = Math.round(heightMm * 3.78 * dpiScale);
     const canvas = document.createElement('canvas');
     canvas.width = pxWidth;
     canvas.height = pxHeight;
@@ -636,7 +648,7 @@ function renderPdfFooterStrip(
     ctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
     ctx.fillStyle = '#64748b';
     ctx.textBaseline = 'middle';
-    const textY = Math.round(pxHeight * 0.62);
+    const textY = hasDisclaimer ? Math.round(pxHeight * 0.36) : Math.round(pxHeight * 0.62);
 
     if (leftText) {
       ctx.textAlign = 'left';
@@ -652,6 +664,19 @@ function renderPdfFooterStrip(
       ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
       ctx.textAlign = 'right';
       ctx.fillText(rightText, pxWidth, textY);
+    }
+
+    if (hasDisclaimer && disclaimerText) {
+      const note = disclaimerText.trim();
+      let noteFontSize = Math.round(7.4 * dpiScale);
+      ctx.font = `italic 500 ${noteFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+      while (noteFontSize > 14 && ctx.measureText(note).width > pxWidth * 0.98) {
+        noteFontSize -= 1;
+        ctx.font = `italic 500 ${noteFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+      }
+      ctx.fillStyle = '#475569';
+      ctx.textAlign = 'center';
+      ctx.fillText(note, Math.round(pxWidth / 2), Math.round(pxHeight * 0.78));
     }
 
     return canvas.toDataURL('image/png');
@@ -884,19 +909,25 @@ async function exportElementToPdf(
       }
 
       // Stamp crisp A4 running footer in bottom 16mm margin
+      const disclaimer = options?.footerDisclaimerText?.trim();
+      const footerHeightMm = disclaimer ? 10.5 : 7;
+      const footerTopMm = disclaimer
+        ? pageHeight - marginBottom + 2.5
+        : pageHeight - marginBottom + 3.5;
       const footerStrip = renderPdfFooterStrip(
         footerLeft,
         `Sayfa ${pageIndex + 1} / ${totalPages}`,
-        printWidth
+        printWidth,
+        disclaimer
       );
       if (footerStrip) {
         pdf.addImage(
           footerStrip,
           'PNG',
           marginLeft,
-          pageHeight - marginBottom + 3.5,
+          footerTopMm,
           printWidth,
-          7,
+          footerHeightMm,
           undefined,
           'FAST'
         );
@@ -972,6 +1003,9 @@ export async function exportHtmlToPdf(
           padding: 0 !important;
           border: 0 !important;
         }
+        table.doc-page-layout > tfoot.doc-running-foot {
+          display: none !important;
+        }
       </style>
     `;
     const captureHtml = htmlContent.includes('</head>')
@@ -1030,9 +1064,16 @@ export async function exportHtmlToPdf(
     );
     iframe.style.height = `${fullHeight + 40}px`;
 
+    const metaDisclaimer =
+      iframeDoc
+        .querySelector('meta[name="pdf-footer-disclaimer"]')
+        ?.getAttribute('content')
+        ?.trim() || undefined;
+
     await exportElementToPdf(targetBody, filename, {
       ...options,
       footerLeftText: options?.footerLeftText || iframeDoc.title || undefined,
+      footerDisclaimerText: options?.footerDisclaimerText || metaDisclaimer,
     });
   } finally {
     if (iframe.parentNode) {

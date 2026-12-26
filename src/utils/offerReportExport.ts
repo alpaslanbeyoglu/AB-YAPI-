@@ -9,6 +9,7 @@ buildCustomerOfferPayload,
 escapeHtml,
 escapeCssString,
 } from './customerOfferBoundary';
+import { CONTRACT_DRAFT_FOOTER_NOTE } from './contractDocumentEngine';
 
 /**
  * Müşteriye sunulacak resmî teklif HTML belgesini YALNIZCA güvenli CustomerOfferPayload
@@ -28,7 +29,6 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
     pricing,
     presentation,
     innovativeOptions,
-    dualOffer,
     publicNotes,
     additionalClauses,
     commitments,
@@ -64,7 +64,6 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
   const compLogoEsc = e(branding.logoBase64);
   const compStampEsc = e(branding.stampBase64);
 
-  const isDualOffer = presentation.mode === 'dual' && dualOffer !== null;
   const includedInnovativeOptions = innovativeOptions.filter((opt) => opt.included);
   const isContractorShareModel = project.isContractorShareModel;
   const projectBrands = extendedPayload.projectBrands;
@@ -109,9 +108,12 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
       </div>
     </div>
 
-    <div style="display:flex; justify-content:space-between; font-size:9px; color:#94a3b8; border-top:1px solid #f1f5f9; padding-top:12px; margin-top:20px; font-family:sans-serif;">
-      <span>${compLegalEsc}</span>
-      <span>Sayfa I</span>
+    <div style="border-top:1px solid #f1f5f9; padding-top:10px; margin-top:18px; font-family:sans-serif;">
+      <div style="display:flex; justify-content:space-between; font-size:9px; color:#94a3b8;">
+        <span>${compLegalEsc}</span>
+        <span>Sayfa I</span>
+      </div>
+      <div style="font-size:7.5px; color:#64748b; text-align:center; font-style:italic; margin-top:4px;">${e(CONTRACT_DRAFT_FOOTER_NOTE)}</div>
     </div>
   </div>
     `;
@@ -183,9 +185,12 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
       </div>
     </div>
 
-    <div style="display:flex; justify-content:space-between; font-size:9px; color:#94a3b8; border-top:1px solid #f1f5f9; padding-top:10px; margin-top:12px; font-family:sans-serif;">
-      <span>${compLegalEsc}</span>
-      <span>Sayfa II</span>
+    <div style="border-top:1px solid #f1f5f9; padding-top:8px; margin-top:10px; font-family:sans-serif;">
+      <div style="display:flex; justify-content:space-between; font-size:9px; color:#94a3b8;">
+        <span>${compLegalEsc}</span>
+        <span>Sayfa II</span>
+      </div>
+      <div style="font-size:7.5px; color:#64748b; text-align:center; font-style:italic; margin-top:4px;">${e(CONTRACT_DRAFT_FOOTER_NOTE)}</div>
     </div>
   </div>
     `;
@@ -199,6 +204,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
 <html lang="tr">
 <head>
   <meta charset="UTF-8">
+  <meta name="pdf-footer-disclaimer" content="${e(CONTRACT_DRAFT_FOOTER_NOTE)}">
   <title>${compNameEsc} - Bina Yapım ve Kentsel Dönüşüm Teklifi (${e(identity.proposalNumber)})</title>
   <style>
     @page {
@@ -248,9 +254,12 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
     tr:not(.doc-layout-row) { page-break-inside: avoid !important; break-inside: avoid !important; }
     table.doc-page-layout { width: 100%; border-collapse: collapse; margin: 0; padding: 0; border: 0; table-layout: auto; break-inside: auto !important; page-break-inside: auto !important; }
     table.doc-page-layout > thead.doc-running-head { display: table-header-group !important; }
+    table.doc-page-layout > tfoot.doc-running-foot { display: table-footer-group !important; }
     table.doc-page-layout > thead.doc-running-head > tr.doc-layout-row,
+    table.doc-page-layout > tfoot.doc-running-foot > tr.doc-layout-row,
     table.doc-page-layout > tbody > tr.doc-layout-row { break-inside: auto !important; page-break-inside: auto !important; }
     table.doc-page-layout > thead.doc-running-head > tr.doc-layout-row > td.doc-running-head-cell,
+    table.doc-page-layout > tfoot.doc-running-foot > tr.doc-layout-row > td.doc-running-foot-cell,
     table.doc-page-layout > tbody > tr.doc-layout-row > td.doc-body-cell { padding: 0; border: 0; vertical-align: top; }
     .card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 11px 13px; page-break-inside: avoid; break-inside: avoid; }
     .card-muted { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 11px 13px; page-break-inside: avoid; break-inside: avoid; }
@@ -514,7 +523,7 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
     </div>
 
     <!-- TEKLİ PAKET KAPSAMINDAKİ TEKNİK KONFOR DONANIMLARI (YALNIZCA DAHİL ÖZELLİKLER) -->
-    ${!isDualOffer && presentation.showInnovativeOptions && includedInnovativeOptions.length > 0 ? `
+    ${presentation.showInnovativeOptions && includedInnovativeOptions.length > 0 ? `
     <div data-testid="single-offer-comfort-section" style="margin-top:10px;background:linear-gradient(135deg, #fdf8ff 0%, #f4f5ff 100%);border:1px solid #e9d5ff;border-radius:12px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,0.02);">
       <h4 style="font-weight:900;font-size:11px;color:#581c87;margin:0 0 8px 0;text-transform:uppercase;display:flex;align-items:center;gap:4px;">
         ✨ Teklif Kapsamındaki Yapısal Kalite ve Yaşam Konforu Donanımları
@@ -540,111 +549,6 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
           )
           .join('')}
       </div>
-    </div>
-    ` : ''}
-
-    <!-- ÇİFT TEKLİF & SEÇENEK KARŞILAŞTIRMA MATRİSİ (DUAL OFFER İÇİN) -->
-    ${isDualOffer && dualOffer && presentation.showDualOfferMatrix ? `
-    <div data-testid="dual-offer-matrix-section" style="margin-top:12px;background:#ffffff;border:2px solid #818cf8;border-radius:12px;padding:12px;box-shadow:0 2px 6px rgba(99,102,241,0.08);">
-      <div class="avoid-break">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;border-bottom:1.5px solid #e0e7ff;padding-bottom:6px;">
-          <h4 style="font-weight:900;font-size:11.5px;color:#312e81;margin:0;text-transform:uppercase;display:flex;align-items:center;gap:6px;">
-            📑 İkili Teklif & Paket Karşılaştırma Matrisi (Seçenekli Sunum)
-          </h4>
-          <span style="font-size:8.5px;font-weight:bold;background:#e0e7ff;color:#3730a3;padding:2px 8px;border-radius:12px;">2 Alternatifli Resmî Teklif</span>
-        </div>
-
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
-        <div style="background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:10px;padding:10px;display:flex;flex-direction:column;justify-content:space-between;">
-          <div>
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-              <span style="font-size:11px;font-weight:800;color:#1e293b;">1. SEÇENEK: ${e(dualOffer.baseTitle)}</span>
-              <span style="font-size:8px;font-weight:bold;background:#e2e8f0;color:#334155;padding:1px 6px;border-radius:10px;">Temel Standart</span>
-            </div>
-            <p style="font-size:8.5px;color:#64748b;margin:0 0 8px 0;line-height:1.35;">
-              Yasal mevzuat ve şartnamelere uygun, ekonomik ve güvenilir temel yapım paketi.
-            </p>
-            <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:6px;padding:8px;margin-bottom:8px;">
-              <div style="display:flex;justify-content:space-between;font-size:9px;color:#475569;margin-bottom:4px;">
-                <span>Toplam Teklif Bedeli:</span>
-                <strong style="color:#0f172a;font-family:monospace;">${dualOffer.customerBaseGrandTotal.toLocaleString('tr-TR')} ₺</strong>
-              </div>
-              <div style="display:flex;justify-content:space-between;font-size:9px;color:#475569;margin-bottom:4px;">
-                <span>Daire Başı Ortalama Pay:</span>
-                <strong style="color:#0f172a;font-family:monospace;">${dualOffer.customerBaseFlatShare.toLocaleString('tr-TR')} ₺</strong>
-              </div>
-              <div style="display:flex;justify-content:space-between;font-size:9.5px;color:#0f172a;font-weight:bold;border-top:1px dashed #cbd5e1;padding-top:4px;">
-                <span>Hibe/Kredi Sonrası Net:</span>
-                <span style="color:#16a34a;font-family:monospace;">${dualOffer.customerBaseNetDebtPerFlat.toLocaleString('tr-TR')} ₺</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div style="background:linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%);border:2px solid #8b5cf6;border-radius:10px;padding:10px;display:flex;flex-direction:column;justify-content:space-between;">
-          <div>
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-              <span style="font-size:11px;font-weight:900;color:#5b21b6;">2. SEÇENEK: ✨ ${e(dualOffer.plusTitle)}</span>
-              <span style="font-size:8px;font-weight:900;background:#7c3aed;color:#ffffff;padding:1px 6px;border-radius:10px;">Prestij & Konfor</span>
-            </div>
-            <p style="font-size:8.5px;color:#6d28d9;margin:0 0 8px 0;line-height:1.35;">
-              ${dualOffer.features.length > 0
-                ? `Seçili konfor donanımları (${e(dualOffer.features.map((f) => f.name).join(', '))}) ile donatılmış üst segment yaşam paketi.`
-                : 'Plus paket kapsamında ek konfor donanımı seçilmemiştir.'}
-            </p>
-            <div style="background:#ffffff;border:1px solid #ddd6fe;border-radius:6px;padding:8px;margin-bottom:8px;">
-              <div style="display:flex;justify-content:space-between;font-size:9px;color:#475569;margin-bottom:4px;">
-                <span>Toplam Teklif Bedeli:</span>
-                <strong style="color:#5b21b6;font-family:monospace;">${dualOffer.customerPlusGrandTotal.toLocaleString('tr-TR')} ₺</strong>
-              </div>
-              <div style="display:flex;justify-content:space-between;font-size:9px;color:#475569;margin-bottom:4px;">
-                <span>Daire Başı Ortalama Pay:</span>
-                <strong style="color:#5b21b6;font-family:monospace;">${dualOffer.customerPlusFlatShare.toLocaleString('tr-TR')} ₺</strong>
-              </div>
-              <div style="display:flex;justify-content:space-between;font-size:9.5px;color:#5b21b6;font-weight:bold;border-top:1px dashed #ddd6fe;padding-top:4px;">
-                <span>Hibe/Kredi Sonrası Net:</span>
-                <span style="color:#7c3aed;font-family:monospace;">${dualOffer.customerPlusNetDebtPerFlat.toLocaleString('tr-TR')} ₺</span>
-              </div>
-            </div>
-          </div>
-          <div style="font-size:8.5px;color:#6d28d9;font-weight:bold;text-align:right;">
-            Daire Başı Paket Farkı: +${dualOffer.customerFlatDelta.toLocaleString('tr-TR')} ₺
-          </div>
-        </div>
-        </div>
-      </div>
-
-      ${dualOffer.features.length > 0 ? `
-      <table style="width:100%;border-collapse:collapse;font-size:8.5px;background:#ffffff;border:1px solid #e2e8f0;border-radius:6px;overflow:hidden;">
-        <thead>
-          <tr style="background:#f1f5f9;color:#1e293b;border-bottom:1.5px solid #cbd5e1;text-align:left;">
-            <th style="padding:5px 8px;width:24%;">Teknik Donanım & Sistem</th>
-            <th style="padding:5px 8px;width:34%;color:#475569;">1. Seçenek: ${e(dualOffer.baseTitle)}</th>
-            <th style="padding:5px 8px;width:42%;color:#6d28d9;background:#f5f3ff;">2. Seçenek: ${e(dualOffer.plusTitle)}</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${dualOffer.features
-            .map(
-              (f, idx) => `
-          <tr style="border-bottom:1px solid #e2e8f0;background:${idx % 2 === 0 ? '#ffffff' : '#f8fafc'};">
-            <td style="padding:5px 8px;font-weight:bold;color:#0f172a;">
-              ${e(f.icon)} ${e(f.name)}
-            </td>
-            <td style="padding:5px 8px;color:#475569;">
-              <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${f.baseIncluded ? '#94a3b8' : '#e2e8f0'};margin-right:4px;"></span>
-              ${e(f.baseSpec)}
-            </td>
-            <td style="padding:5px 8px;color:#4c1d95;font-weight:600;background:${idx % 2 === 0 ? '#faf5ff' : '#f3e8ff'};">
-              <span style="display:inline-block;color:#7c3aed;font-weight:900;margin-right:4px;">✓</span>
-              ${e(f.plusSpec)}
-            </td>
-          </tr>`
-            )
-            .join('')}
-        </tbody>
-      </table>
-      ` : ''}
     </div>
     ` : ''}
   </div>` : ''}
@@ -835,7 +739,14 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
       </div>
     </div>
     <div class="avoid-break" style="margin-top:4px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;font-size:8.5px;color:#64748b;line-height:1.4;">
-      <strong>📌 Mücbir Sebep & Resmî Süreç Bilgilendirmesi:</strong> Belirtilen teslim süresi, belediye yapı ruhsatının kesinleştiği tarihten itibaren başlar. Doğal afetler, resmî kurum (Belediye, Bakanlık vb.) imar onay veya askı süreçleri ve altyapı sağlayıcı kurumların (İSKİ, İGDAŞ, BEDAŞ vb.) resmî onay süreçlerindeki gecikmeler yasal olarak süreye ilave edilir.
+      <strong>📌 Mücbir Sebep & Resmî Süreç Bilgilendirmesi:</strong> Belirtilen ${project.finalMonths} aylık teslim süresi; eski binanın tamamen tahliye edilmesi, yıkım ruhsatının düzenlenmesi ve yeni yapı ruhsatının onaylandığı tarihten itibaren başlar. Deprem, sel, savaş, genel grev, doğal afetler, Yüklenici kusuru dışındaki resmî kurum (Belediye, Bakanlık, Tapu, İSKİ, İGDAŞ, BEDAŞ vb.) imar onay/askı gecikmeleri, malik tahliye gecikmeleri ve imar mevzuatı değişiklikleri yasal olarak süreye ilave edilir.
+    </div>
+    <div class="avoid-break" style="margin-top:6px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;font-size:8px;color:#475569;line-height:1.45;">
+      <strong>⚖️ İmar, Sorumluluk ve Sözleşme Ön İlkeleri (${e(project.projectAddress)}${project.landArea > 0 ? ` · ${project.landArea.toLocaleString('tr-TR')} m² Arsa` : ''}):</strong>
+      Mevcut yapıdaki ruhsatsız/kaçak eklentiler ve 3194 sayılı İmar Kanunu Geçici 16. madde kapsamındaki Yapı Kayıt Belgeleri (YKB) müktesep hak oluşturmaz; yeni yapının inşaat alanı (${project.totalArea.toLocaleString('tr-TR')} m² ön etüt), kat düzeni (${e(project.floorStructureDetailed)}) ve bağımsız bölüm metrekareleri güncel İmar Durumu Belgesi ile kesinleşir.
+      Teslim tarihine kadar doğmuş idari para cezaları (İmar Kanunu m. 32 ve 42 dahil), vergiler ve şerhler ilgili maliklere aittir; yıkım sırasında çıkabilecek gizli kusur, tecavüz ve ilave iksa maliyetleri sözleşme dışı ayrıca değerlendirilir.
+      TÜİK İnşaat Maliyet Endeksi (İME) veya asgari ücretteki öngörülemeyen artışlarda yalnızca bakiye imalatlar için resmî endeks esaslı fiyat farkı dengesi uygulanır.
+      5237 sayılı TCK m. 184 uyarınca ruhsata aykırı imalat talep edilemez. Esaslı ihlallerde noter kanalıyla 30 günlük yazılı ihtar sonrası fesih hakkı doğar; uyuşmazlıklarda İstanbul (Çağlayan) Mahkemeleri ve İcra Daireleri yetkilidir. Zorunlu ekler: Güncel İmar Durumu Belgesi / Durum Tespit Tutanağı, Teknik Şartname ve Malzeme Listesi, Bağımsız Bölüm Paylaşım Krokisi / Ödeme Planı.
     </div>
   </div>` : ''}
 
@@ -1068,22 +979,6 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
         <div style="font-weight:bold;font-size:11px;color:#0f172a;">ARSA SAHİPLERİ / BİNA YÖNETİMİ</div>
         <div style="color:#64748b;font-size:9.5px;margin:2px 0 6px 0;">Kat Malikleri Kurulu / Temsilci Heyeti</div>
 
-        ${isDualOffer && dualOffer ? `
-        <div style="background:#f1f5f9;border:1px solid #cbd5e1;border-radius:6px;padding:5px 8px;margin:0 auto 10px auto;font-size:8.5px;text-align:left;display:inline-block;">
-          <strong style="color:#1e293b;display:block;margin-bottom:3px;text-align:center;">Muvafakat Edilen Teklif Paketi:</strong>
-          <div style="display:flex;gap:12px;justify-content:center;">
-            <label style="display:flex;align-items:center;gap:3px;color:#334155;">
-              <span style="display:inline-block;width:10px;height:10px;border:1.5px solid #64748b;border-radius:2px;"></span>
-              1. Seçenek (${e(dualOffer.baseTitle)})
-            </label>
-            <label style="display:flex;align-items:center;gap:3px;color:#6d28d9;font-weight:bold;">
-              <span style="display:inline-block;width:10px;height:10px;border:1.5px solid #7c3aed;border-radius:2px;"></span>
-              2. Seçenek (${e(dualOffer.plusTitle)})
-            </label>
-          </div>
-        </div>
-        ` : ''}
-
         <div style="height:28px;border-bottom:1px solid #94a3b8;margin:0 24px 6px 24px;"></div>
         <div style="color:#64748b;font-size:9px;">(İmza / Tarih / TC)</div>
       </div>
@@ -1119,6 +1014,15 @@ export function generateOfferHtmlFromPayload(payload: CustomerOfferPayload): str
         </td>
       </tr>
     </tbody>
+    <tfoot class="doc-running-foot">
+      <tr class="doc-layout-row">
+        <td class="doc-running-foot-cell">
+          <div style="margin-top:8px;padding-top:4px;border-top:1px solid #cbd5e1;font-size:7.5px;color:#64748b;text-align:center;font-style:italic;line-height:1.3;">
+            ${e(CONTRACT_DRAFT_FOOTER_NOTE)}
+          </div>
+        </td>
+      </tr>
+    </tfoot>
   </table>
 </body>
 </html>`;

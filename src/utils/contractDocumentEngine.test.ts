@@ -169,4 +169,56 @@ describe('contractDocumentEngine', () => {
     );
     expect(htmlExcluded).toContain('yapım bedeli dışında olup');
   });
+
+  it('preserves existing article numbers/titles, merges legal protections, adds missing clauses, and includes per-page draft disclaimer note', () => {
+    const params = createBaseParams({
+      projectAddress: 'Kadıköy / İstanbul',
+      landArea: 480,
+      quality: 'luxury',
+    });
+    const results = calculateProject(params);
+    const model = buildContractDocumentModel(params, results);
+    const html = renderContractDocumentHtml(model);
+
+    // Existing core article order/numbers preserved
+    const byId = (id: string) => model.allArticles.find((a) => a.id === id);
+    expect(byId('parties')?.articleNumber).toBe(1);
+    expect(byId('subject')?.articleNumber).toBe(2);
+    expect(byId('financial_terms')?.articleNumber).toBe(3);
+    expect(byId('evacuation')?.articleNumber).toBe(8);
+    expect(byId('delivery_and_penalty')?.articleNumber).toBe(9);
+    expect(byId('force_majeure')?.articleNumber).toBe(10);
+    expect(byId('warranties')?.articleNumber).toBe(12);
+    expect(byId('disputes')?.articleNumber).toBe(14);
+
+    // New clauses appended with contiguous numbering
+    expect(byId('zoning_basis_ykb')?.articleNumber).toBe(15);
+    expect(byId('past_debts_and_encumbrances')?.articleNumber).toBe(16);
+    expect(byId('demolition_anomalies')?.articleNumber).toBe(17);
+    expect(byId('price_adjustment_balance')?.articleNumber).toBe(18);
+    expect(byId('unlicensed_request_ban')?.articleNumber).toBe(19);
+    expect(byId('termination_notice')?.articleNumber).toBe(20);
+    expect(byId('mandatory_annexes')?.articleNumber).toBe(21);
+
+    // Key legal references & dynamic bindings
+    expect(html).toContain('3194 sayılı İmar Kanunu Geçici 16. maddesi');
+    expect(html).toContain('Yapı Kayıt Belgeleri (YKB)');
+    expect(html).toContain('madde 32 ve 42');
+    expect(html).toContain('TÜİK İnşaat Maliyet Endeksi (İME)');
+    expect(html).toContain('5237 sayılı Türk Ceza Kanunu madde 184');
+    expect(html).toContain('30 (otuz) günlük yazılı ihtarname');
+    expect(html).toContain('İstanbul (Çağlayan) Mahkemeleri ve İcra Daireleri');
+    expect(html).toContain('480 m²');
+    expect(html).toContain('Lüks malzeme segmenti');
+    expect(html).toContain('Ek-A:');
+    expect(html).toContain('Ek-B:');
+    expect(html).toContain('Ek-C:');
+
+    // Exact per-page footer disclaimer metadata + repeating tfoot
+    const expectedNote =
+      'Bu metin ön taslaktır; noter imzası öncesi gayrimenkul hukuku çalışan bir avukatın son kontrolü önerilir.';
+    expect(html).toContain(`<meta name="pdf-footer-disclaimer" content="${expectedNote}">`);
+    expect(html).toContain('<tfoot class="doc-running-foot">');
+    expect(html).toContain(expectedNote);
+  });
 });

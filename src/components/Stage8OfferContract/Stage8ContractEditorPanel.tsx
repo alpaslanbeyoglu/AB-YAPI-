@@ -22,6 +22,7 @@ import { useCompanyProfile } from '../../context/CompanyProfileContext';
 import {
 buildContractDocumentModel,
 buildContractPlainText,
+CONTRACT_DRAFT_FOOTER_NOTE,
 DEFAULT_DEED_TRANSFER_STAGES,
 } from '../../utils/contractDocumentEngine';
 
@@ -1008,6 +1009,10 @@ export const Stage8ContractEditorPanel: React.FC<Stage8ContractEditorPanelProps>
               </div>
             )}
           </div>
+
+          <p className={`pt-4 mt-2 border-t text-[11px] italic text-center ${dividerCls} ${mutedCls}`}>
+            {CONTRACT_DRAFT_FOOTER_NOTE}
+          </p>
         </div>
       </section>
     </div>

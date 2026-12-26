@@ -990,7 +990,7 @@ export function createOfferVersionSnapshot(
  * Kat Karşılığı ve Anahtar Teslim modelleri arasında doğru finansal anlatımı uygular.
  */
 export function generateCustomerWhatsAppSummary(payload: CustomerOfferPayload): string {
-  const { branding, identity, project, sharing, pricing, presentation, dualOffer } = payload;
+  const { branding, identity, project, sharing, pricing, presentation } = payload;
 
   const projectHeaderLine = project.projectName
     ? `${project.projectName} — ${project.projectAddress}`
@@ -1007,10 +1007,6 @@ export function generateCustomerWhatsAppSummary(payload: CustomerOfferPayload): 
 • Bölüm Başı Ortalama Pay: ${pricing.avgFlatShare.toLocaleString('tr-TR')} ₺${
         pricing.firstOwnerNetDebt > 0
           ? `\n• Devlet Hibesi/Kredisi Düşülmüş Örnek Net Ödeme: *${pricing.firstOwnerNetDebt.toLocaleString('tr-TR')} ₺ / Daire*`
-          : ''
-      }${
-        dualOffer
-          ? `\n• ${dualOffer.baseTitle}: ${dualOffer.customerBaseGrandTotal.toLocaleString('tr-TR')} ₺\n• ${dualOffer.plusTitle}: ${dualOffer.customerPlusGrandTotal.toLocaleString('tr-TR')} ₺ (+${dualOffer.customerFlatDelta.toLocaleString('tr-TR')} ₺ / Daire)`
           : ''
       }
 

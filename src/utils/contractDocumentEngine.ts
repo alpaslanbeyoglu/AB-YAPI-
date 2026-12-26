@@ -109,6 +109,9 @@ export const DEFAULT_DEED_TRANSFER_STAGES: [number, number, number, number, numb
   20, 30, 25, 15, 10,
 ];
 
+export const CONTRACT_DRAFT_FOOTER_NOTE =
+  'Bu metin ön taslaktır; noter imzası öncesi gayrimenkul hukuku çalışan bir avukatın son kontrolü önerilir.';
+
 function clampInt(val: unknown, fallback: number, min: number, max: number): number {
   const num = Number(val);
   if (!Number.isFinite(num)) return fallback;
@@ -123,13 +126,17 @@ function clampNonNegative(val: unknown, fallback: number): number {
 
 function deriveDefaultCourtName(projectAddress?: string): string {
   const raw = (projectAddress || '').trim();
-  if (!raw) return 'İstanbul';
+  if (!raw) return 'İstanbul (Çağlayan)';
   const slashParts = raw.split('/').map((p) => p.trim()).filter(Boolean);
   if (slashParts.length >= 2) {
-    return slashParts[slashParts.length - 1];
+    const last = slashParts[slashParts.length - 1];
+    return last.toLocaleLowerCase('tr-TR') === 'istanbul' ? 'İstanbul (Çağlayan)' : last;
   }
   const firstToken = raw.split(/[,-]/)[0]?.trim();
-  return firstToken || 'Yerel';
+  if (!firstToken || firstToken.toLocaleLowerCase('tr-TR') === 'istanbul') {
+    return 'İstanbul (Çağlayan)';
+  }
+  return firstToken;
 }
 
 export function resolveContractConfig(params: ProjectParams): ResolvedContractConfig {
@@ -256,6 +263,48 @@ export function buildContractDocumentModel(
   const floorDetail = results.floorStructure?.detailedLabel || `${params.floorCount || 5} Katlı Yapı`;
   const unitDetail = results.unitBreakdown?.detailedLabel || `${results.flatResults.length} Bağımsız Bölüm`;
   const contractorUnitCount = results.flatResults.filter((f) => f.isContractorShare).length;
+  const ownerUnitCount = results.flatResults.filter((f) => !f.isContractorShare).length;
+
+  const parcelNotes = Array.isArray(params.existingBuildings)
+    ? params.existingBuildings.map((b) => (b.note || '').trim()).filter(Boolean)
+    : [];
+  const propertyRefLabel = [
+    (params.projectAddress || '').trim() ||
+      'belirtilen adres (ilçe, mahalle, ada ve parsel bilgileri tapu kaydına göre)',
+    parcelNotes.length > 0 ? `(Ada/Parsel Notu: ${parcelNotes.join('; ')})` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const landAreaLabel =
+    params.landArea && params.landArea > 0
+      ? fmtSqm(params.landArea)
+      : 'tapu kaydında yer alan arsa alanı';
+  const qualityKey = params.quality || params.buildingType || 'standard';
+  const materialSegmentLabel =
+    qualityKey === 'premium'
+      ? 'Premium'
+      : qualityKey === 'luxury'
+      ? 'Lüks'
+      : qualityKey === 'commercial'
+      ? 'Ticari'
+      : 'Standart';
+  const registeredOwnerCount = (() => {
+    const names = new Set(
+      (params.landowners || []).map((o) => (o.name || '').trim()).filter(Boolean)
+    );
+    return names.size > 0 ? names.size : ownerUnitCount;
+  })();
+  const ownerListRefText =
+    registeredOwnerCount > 0
+      ? `Ek-1 Hak Sahipleri ve Bağımsız Bölüm Dağılım Listesi'nde belirtilen ${registeredOwnerCount} hak sahibi`
+      : "Ek-1 Hak Sahipleri ve Bağımsız Bölüm Dağılım Listesi'nde belirtilen kat malikleri";
+  const shareOrPriceSummary = isContractorShare
+    ? `Arsa Payı Karşılığı paylaşım oranı (Ek-1'de yer alan ${ownerUnitCount} malik / ${contractorUnitCount} yüklenici bağımsız bölüm dağılımı${
+        (params.contractorShareRate || 0) > 0
+          ? `; %${Math.round(params.contractorShareRate)} referans yüklenici payı`
+          : ''
+      })`
+    : `toplam ${fmtTL(results.grandTotal)} anahtar teslim imalat bedeli (birim: ${fmtTL(results.grossCostPerSqM)}/m²)`;
 
   const contractorIdentityParts: string[] = [
     opts.showLegalName !== false ? compLegal : compName,
@@ -396,7 +445,7 @@ export function buildContractDocumentModel(
       title: 'SÖZLEŞME KONUSU VE GAYRİMENKUL BİLGİLERİ',
       required: true,
       paragraphs: [
-        `İşbu sözleşmenin konusu; Tapuda ${params.projectAddress || 'belirtilen adres'} adresinde kayıtlı bulunan taşınmaz üzerindeki mevcut yapının yıkılması, yerine yürürlükteki imar mevzuatına ve onaylı mimari/statik projesine uygun olarak; taban oturumu ${fmtSqm(results.baseArea)}, toplam brüt inşaat alanı ${fmtSqm(results.totalArea)} olan, ${floorStr} (${floorDetail}) — ${unitDetail} yeni depreme dayanıklı binanın Yüklenici tarafından anahtar teslim imal edilmesi ve taahhüt esaslarının düzenlenmesidir.`,
+        `İşbu sözleşmenin konusu; Tapuda ${propertyRefLabel} adresinde kayıtlı, ${landAreaLabel} yüzölçümlü taşınmaz üzerindeki mevcut yapının yıkılması, yerine yürürlükteki imar mevzuatına ve onaylı mimari/statik projesine uygun olarak; taban oturumu ${fmtSqm(results.baseArea)}, toplam brüt inşaat alanı ${fmtSqm(results.totalArea)} olan, ${floorStr} (${floorDetail}) — ${unitDetail} ve ${materialSegmentLabel} malzeme segmentinde yeni depreme dayanıklı binanın Yüklenici tarafından anahtar teslim imal edilmesi ve ${ownerListRefText} ile taraflar arasındaki taahhüt esaslarının düzenlenmesidir.`,
       ],
     },
 
@@ -431,6 +480,7 @@ export function buildContractDocumentModel(
               `Teminat ve Kesinti Oranı: Hakediş ödemelerinden veya iskân aşamasına kadar olan teslim güvencesinden %${config.securityRetentionPercent} oranında kesin teminat kesintisi uygulanır; Yapı Kullanım İzin Belgesi (İskân) alımı ve kesin kabul sonrasında Yüklenici'ye serbest bırakılır.`,
             ]
           : []),
+        `Paylaşım ve Maliyet Hesaplarının Güncellenmesi: Taraflarca esas alınan ${shareOrPriceSummary} ile ${materialSegmentLabel} segment teknik kapsamı yasal imar sınırlarına dayanmaktadır. Mevcut yapının ruhsatsız/aykırı kullanımlarından veya imar kısıtlamalarından kaynaklı olarak belediye onayları neticesinde yeni yasal inşaat alanında (${fmtSqm(results.totalArea)} ön etüt alanı) azalma ya da ilave proje/ruhsat gideri oluşması halinde; paylaşım oranları ve maliyet dengesi kesinleşen onaylı projedeki yasal metrekareler esas alınarak yeniden dengelenir.`,
       ],
     },
     ...(!isContractorShare
@@ -505,7 +555,7 @@ export function buildContractDocumentModel(
       title: 'BİNANIN TAHLİYESİ VE DEMİRBAŞLAR',
       required: false,
       paragraphs: [
-        `İş Sahibi / Kat Malikleri veya kiracıları, yıkım ruhsatı veya tahliye bildiriminin tebliğini müteakip en geç ${config.evacuationDays} takvim günü içerisinde taşınmazı boş ve borçsuz olarak Yüklenici'ye teslim edecektir. Binada bırakılan sökülebilir hurda/demirbaş malzemeler yıkım sözleşmesi kapsamında değerlendirilir.`,
+        `İş Sahibi / Kat Malikleri veya kiracıları, yıkım ruhsatı veya tahliye bildiriminin tebliğini müteakip en geç ${config.evacuationDays} takvim günü içerisinde taşınmazı boş ve borçsuz olarak Yüklenici'ye teslim edecektir. Binada bırakılan sökülebilir hurda/demirbaş malzemeler yıkım sözleşmesi kapsamında değerlendirilir. Kat Malikleri'nin taşınmazı süresinde tahliye etmemesi veya ödeme takvimini aksatması halinde iş programı durur ve geçen süre ${results.finalMonths} aylık teslim süresine doğrudan ilave edilir.`,
       ],
     },
     {
@@ -515,7 +565,7 @@ export function buildContractDocumentModel(
       title: 'İNŞAAT TESLİM SÜRESİ VE GECİKME TAZMİNATI (CEZAİ ŞART)',
       required: true,
       paragraphs: [
-        `İnşaatın teslim süresi, belediye inşaat ruhsatının alındığı tarihten itibaren ${results.finalMonths} Ay olarak kararlaştırılmıştır. ${penaltyText}`,
+        `İnşaatın teslim süresi; eski binanın tamamen tahliye edilmesi, yıkım ruhsatının düzenlenmesi ve yeni yapı ruhsatının onaylandığı tarihten itibaren ${results.finalMonths} Ay olarak kararlaştırılmıştır. Bu sürenin sonunda Yapı Kullanma İzin Belgesi (İskân) başvurusu eksiksiz olarak yapılır. ${penaltyText} Gecikme tazminatı ve kira yardımı yalnızca mücbir sebep bulunmaksızın Yüklenici kusurundan kaynaklanan gecikmeler için uygulanır; maliklerin tahliye veya ödeme planını geciktirmesi halinde iş programı durur ve geçen süre teslim takvimine eklenir.`,
       ],
     },
     {
@@ -525,7 +575,7 @@ export function buildContractDocumentModel(
       title: 'MÜCBİR SEBEPLER VE SÜRE UZATIMI',
       required: false,
       paragraphs: [
-        'Deprem, sel, yangın, salgın gibi doğal afetler ile Belediyeler ve resmî kurumlar nezdinde yürütülen ruhsat/imar planı askı ve itiraz süreçleri, imar planı değişiklikleri ve Yüklenici kusurundan kaynaklanmayan idari durdurmalar mücbir sebep kabul edilir. Mücbir sebep hallerinde geçen süreler inşaat teslim süresine ilave edilir.',
+        `Deprem, sel, yangın, salgın, savaş ve genel grev gibi olağanüstü haller ile Yüklenici kusurundan kaynaklanmayan belediye, tapu ve resmî kurum onay/askı/itiraz gecikmeleri, malik tahliye gecikmeleri, imar mevzuatı veya imar planı değişiklikleri ve idari durdurmalar mücbir sebep kabul edilir. Mücbir sebep hallerinde geçen süreler ${results.finalMonths} aylık inşaat teslim süresine kendiliğinden ilave edilir.`,
       ],
     },
     {
@@ -547,7 +597,7 @@ export function buildContractDocumentModel(
       title: 'MEVZUATA UYGUN GARANTİ SÜRELERİ',
       required: false,
       paragraphs: [
-        'Yüklenici, anahtar teslim tarihinden itibaren Türk Borçlar Kanunu madde 478 uyarınca aşağıdaki garanti sürelerini taahhüt eder:',
+        'Yüklenici, anahtar teslim tarihinden itibaren Türk Borçlar Kanunu madde 478 ve ilgili hükümleri uyarınca gizli ayıplar ve taşıyıcı sistem için yasal garanti süreleri boyunca aşağıdaki kapsamda sorumludur:',
       ],
       bullets: [
         {
@@ -582,6 +632,91 @@ export function buildContractDocumentModel(
       required: true,
       paragraphs: [
         `İşbu Sözleşmeden doğabilecek her türlü uyuşmazlığın çözümünde ${config.authorizedCourt} Mahkemeleri ve İcra Daireleri yetkilidir.`,
+      ],
+    },
+    {
+      id: 'zoning_basis_ykb',
+      sectionId: 'bolum_4',
+      sectionTitle: 'BÖLÜM IV: GARANTİ SÜRELERİ (TBK m. 478) VE UYUŞMAZLIKLAR',
+      title: 'YASAL İMAR ESASI VE MÜKTESEP HAK İDDİA EDİLEMEMESİ',
+      required: false,
+      paragraphs: [
+        `${propertyRefLabel} adresindeki (${landAreaLabel}) mevcut yapıdaki ruhsatsız, kaçak, onaylı mimari projeye aykırı eklemeler (kaçak katlar, çekme mesafesi ihlalleri, kapatılmış balkon/teraslar, büyütülmüş dükkân veya bağımsız bölüm alanları vb.) ile 3194 sayılı İmar Kanunu Geçici 16. maddesi kapsamında alınmış olabilecek Yapı Kayıt Belgeleri (YKB), yeniden inşa sürecinde kazanılmış imar hakkı (müktesep hak) teşkil etmez.`,
+        `Yeni binanın inşaat alanı (${fmtSqm(results.totalArea)} ön etüt alanı), kat sayısı (${floorStr} / ${floorDetail}), bağımsız bölüm adetleri (${unitDetail}) ve metrekareleri yalnızca ilgili belediye tarafından onaylanacak güncel İmar Durumu Belgesi ve onaylı yeni mimari proje ile kesinleşir. Fiili kullanım veya YKB kaynaklı alanların azalması ya da ortadan kalkması halinde ${ownerListRefText} ilave alan, tazminat, bedel indirimi veya sair bir hak talebinde bulunamaz.`,
+      ],
+    },
+    {
+      id: 'past_debts_and_encumbrances',
+      sectionId: 'bolum_4',
+      sectionTitle: 'BÖLÜM IV: GARANTİ SÜRELERİ (TBK m. 478) VE UYUŞMAZLIKLAR',
+      title: 'GEÇMİŞ DÖNEM CEZALARI, VERGİLER VE BELEDİYE ŞERHLERİ',
+      required: false,
+      paragraphs: [
+        `Taşınmazın (${propertyRefLabel}) Yüklenici'ye fiilen teslimine (yıkım ruhsatının düzenlenmesine) kadar doğmuş ve doğacak tüm idari para cezaları (3194 sayılı İmar Kanunu madde 32 ve 42 dahil), encümen yıkım kararı giderleri, emlak ve çevre temizlik vergileri, ecrimisil, gecikme zamları ile tapu/belediye şerh, ipotek, haciz ve kısıtlamalarının terkin giderleri münhasıran ilgili Kat Malikleri'ne aittir. Bu borç ve şerhlerin temizlenmemesinden kaynaklanan gecikmeler ${results.finalMonths} aylık teslim süresine doğrudan ilave edilir.`,
+      ],
+    },
+    {
+      id: 'demolition_anomalies',
+      sectionId: 'bolum_4',
+      sectionTitle: 'BÖLÜM IV: GARANTİ SÜRELERİ (TBK m. 478) VE UYUŞMAZLIKLAR',
+      title: 'YIKIM SIRASINDA ORTAYA ÇIKABİLECEK STANDART DIŞI DURUMLAR',
+      required: false,
+      paragraphs: [
+        `Mevcut veya ruhsatsız yapı bölümlerinin yıkımı sırasında onaylı projelerde görülmeyen gizli yapısal kusurlar, komşu parsellere tecavüzler ya da çevre güvenliğini tehdit eden standart dışı imalatlar tespit edilmesi halinde; gerekli ilave iksa, güçlendirme veya resmî izin maliyetleri ile bunlardan doğan süre uzatımları işbu sözleşmenin (${shareOrPriceSummary}) kapsamı dışında olup taraflarca ayrıca değerlendirilerek karara bağlanır.`,
+      ],
+    },
+    {
+      id: 'price_adjustment_balance',
+      sectionId: 'bolum_4',
+      sectionTitle: 'BÖLÜM IV: GARANTİ SÜRELERİ (TBK m. 478) VE UYUŞMAZLIKLAR',
+      title: 'FİYAT FARKI VE MALİYET GÜNCELLEMESİ (ADALET DENGESİ)',
+      required: false,
+      paragraphs: [
+        `Sözleşme (Teklif No: ${proposalNumber}) tarihinden sonra resmî TÜİK İnşaat Maliyet Endeksi (İME) veya asgari ücret/işçilik maliyetlerinde öngörülemeyen artışlar meydana gelmesi halinde; yalnızca henüz satın alınmamış ve uygulanmamış kalan imalatlar (bakiye imalatlar) için fiyat farkı, karşılıklı mutabakat ve resmî endeks oranları esas alınarak şeffaf biçimde hesaplanır (${materialSegmentLabel} segment kapsamı korunur).`,
+      ],
+    },
+    {
+      id: 'unlicensed_request_ban',
+      sectionId: 'bolum_4',
+      sectionTitle: 'BÖLÜM IV: GARANTİ SÜRELERİ (TBK m. 478) VE UYUŞMAZLIKLAR',
+      title: 'RUHSATA AYKIRI TALEP YASAĞI (TCK m. 184)',
+      required: false,
+      paragraphs: [
+        'İnşaat süresince, iskân öncesinde veya sonrasında Kat Malikleri; onaylı projeye ve yapı ruhsatına aykırı hiçbir imalat talebinde (balkon/teras kapatma, çatı piyesi yükseltme, asansör veya havalandırma şaftlarına müdahale vb.) bulunamaz. Yüklenici, 5237 sayılı Türk Ceza Kanunu madde 184 (İmar Kirliliğine Neden Olma) ve 3194 sayılı İmar Kanunu uyarınca ruhsata aykırı her türlü talebi reddetme hakkına sahiptir. Teslim sonrası maliklerce yapılan mevzuata aykırı değişikliklerin tüm hukuki, idari ve cezai sorumluluğu münhasıran ilgili malike aittir.',
+      ],
+    },
+    {
+      id: 'termination_notice',
+      sectionId: 'bolum_4',
+      sectionTitle: 'BÖLÜM IV: GARANTİ SÜRELERİ (TBK m. 478) VE UYUŞMAZLIKLAR',
+      title: 'SÖZLEŞMENİN FESHİ VE İHTAR USULÜ',
+      required: false,
+      paragraphs: [
+        'Taraflardan birinin işbu sözleşmenin esaslı yükümlülüklerini ihlal etmesi halinde, diğer taraf noter kanalıyla 30 (otuz) günlük yazılı ihtarname keşide eder. İhtar süresinin sonunda ihlalin giderilmemesi durumunda ilgili tarafın sözleşmeyi fesih hakkı doğar.',
+      ],
+    },
+    {
+      id: 'mandatory_annexes',
+      sectionId: 'bolum_4',
+      sectionTitle: 'BÖLÜM IV: GARANTİ SÜRELERİ (TBK m. 478) VE UYUŞMAZLIKLAR',
+      title: 'SÖZLEŞMENİN ZORUNLU EKLERİ LİSTESİ',
+      required: false,
+      paragraphs: [
+        'Aşağıdaki belgeler işbu Sözleşme\'nin ayrılmaz eki ve bütünleyici parçasıdır:',
+      ],
+      bullets: [
+        {
+          lead: 'Ek-A:',
+          text: `Güncel İmar Durumu Belgesi ve Eski Onaylı Proje / Durum Tespit Tutanağı (${propertyRefLabel} — ${landAreaLabel}).`,
+        },
+        {
+          lead: 'Ek-B:',
+          text: `Teknik Şartname ve Malzeme Listesi (${materialSegmentLabel} malzeme segmenti).`,
+        },
+        {
+          lead: 'Ek-C:',
+          text: `Bağımsız Bölüm Paylaşım Krokisi / Hakediş Ödeme Planı (Ek-1: ${unitDetail}; Ödeme/Devir Planı: ${paymentPlanSummaryLabel}).`,
+        },
       ],
     },
   ];
@@ -875,6 +1010,7 @@ export function renderContractDocumentHtml(model: ContractDocumentModel): string
 <html lang="tr">
 <head>
   <meta charset="UTF-8">
+  <meta name="pdf-footer-disclaimer" content="${escapeHtml(CONTRACT_DRAFT_FOOTER_NOTE)}">
   <title>${escapeHtml(model.contractTitle)}</title>
   <style>
     @page {
@@ -925,9 +1061,12 @@ export function renderContractDocumentHtml(model: ContractDocumentModel): string
     tfoot { display: table-footer-group; }
     table.doc-page-layout { width: 100%; border-collapse: collapse; margin: 0; padding: 0; border: 0; table-layout: auto; font-size: inherit; break-inside: auto !important; page-break-inside: auto !important; }
     table.doc-page-layout > thead.doc-running-head { display: table-header-group !important; }
+    table.doc-page-layout > tfoot.doc-running-foot { display: table-footer-group !important; }
     table.doc-page-layout > thead.doc-running-head > tr.doc-layout-row,
+    table.doc-page-layout > tfoot.doc-running-foot > tr.doc-layout-row,
     table.doc-page-layout > tbody > tr.doc-layout-row { break-inside: auto !important; page-break-inside: auto !important; }
     table.doc-page-layout > thead.doc-running-head > tr.doc-layout-row > td.doc-running-head-cell,
+    table.doc-page-layout > tfoot.doc-running-foot > tr.doc-layout-row > td.doc-running-foot-cell,
     table.doc-page-layout > tbody > tr.doc-layout-row > td.doc-body-cell { padding: 0; border: 0; vertical-align: top; }
     .avoid-break, .pdf-atomic { page-break-inside: avoid !important; break-inside: avoid !important; }
     .no-print { display: none !important; }
@@ -1034,6 +1173,15 @@ export function renderContractDocumentHtml(model: ContractDocumentModel): string
         </td>
       </tr>
     </tbody>
+    <tfoot class="doc-running-foot">
+      <tr class="doc-layout-row">
+        <td class="doc-running-foot-cell">
+          <div style="margin-top:8px;padding-top:4px;border-top:1px solid #cbd5e1;font-size:7.5px;color:#64748b;text-align:center;font-style:italic;line-height:1.3;">
+            ${escapeHtml(CONTRACT_DRAFT_FOOTER_NOTE)}
+          </div>
+        </td>
+      </tr>
+    </tfoot>
   </table>
 </body>
 </html>`;
@@ -1077,6 +1225,9 @@ export function buildContractPlainText(model: ContractDocumentModel): string {
       `  TOPLAM ARSA PAYI: ${model.ek1Meta.totalLandShareNumerator}/${model.ek1Meta.landShareDenominator}`
     );
   }
+
+  lines.push('');
+  lines.push(CONTRACT_DRAFT_FOOTER_NOTE);
 
   return lines.join('\n');
 }
